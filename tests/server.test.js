@@ -1,0 +1,169 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qalbi-server-'));
+Object.assign(process.env, { DATA_DIR, ADMIN_PASSWORD: 'test-password-123', LOG_SILENT: '1', MONITOR_DISABLED: '1' });
+delete process.env.DONORS_FILE;
+// A legacy (schema v1) workspace to prove migration + safety backup.
+fs.writeFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), JSON.stringify({ version: 1, tasks: [{ id: '11111111-1111-4111-8111-111111111111', title: 'قديمة', relatedId: 7, status: 'جديدة', notes: 'لا تُمسح' }], pushSubscriptions: [{ endpoint: 'https://push.example/x', keys: { p256dh: 'secret-key-material', auth: 'secret' } }] }));
+
+const app = require('../server');
+let base, cookie = '', server;
+
+test.before(async () => {
+  await app.migrateStoredWorkspace();
+  server = app.createAppServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+test.after(() => server?.close());
+
+async function call(method, url, body) {
+  const response = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const payload = await response.json().catch(() => ({}));
+  return { status: response.status, body: payload, headers: response.headers };
+}
+
+test('API requires login; wrong password rejected; login works', async () => {
+  assert.equal((await call('GET', '/api/workspace')).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { password: 'nope' })).status, 401);
+  const ok = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'test-password-123' }) });
+  assert.equal(ok.status, 200);
+  cookie = ok.headers.get('set-cookie').split(';')[0];
+});
+
+test('legacy workspace was migrated after a safety backup, data preserved', async () => {
+  const backups = fs.readdirSync(path.join(DATA_DIR, 'backups'));
+  assert.equal(backups.length, 1);
+  const saved = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA_DIR, 'backups', backups[0]))));
+  assert.equal(saved.workspace.tasks[0].relatedId, 7, 'backup holds the pre-migration data');
+  const { body } = await call('GET', '/api/workspace');
+  assert.equal(body.schemaVersion, 2);
+  assert.equal(body.tasks[0].relatedId, '7');
+  assert.equal(body.tasks[0].notes, 'لا تُمسح');
+});
+
+test('workspace response never exposes push subscription keys', async () => {
+  const { body } = await call('GET', '/api/workspace');
+  assert.equal(body.pushSubscriptions, undefined);
+  assert.equal(body.pushSubscriptionCount, 1);
+  assert.ok(!JSON.stringify(body).includes('secret-key-material'));
+});
+
+test('system starts without donors.json and donors can be added; duplicates rejected', async () => {
+  assert.deepEqual((await call('GET', '/api/donors')).body, []);
+  const created = await call('POST', '/api/donors', { 'الجهة': 'مؤسسة الاختبار الخيرية', 'رابط الموقع الرسمي': 'https://www.test-foundation.example/' });
+  assert.equal(created.status, 201);
+  assert.equal(created.body['آخر تحقق'], '');
+  assert.equal(created.body['الموعد النهائي'], 'غير معلن');
+  const dupName = await call('POST', '/api/donors', { 'الجهة': 'مؤسسه الاختبار الخيريه', 'رابط الموقع الرسمي': 'https://other.example' });
+  assert.equal(dupName.status, 409);
+  assert.equal(dupName.body.existingId, created.body.id);
+  const dupSite = await call('POST', '/api/donors', { 'الجهة': 'اسم آخر', 'رابط الموقع الرسمي': 'http://test-foundation.example' });
+  assert.equal(dupSite.status, 409);
+  const bad = await call('POST', '/api/donors', { 'الجهة': 'بدون رابط' });
+  assert.equal(bad.status, 400);
+});
+
+test('donor import is a dry run by default and skips duplicates', async () => {
+  const records = [{ 'الجهة': 'جهة مستوردة', 'رابط الموقع الرسمي': 'https://imported.example' }, { 'الجهة': 'مؤسسة الاختبار الخيرية', 'رابط الموقع الرسمي': 'https://x.example' }, { 'الجهة': '' }];
+  const preview = await call('POST', '/api/donors/import', { records });
+  assert.equal(preview.body.dryRun, true);
+  assert.equal(preview.body.wouldAdd, 1);
+  assert.equal(preview.body.skipped.length, 2);
+  assert.equal((await call('GET', '/api/donors')).body.length, 1, 'dry run wrote nothing');
+  const done = await call('POST', '/api/donors/import', { records, confirm: true });
+  assert.equal(done.body.added, 1);
+  assert.ok(done.body.safetyBackup);
+  assert.equal((await call('GET', '/api/donors')).body.length, 2);
+});
+
+let manualId;
+test('manual opportunities: unverified window cannot be approved; canonical URL duplicates rejected', async () => {
+  const unverified = await call('POST', '/api/manual-opportunities', { title: 'منحة اختبار', applicationMethod: 'بوابة الجهة', windowStatus: 'مفتوح' });
+  assert.equal(unverified.status, 400);
+  const created = await call('POST', '/api/manual-opportunities', { title: 'منحة اختبار', applicationMethod: 'بوابة الجهة', opportunityUrl: 'https://grants.example/call/5/', notes: 'ملاحظة مهمة' });
+  assert.equal(created.status, 201);
+  manualId = created.body.id;
+  const dup = await call('POST', '/api/manual-opportunities', { title: 'عنوان مختلف', applicationMethod: 'x', opportunityUrl: 'http://www.grants.example/call/5?utm_campaign=y' });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.body.existingId, manualId);
+  // Partial update keeps unrelated fields.
+  const updated = await call('PUT', `/api/manual-opportunities/${manualId}`, { title: 'منحة اختبار', status: 'قيد التجهيز', owner: 'سارة' });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.notes, 'ملاحظة مهمة');
+  assert.equal(updated.body.opportunityUrl, 'https://grants.example/call/5/');
+  assert.equal(updated.body.history[0].changes.status.to, 'قيد التجهيز');
+});
+
+test('tasks: status validated, partial updates keep notes, completion time tracked, duplicates reused', async () => {
+  assert.equal((await call('POST', '/api/tasks', { title: 'x', status: 'منتهية' })).status, 400);
+  const created = await call('POST', '/api/tasks', { title: 'جهّز الموازنة', relatedType: 'فرصة', relatedId: manualId, notes: 'تفاصيل' });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.status, 'جديدة');
+  const again = await call('POST', '/api/tasks', { title: 'جهّز  الموازنة', relatedType: 'فرصة', relatedId: manualId });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.id, created.body.id);
+  const done = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'جهّز الموازنة', status: 'مكتملة' });
+  assert.equal(done.body.notes, 'تفاصيل');
+  assert.ok(done.body.completedAt);
+  const reopened = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'جهّز الموازنة', status: 'قيد العمل' });
+  assert.equal(reopened.body.completedAt, '');
+});
+
+test('needs and documents reject duplicates; current amounts require evidence', async () => {
+  assert.equal((await call('POST', '/api/needs', { name: 'عمليات القلب', requiredAmount: 1000 })).status, 400);
+  const need = await call('POST', '/api/needs', { name: 'عمليات القلب' });
+  assert.equal(need.status, 201);
+  assert.equal((await call('POST', '/api/needs', { name: 'عمليات  القلب' })).status, 409);
+  const doc = { category: 'مالية', displayName: 'القوائم المالية', periodLabel: '2025', status: 'جاهز', url: 'https://drive.example/f', expiresAt: '2030-01-01' };
+  assert.equal((await call('POST', '/api/documents', doc)).status, 201);
+  assert.equal((await call('POST', '/api/documents', doc)).status, 409);
+  assert.equal((await call('POST', '/api/documents', { ...doc, periodLabel: '2026' })).status, 201);
+  assert.equal((await call('POST', '/api/documents', { ...doc, displayName: 'تاريخ خاطئ', expiresAt: '2026-02-30' })).status, 400);
+  await call('PUT', `/api/manual-opportunities/${manualId}`, { title: 'منحة اختبار', status: 'قيد التجهيز', needId: need.body.id, requirements: 'قوائم مالية معتمدة؛ محضر مجلس الإدارة' });
+});
+
+test('readiness report links project and documents without inventing values', async () => {
+  const { status, body } = await call('GET', `/api/readiness/manual/${manualId}`);
+  assert.equal(status, 200);
+  assert.equal(body.window.state, 'needs-verification');
+  assert.equal(body.amount.value, null);
+  assert.equal(body.fit.linkedNeed.name, 'عمليات القلب');
+  assert.equal(body.requirements[0].status, 'متوفرة');
+  assert.equal(body.requirements[1].status, 'غير مسجلة');
+  assert.equal((await call('GET', '/api/readiness/manual/00000000-0000-4000-8000-000000000000')).status, 404);
+});
+
+test('integrity, activity, opportunities and monitor status endpoints respond', async () => {
+  const integrity = await call('GET', '/api/integrity');
+  assert.equal(integrity.status, 200);
+  assert.ok(integrity.body.summary);
+  const activity = await call('GET', '/api/activity?limit=5');
+  assert.ok(activity.body.length > 0);
+  assert.ok(activity.body.every(entry => !JSON.stringify(entry).includes('password')));
+  assert.deepEqual((await call('GET', '/api/opportunities')).body, []);
+  const status = await call('GET', '/api/monitor/status');
+  assert.equal(status.status, 200);
+  assert.ok(Array.isArray(status.body.sources));
+  assert.ok('failedSourceCount' in status.body);
+});
+
+test('backup import previews first, restores after a safety backup', async () => {
+  const backup = (await call('GET', '/api/backup')).body;
+  const preview = await call('POST', '/api/backups/import', { backup });
+  assert.equal(preview.body.dryRun, true);
+  assert.equal(preview.body.counts.manualOpportunities, 1);
+  await call('POST', '/api/needs', { name: 'سيختفي بعد الاستعادة' });
+  const restored = await call('POST', '/api/backups/import', { backup, confirm: true });
+  assert.equal(restored.body.restored, true);
+  assert.ok(restored.body.safetyBackup);
+  const needs = (await call('GET', '/api/needs')).body;
+  assert.ok(!needs.some(item => item.name === 'سيختفي بعد الاستعادة'));
+  assert.equal((await call('POST', '/api/backups/import', { backup: { version: 2 } , confirm: true })).status, 400);
+});
