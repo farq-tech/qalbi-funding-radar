@@ -1,25 +1,24 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { readDonors: loadDonors } = require('./lib/donors');
+const { createFetcher, retryAfterMs } = require('./lib/fetcher');
+const { canonicalUrl, normalizeName, isRealDate, isPastDeadline } = require('./lib/core');
+const log = require('./lib/log');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
 const STATE_FILE = path.join(DATA_DIR, 'opportunity-monitor.json');
 const WORKSPACE_FILE = path.join(DATA_DIR, 'qalbi-workspace.json');
+const SOURCE_HISTORY_LIMIT = 20;
+const RETRY_DELAYS_MIN = [30, 120, 360];
 
-async function readDonors() {
-  try {
-    const records=JSON.parse(await fs.readFile(path.join(__dirname,'donors.json'),'utf8'));
-    return Array.isArray(records)?records:[];
-  } catch(error) {
-    if(error.code==='ENOENT')return [];
-    throw error;
-  }
-}
+function readDonors() { return loadDonors(DATA_DIR); }
 const INTERVAL_MS = Math.max(6, Number(process.env.MONITOR_INTERVAL_HOURS) || 24) * 60 * 60 * 1000;
 const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://qalbi-funding-radar-production.up.railway.app)', accept: 'text/html,application/xhtml+xml' };
+const fetcher = createFetcher({ headers: HEADERS });
 const SUPPORT = /منح|دعم|تمويل|رعاية|فرص|فرصة|جائزة|مبادرة|إغاث|صحي/;
 const ACTION = /فتح\s*باب|(?:سيتم\s+)?فتح\s+(?:باب\s+)?(?:التقديم|الطلبات|الترشيح|استقبال)|استقبال\s+(?:طلبات|الطلبات)|بدء\s+التقديم|بدأ\s+التقديم|التقديم\s+(?:مفتوح|متاح)|آخر\s*موعد|دعوة.{0,35}(?:للتقديم|بطلبات|للجمعيات|للجهات)|سجل.{0,45}(?:جهتك|الجمعية|الجهات).{0,35}(?:فرص|دعم|منح)|فرص\s+(?:المنح|الدعم).{0,35}(?:متاحة|جديدة|لعام|للعام)|تعلن.{0,50}(?:استقبال|فتح|بدء).{0,30}(?:الطلبات|التقديم|المنح)|ابدأ\s+الخدمة|تقدم\s+(?:بطلبك|الآن)|اطلب\s+الخدمة/;
-const RULE_VERSION = 17;
+const RULE_VERSION = 18;
 const CLOSED = /(?:مغلق|انتهى|انتهت|أغلق|أُغلق|نفد المخصص)/;
 const OPEN = /(?:مفتوح|متاح|متاحة|يستقبل الطلبات|استقبال الطلبات|التقديم مستمر)/;
 const AR_DIGITS = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
@@ -124,7 +123,7 @@ function extractDeadline(text) {
   const found = [];
   const add = (year,month,day) => {
     year=Number(year);month=Number(month);day=Number(day);
-    if(year>=2000&&year<=2099&&month>=1&&month<=12&&day>=1&&day<=31) found.push(`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`);
+    if(year>=2000&&year<=2099&&isRealDate(year,month,day)) found.push(`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`);
   };
   for (const m of value.matchAll(/(20\d{2})-(\d{1,2})-(\d{1,2})/g)) add(m[1],m[2],m[3]);
   const months = {'يناير':1,'فبراير':2,'مارس':3,'أبريل':4,'ابريل':4,'مايو':5,'يونيو':6,'يوليو':7,'أغسطس':8,'اغسطس':8,'سبتمبر':9,'أكتوبر':10,'اكتوبر':10,'نوفمبر':11,'ديسمبر':12};
@@ -138,10 +137,10 @@ function extractDeadline(text) {
 }
 function extractExplicitDeadline(text) {
   const normalized=normalizedDigits(text);
-  const cue=normalized.match(/(?:آخر\s*موعد|موعد\s*(?:الإغلاق|الإقفال)|تاريخ\s*(?:الإغلاق|انتهاء\s+العرض)|ينتهي\s+(?:العرض|التقديم)|يغلق\s+(?:باب\s+)?التقديم|صالح\s+حتى|ساري\s+حتى|العرض\s+ينتهي)[^،؛.]{0,100}/);
+  const cue=normalized.match(/(?:آخر\s*(?:موعد|يوم)|موعد\s*(?:الإغلاق|الإقفال|انتهاء\s+التقديم|التقديم\s+النهائي)|(?:إغلاق|انتهاء)\s+(?:باب\s+)?(?:التقديم|التسجيل|استقبال\s+الطلبات)|يستمر\s+(?:التقديم|استقبال\s+الطلبات)\s+(?:حتى|إلى)|تاريخ\s*(?:الإغلاق|انتهاء\s+العرض)|ينتهي\s+(?:العرض|التقديم)|يغلق\s+(?:باب\s+)?التقديم|صالح\s+حتى|ساري\s+حتى|العرض\s+ينتهي)[^،؛.]{0,100}/);
   return cue?extractDeadline(cue[0])||null:null;
 }
-function isExpired(deadline) { return deadline && deadline < new Date().toISOString().slice(0,10); }
+function isExpired(deadline) { return isPastDeadline(deadline); }
 function isOpportunity(text) { return SUPPORT.test(text) && ACTION.test(text); }
 function isOfficialAsfGrant(item) {
   return String(item.sourceName||'').startsWith('صندوق دعم الجمعيات') && /منحة/.test(String(item.title||''));
@@ -155,7 +154,12 @@ function isUsefulOpportunity(item) {
   return isOpportunity(`${title} ${item.excerpt||''}`);
 }
 function catalogDuplicateKey(item) {
-  if(!String(item.confidence||'').includes('دليل خدمات ممكني القطاع'))return '';
+  if(!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')){
+    // Same source listing the same announcement URL under several titles (e.g. headline + "read more").
+    const url=canonicalUrl(item.opportunityUrl);
+    if(!url||url===canonicalUrl(item.sourceUrl))return '';
+    return `url|${item.sourceId||item.sourceName||''}|${url}`;
+  }
   try {
     const host=new URL(item.opportunityUrl||'').hostname.replace(/^www\./i,'').toLowerCase();
     const title=plain(item.title||'').normalize('NFKC').toLocaleLowerCase('ar').replace(/[\s\p{P}\p{S}]+/gu,' ').trim();
@@ -275,18 +279,41 @@ async function sources() {
   }
   return fixed;
 }
+function emptyState() { return { opportunities: {}, sources: {}, aliases: {}, status: { lastRunAt:null, nextRunAt:null, running:false, scanned:0, succeeded:0, failed:0, error:null } }; }
 async function readState() {
-  try { return JSON.parse(await fs.readFile(STATE_FILE, 'utf8')); }
-  catch { return { opportunities: {}, sources: {}, status: { lastRunAt:null, nextRunAt:null, running:false, scanned:0, succeeded:0, failed:0, error:null } }; }
+  let raw;
+  try { raw = await fs.readFile(STATE_FILE, 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return emptyState(); throw error; }
+  try {
+    const state = JSON.parse(raw);
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('not an object');
+    state.opportunities = state.opportunities && typeof state.opportunities === 'object' ? state.opportunities : {};
+    state.sources = state.sources && typeof state.sources === 'object' ? state.sources : {};
+    state.aliases = state.aliases && typeof state.aliases === 'object' ? state.aliases : {};
+    state.status = state.status || emptyState().status;
+    return state;
+  } catch {
+    // Never silently overwrite an unreadable state file: keep a copy for recovery first.
+    const copy = `${STATE_FILE}.corrupt-${Date.now()}`;
+    try { await fs.copyFile(STATE_FILE, copy); } catch {}
+    log.error('monitor_state_unreadable', { preservedAs: path.basename(copy) });
+    return emptyState();
+  }
 }
-async function writeState(state) {
-  await fs.mkdir(DATA_DIR, {recursive:true});
-  const temp = `${STATE_FILE}.${process.pid}.tmp`;
-  await fs.writeFile(temp, JSON.stringify(state, null, 2));
-  await fs.rename(temp, STATE_FILE);
+let stateWriteQueue = Promise.resolve();
+function writeState(state) {
+  const job = stateWriteQueue.then(async () => {
+    await fs.mkdir(DATA_DIR, {recursive:true});
+    const temp = `${STATE_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    await fs.writeFile(temp, JSON.stringify(state, null, 2), {mode:0o600});
+    await fs.rename(temp, STATE_FILE);
+  });
+  stateWriteQueue = job.catch(() => {});
+  return job;
 }
+const MAX_RETRY_AFTER_WAIT_MS = 5000;
 async function fetchPage(url, prior={}) {
-  const headers = {...HEADERS};
+  const headers = {};
   if (prior.etag) headers['if-none-match'] = prior.etag;
   if (prior.lastModified) headers['if-modified-since'] = prior.lastModified;
   for(let attempt=0;attempt<2;attempt++) {
@@ -294,27 +321,32 @@ async function fetchPage(url, prior={}) {
     let timer;
     const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('انتهت مهلة الاتصال (12 ثانية)'))},12000)});
     const request=(async()=>{
-      const response = await fetch(url, {headers, signal:controller.signal, redirect:'follow'});
+      const response = await fetcher.politeFetch(url, {headers, signal:controller.signal, redirect:'follow'});
       if (response.status === 304) return {notModified:true, etag:prior.etag||'', lastModified:prior.lastModified||''};
-      if (!response.ok) {const error=new Error(`HTTP ${response.status}`);error.status=response.status;throw error;}
+      if (!response.ok) {
+        const error=new Error(`HTTP ${response.status}`);error.status=response.status;
+        const wait=retryAfterMs(response.headers.get('retry-after'));
+        if(wait!==null){error.retryAfterMs=wait;if(wait>MAX_RETRY_AFTER_WAIT_MS){error.noRetry=true;error.message=`HTTP ${response.status}: الموقع طلب الانتظار ${Math.ceil(wait/60000)} دقيقة قبل إعادة المحاولة`;}}
+        throw error;
+      }
       const type = response.headers.get('content-type') || '';
       if (!type.includes('text/html') && !type.includes('xml')) {const error=new Error(`نوع محتوى غير مدعوم: ${type}`);error.noRetry=true;throw error;}
       const text = await response.text();
       if (text.length > 3_000_000) {const error=new Error('الصفحة أكبر من الحد المسموح');error.noRetry=true;throw error;}
-      return {html:text, finalUrl:response.url, etag:response.headers.get('etag')||'', lastModified:response.headers.get('last-modified')||''};
+      return {html:text, finalUrl:response.url||url, etag:response.headers.get('etag')||'', lastModified:response.headers.get('last-modified')||''};
     })();
     try { return await Promise.race([request,timeout]); }
     catch(error) {
       const retryable=!error.noRetry&&(error.status===408||error.status===429||error.status>=500||!error.status&&(error.message==='fetch failed'||error.message?.startsWith('انتهت مهلة الاتصال')));
-      if(attempt===1||!retryable)throw new Error(errorMessage(error));
-      await new Promise(resolve=>setTimeout(resolve,500));
+      if(attempt===1||!retryable){const wrapped=new Error(errorMessage(error));wrapped.robotsBlocked=!!error.robotsBlocked;wrapped.retryAfterMs=error.retryAfterMs;throw wrapped;}
+      await new Promise(resolve=>setTimeout(resolve,Math.max(500,Math.min(error.retryAfterMs||0,MAX_RETRY_AFTER_WAIT_MS))));
     } finally { clearTimeout(timer); }
   }
 }
 async function scanQalbiStoreCatalog() {
   const endpoint='https://qalbi-store.sa/_app/ucp/mcp';
   const payload={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_catalog',arguments:{meta:{'ucp-agent':{profile:'https://qalbi-funding-radar-production.up.railway.app',version:'2026-08-25'}},catalog:{pagination:{limit:100}}}}};
-  const response=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream'},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+  const response=await fetcher.politeFetch(endpoint,{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream'},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)},{checkRobots:false});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   const raw=await response.json();
   if(raw.error||raw.result?.isError)throw new Error(raw.error?.message||raw.result?.content?.map(item=>item.text||'').join(' ')||'تعذر قراءة دليل منتجات المتجر');
@@ -328,29 +360,65 @@ async function scanQalbiStoreCatalog() {
   // Keep only aggregate availability counts; never retain product IDs, names, descriptions, or case details.
   return {productCount:products.length,availableProductCount:products.filter(product=>(product.variants||[]).some(variant=>variant.availability?.available===true)).length,checkedAt:new Date().toISOString(),catalogUrl:'https://qalbi-store.sa/_app/ucp/mcp'};
 }
+/**
+ * Returns a stable id for a monitored opportunity. The id is derived from
+ * source + URL + title, but if the title or the URL changed on the source, the
+ * existing record is reused (matched by canonical URL or normalised title within
+ * the same source) so team decisions linked to the id are not orphaned.
+ */
+function resolveOpportunityId(state, source, link, extra={}) {
+  state.aliases = state.aliases || {};
+  const raw = digest(`${source.id}|${link.url}|${link.title}`);
+  if (state.opportunities[raw]) return raw;
+  const aliased = state.aliases[raw];
+  if (aliased && state.opportunities[aliased]) return aliased;
+  const url = canonicalUrl(extra.opportunityUrl||link.url);
+  const shared = new Set([canonicalUrl(source.url), canonicalUrl(extra.sourceUrl), canonicalUrl(link.sourcePageUrl)].filter(Boolean));
+  const title = normalizeName(link.title);
+  const sameSource = Object.values(state.opportunities).filter(item => item.sourceId ? item.sourceId === source.id : item.sourceName === source.name);
+  const byUrl = url && !shared.has(url) ? sameSource.filter(item => canonicalUrl(item.opportunityUrl) === url) : [];
+  const byTitle = title.length >= 8 ? sameSource.filter(item => normalizeName(item.title) === title) : [];
+  const match = byUrl.length === 1 ? byUrl[0] : byUrl.length === 0 && byTitle.length === 1 ? byTitle[0] : null;
+  if (!match) return raw;
+  state.aliases[raw] = match.id;
+  return match.id;
+}
+/** Marks an already-known opportunity as still listed when its page was not modified (HTTP 304). */
+function touchOpportunity(state, source, link) {
+  const id = state.aliases?.[digest(`${source.id}|${link.url}|${link.title}`)] || digest(`${source.id}|${link.url}|${link.title}`);
+  if (state.opportunities[id]) state.opportunities[id].lastSeen = new Date().toISOString();
+}
 let newOpportunityHandler = null;
 function setNewOpportunityHandler(handler) { newOpportunityHandler = typeof handler === 'function' ? handler : null; }
 function recordOpportunity(state, source, link, extra={}) {
   const text = String(link.title||'');
-  const deadline = extra.noDeadline?null:extractDeadline(link.excerpt||text);
+  const deadline = extra.noDeadline?null:extractExplicitDeadline(link.excerpt||text);
   const signalText = `${text} ${link.excerpt||''}`;
   if ((!extra.currentOpen && !isOpportunity(signalText)) || hasOldExplicitYear(text)) return false;
-  const id = digest(`${source.id}|${link.url}|${link.title}`);
+  const id = resolveOpportunityId(state, source, link, extra);
   const old = state.opportunities[id];
-  const windowStatus=extra.windowStatus||(isClosed(signalText)||isExpired(deadline)?'مغلق':OPEN.test(signalText)?'مفتوح':'يحتاج تحقق');
+  const previousTitle = old && old.title !== link.title ? old.title : null;
+  const previousUrl = old && canonicalUrl(old.opportunityUrl) !== canonicalUrl(extra.opportunityUrl||link.url) ? old.opportunityUrl : null;
+  const finalDeadline=extra.noDeadline?(extra.deadline||null):(extra.deadline||deadline||null);
+  const windowStatus=extra.windowStatus||(isClosed(signalText)||isExpired(finalDeadline)?'مغلق':OPEN.test(signalText)?'مفتوح':'يحتاج تحقق');
+  const unchanged=old&&!previousTitle&&!previousUrl&&old.windowStatus===windowStatus&&(old.deadline||null)===finalDeadline;
   state.opportunities[id] = {
     id, title:link.title, sourceName:source.name, sourceUrl:extra.sourceUrl || source.url,
-    opportunityUrl:extra.opportunityUrl||link.url, applicationUrl:extra.applicationUrl||null, excerpt:extra.excerpt||link.excerpt||'', deadline:extra.noDeadline?(extra.deadline||null):(extra.deadline||deadline||null),
+    opportunityUrl:extra.opportunityUrl||link.url, applicationUrl:extra.applicationUrl||null, excerpt:extra.excerpt||link.excerpt||'', deadline:finalDeadline,
     windowStatus, applicationMethod:extra.applicationMethod||(extra.applicationUrl?'التقديم عبر رابط إلكتروني مكتشف في الإعلان.':'آلية التقديم غير محددة؛ راجع الإعلان أو المصدر.'),
     status:old?.status||'يحتاج تحقق', confidence:extra.confidence||'مرصود آليًا',
     firstSeen:old?.firstSeen||new Date().toISOString(), lastSeen:new Date().toISOString(),
     evidence:extra.evidence||'ظهر إعلان يتضمن دعمًا أو تمويلًا وخطوة تسجيل أو تقديم في مصدر الجهة.',
     eligibility:extra.eligibility||old?.eligibility||null, requirements:extra.requirements||old?.requirements||null, amount:extra.amount||old?.amount||null,
     benefitType:extra.benefitType||old?.benefitType||null,
-    serviceCategory:extra.serviceCategory||old?.serviceCategory||null
+    serviceCategory:extra.serviceCategory||old?.serviceCategory||null,
+    sourceId:source.id,
+    deadlineBasis:finalDeadline?'مذكور صراحة في المصدر':'غير معلن في المصدر',
+    lastChangedAt:unchanged?(old.lastChangedAt||old.firstSeen):new Date().toISOString(),
+    previousVersions:[...(previousTitle||previousUrl?[{title:old.title,opportunityUrl:old.opportunityUrl,until:new Date().toISOString()}]:[]),...(old?.previousVersions||[])].slice(0,10)
   };
   if (!old && !String(state.opportunities[id].confidence||'').includes('دليل خدمات ممكني القطاع') && state.opportunities[id].windowStatus !== 'مغلق') {
-    try { newOpportunityHandler?.(state.opportunities[id]); } catch (error) { console.error('New opportunity handler failed', error); }
+    try { newOpportunityHandler?.(state.opportunities[id]); } catch (error) { log.error('new_opportunity_handler_failed', {error}); }
   }
   return !old;
 }
@@ -431,7 +499,8 @@ async function checkGrantList(state, source, links, srcState) {
         const text = page.notModified ? '' : plain(page.html);
         const status = page.notModified ? (previous.status || 'unknown') : currentStatus(text);
         srcState.grants[link.url] = {title:link.title,status,lastCheckedAt:new Date().toISOString(),etag:page.etag||previous.etag||'',lastModified:page.lastModified||previous.lastModified||''};
-        if (!page.notModified && recordOpportunity(state, source, {...link,excerpt:text.slice(0,1000)}, {sourceUrl:link.url, currentOpen:true, windowStatus:status==='open'?'مفتوح':status==='closed'?'مغلق':'يحتاج تحقق', deadline:extractDeadline(text)||null, excerpt:`حالة الصفحة الرسمية: ${text.slice(0,440)}`, confidence:status==='open'?'حالة التقديم مفتوحة في صفحة الجهة':status==='closed'?'حالة التقديم مغلقة في صفحة الجهة':'حالة التقديم تحتاج تحققًا من صفحة الجهة',evidence:`صفحة المنحة الرسمية: ${status==='open'?'تظهر التقديم مفتوحًا':status==='closed'?'تظهر التقديم مغلقًا':'لم تحسم حالة التقديم'}.`,applicationMethod:'التقديم عبر صفحة المنحة الرسمية؛ تحقق من وجود زر أو نموذج التقديم داخلها.'})) discovered++;
+        if (page.notModified) touchOpportunity(state, source, link);
+        if (!page.notModified && recordOpportunity(state, source, {...link,excerpt:text.slice(0,1000)}, {sourceUrl:link.url, currentOpen:true, windowStatus:status==='open'?'مفتوح':status==='closed'?'مغلق':'يحتاج تحقق', deadline:extractExplicitDeadline(text), excerpt:`حالة الصفحة الرسمية: ${text.slice(0,440)}`, confidence:status==='open'?'حالة التقديم مفتوحة في صفحة الجهة':status==='closed'?'حالة التقديم مغلقة في صفحة الجهة':'حالة التقديم تحتاج تحققًا من صفحة الجهة',evidence:`صفحة المنحة الرسمية: ${status==='open'?'تظهر التقديم مفتوحًا':status==='closed'?'تظهر التقديم مغلقًا':'لم تحسم حالة التقديم'}.`,applicationMethod:'التقديم عبر صفحة المنحة الرسمية؛ تحقق من وجود زر أو نموذج التقديم داخلها.'})) discovered++;
       } catch (error) {
         srcState.grantErrors = srcState.grantErrors || [];
         srcState.grantErrors.push({url:link.url,error:errorMessage(error)});
@@ -456,7 +525,7 @@ async function inspectAnnouncement(source, link) {
   const titlePos=detailedPosition??titlePositions[0]??-1;
   const statusText=titlePos>=0?body.slice(titlePos,titlePos+1800):'';
   const excerpt=titlePos>=0?body.slice(titlePos,titlePos+680):link.title;
-  const deadline=extractDeadline(statusText)||null;
+  const deadline=extractExplicitDeadline(statusText);
   const detailLinks=linksIn(page.html,page.finalUrl);
   let appLink=detailLinks.find(item=>/(?:منصة المنح|بوابة المنح|ابدأ الخدمة|رابط التقديم|تقديم الطلب|تسجيل الدخول)/.test(item.title)&&item.url!==link.url)
     || detailLinks.find(item=>/(?:منح|تقديم|طلبات)/.test(item.title)&&item.url!==link.url&&new URL(item.url).hostname!==new URL(page.finalUrl).hostname);
@@ -478,11 +547,64 @@ async function inspectAnnouncement(source, link) {
   const applicationMethod=acceptedOrganizationsOnly?'الإعلان يذكر رفع المشاركات عبر المنصة للجهات المقبولة فقط؛ تحقق من قبول جمعية قلبي وإمكانية التقديم الأولي قبل اعتبار الموعد فرصة متاحة لها.':appLink?'التقديم عبر رابط أو بوابة إلكترونية مذكورة في الإعلان.':email&&mailCue?`الإعلان يذكر التقديم بالبريد: ${email}`:mailCue?'الإعلان يشير إلى إرسال الطلب؛ وسيلة الإرسال تحتاج تحققًا.':'آلية التقديم غير محددة في الإعلان؛ راجع المصدر الرسمي.';
   return {excerpt,deadline,applicationUrl:appLink?.url||null,windowStatus,applicationMethod};
 }
+/** Appends the outcome of one source check to its log (kept with the monitor state). */
+function recordCheck(prior, {ok, startedAt, error=null, robotsBlocked=false}) {
+  const at = new Date().toISOString();
+  prior.lastAttemptAt = at;
+  prior.lastResult = ok ? 'success' : robotsBlocked ? 'blocked-by-robots' : 'error';
+  if (ok) { prior.lastSuccessAt = at; prior.consecutiveFailures = 0; prior.nextRetryAt = null; }
+  else prior.consecutiveFailures = (Number(prior.consecutiveFailures) || 0) + 1;
+  const partial = Array.isArray(prior.grantErrors) ? prior.grantErrors.length : 0;
+  prior.checkHistory = [{ at, ok, result: prior.lastResult, durationMs: Date.now() - startedAt, error: ok ? (partial ? `تعذر فتح ${partial} من صفحات المنح الفرعية` : null) : String(error || '').slice(0, 300) }, ...(prior.checkHistory || [])].slice(0, SOURCE_HISTORY_LIMIT);
+}
 let running = false;
 let restoring = false;
+let retryTimer = null;
+/**
+ * Runs a scan. Returns { started:false, reason } when a scan or restore is
+ * already in progress so callers can tell the team instead of failing silently.
+ */
 async function runMonitor(sourceIds=null) {
-  if (running||restoring) return;
+  if (running) return {started:false, reason:'running'};
+  if (restoring) return {started:false, reason:'restoring'};
   running = true;
+  const startedAt = Date.now();
+  try { await scan(sourceIds); }
+  catch (error) {
+    log.error('monitor_run_failed', {error});
+    try { const state = await readState(); state.status = {...state.status, running:false, lastRunAt:new Date().toISOString(), error:errorMessage(error)}; await writeState(state); } catch {}
+  } finally { running = false; }
+  try { await scheduleRetries(); } catch (error) { log.error('monitor_retry_schedule_failed', {error}); }
+  try { const {status} = await readState(); log.info('monitor_run_finished', {scope:status.scanScope, scanned:status.scanned, succeeded:status.succeeded, failed:status.failed, discovered:status.discovered, durationMs:Date.now()-startedAt}); } catch {}
+  return {started:true};
+}
+/**
+ * Failed sources (network/HTTP errors, not robots.txt refusals) are retried
+ * automatically with growing delays; after the last attempt they wait for the
+ * next scheduled scan or a manual retry. A failure is never shown as "no opportunities".
+ */
+async function scheduleRetries(now = Date.now()) {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  const state = await readState();
+  const due = [];
+  let changed = false;
+  for (const [id, prior] of Object.entries(state.sources || {})) {
+    const failures = Number(prior.consecutiveFailures) || 0;
+    if (prior.lastResult !== 'error' || failures < 1 || failures > RETRY_DELAYS_MIN.length) { if (prior.nextRetryAt) { prior.nextRetryAt = null; changed = true; } continue; }
+    const at = Date.parse(prior.lastAttemptAt || '') + RETRY_DELAYS_MIN[failures - 1] * 60000;
+    const next = new Date(Math.max(at, now + 60000)).toISOString();
+    if (prior.nextRetryAt !== next) { prior.nextRetryAt = next; changed = true; }
+    due.push({ id, at: Date.parse(next) });
+  }
+  if (changed) await writeState(state);
+  if (!due.length || process.env.MONITOR_DISABLED === '1') return due;
+  const first = Math.min(...due.map(item => item.at));
+  const ids = due.filter(item => item.at - first < 5 * 60000).map(item => item.id);
+  retryTimer = setTimeout(() => { retryTimer = null; runMonitor(ids).catch(error => log.error('monitor_retry_failed', {error})); }, Math.max(1000, first - Date.now()));
+  retryTimer.unref?.();
+  return due;
+}
+async function scan(sourceIds=null) {
   const selectedOnly=Array.isArray(sourceIds)&&sourceIds.length>0;
   const state = await readState();
   if (state.ruleVersion !== RULE_VERSION) {
@@ -524,6 +646,8 @@ async function runMonitor(sourceIds=null) {
     while (cursor < allSources.length) {
       const source = allSources[cursor++];
       const prior = state.sources[source.id] || {known:[]};
+      const startedAt = Date.now();
+      prior.grantErrors = [];
       if (prior.url && prior.url !== source.url) {
         prior.known=[]; prior.monitorLinks=[]; prior.grantLinks=[];
         prior.etag=''; prior.lastModified=''; prior.contentHash='';
@@ -541,7 +665,7 @@ async function runMonitor(sourceIds=null) {
             if(discoveredNow)discovered++;
           }
           prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;prior.calendarYear=latest.year;prior.calendarUrl=latest.url;prior.calendarLinks=links.map(({title,url,year})=>({title,url,year}));prior.contentHash=digest(plain(page.html));
-          state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
         if(source.id==='spsc-patient-safety-award'){
           const page=await fetchPage(source.url,{}),text=plain(page.html);
@@ -556,7 +680,7 @@ async function runMonitor(sourceIds=null) {
           const excerpt=`${openingNote}. لا تعلن الصفحة موعد الإغلاق حتى الآن. يلزم مشروع سلامة مرضى منفذ ونتائج قابلة للقياس؛ الجائزة تقدير لمشروع وليست منحة مالية معلنة.`;
           const discoveredNow=recordOpportunity(state,source,{title:itemTitle,url:page.finalUrl,excerpt},{sourceUrl:page.finalUrl,opportunityUrl:page.finalUrl,applicationUrl:portalUrl,windowStatus:'يحتاج تحقق',noDeadline:true,applicationMethod,eligibility,requirements,excerpt,confidence:'إعلان رسمي: المركز السعودي لسلامة المرضى',evidence:'المصدر الرسمي يعلن موعد فتح النسخة التاسعة، ويشترط مشروعًا منفذًا وأدلة على تحسين سلامة المرضى؛ تحقق من صفحة الجائزة عند الفتح.'});
           prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;prior.openingDate=openingDate||null;prior.portalUrl=portalUrl;prior.contentHash=digest(text);
-          state.sources[source.id]=prior;succeeded++;if(discoveredNow)discovered++;await saveProgress();continue;
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;if(discoveredNow)discovered++;await saveProgress();continue;
         }
         if(source.kind==='donation-license'){
           const page=await fetchPage(source.url,{}),text=normalizedDigits(plain(page.html)).replace(/(\d)\s*-\s*(\d)/g,'$1-$2');
@@ -569,13 +693,13 @@ async function runMonitor(sourceIds=null) {
           const reportCue=source.id==='qalbi-permit-main'?text.match(/حالة\s*التقارير\s*(متأخرة|متأخر|محدثة|محدث|مكتملة|مكتمل|غير محدثة|غير مكتملة)/):null;
           const permitReportsStatus=reportCue&&/متأخر|غير محدث|غير مكتمل/i.test(reportCue[1])?'متأخرة':reportCue&&/محدث|مكتمل/i.test(reportCue[1])?'محدثة':source.id==='qalbi-permit-main'?'غير محسومة':'غير متاح';
           prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;prior.permitStatus=permitStatus;prior.permitExpiryDate=expiryDate;prior.permitReportsStatus=permitReportsStatus;prior.contentHash=digest(`${permitStatus}|${expiryDate}|${permitReportsStatus}`);
-          state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
         if(source.kind==='store-catalog'){
           prior.catalogSnapshot=await scanQalbiStoreCatalog();
           prior.lastCheckedAt=prior.catalogSnapshot.checkedAt;
           prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;
-          state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
         let page = await fetchPage(source.url, prior);
         let links;
@@ -616,9 +740,10 @@ async function runMonitor(sourceIds=null) {
         if (source.kind === 'grant-list') discovered+=await checkGrantList(state, source, prior.grantLinks || [], prior);
         prior.lastCheckedAt=new Date().toISOString(); prior.lastError=null; prior.kind=source.kind;
         prior.name=source.name; prior.url=source.url;
-        state.sources[source.id]=prior; succeeded++; await saveProgress();
+        recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior; succeeded++; await saveProgress();
       } catch (error) {
         prior.lastCheckedAt=new Date().toISOString(); prior.lastError=errorMessage(error);
+        recordCheck(prior,{ok:false,startedAt,error:prior.lastError,robotsBlocked:!!error.robotsBlocked});
         prior.name=source.name; prior.url=source.url; prior.kind=source.kind;
         state.sources[source.id]=prior; failed++; await saveProgress();
       }
@@ -634,9 +759,15 @@ async function runMonitor(sourceIds=null) {
     await writeState(state);
   } finally { running=false; }
 }
+async function resetStaleRunningFlag() {
+  // A process restart during a scan would otherwise leave "running" set forever.
+  const state = await readState();
+  if (state.status?.running && !running) { state.status = {...state.status, running:false, error:state.status.error||'توقف الفحص السابق قبل اكتماله (إعادة تشغيل الخادم)؛ سيُعاد الفحص.'}; await writeState(state); }
+}
 function start() {
-  setTimeout(() => { runMonitor().catch(error=>console.error('Opportunity monitor failed',error)); }, 1500).unref();
-  setInterval(() => { runMonitor().catch(error=>console.error('Opportunity monitor failed',error)); }, INTERVAL_MS).unref();
+  resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
+  setTimeout(() => { runMonitor().catch(error=>log.error('monitor_run_failed',{error})); }, 1500).unref();
+  setInterval(() => { runMonitor().catch(error=>log.error('monitor_run_failed',{error})); }, INTERVAL_MS).unref();
 }
 async function getOpportunities() {
   const state = await readState();
@@ -661,6 +792,19 @@ function enrichQalbiFit(item) {
   if(officialCategory==='مناسبات وجوائز') return {...item,serviceCategory:officialCategory,fitCategory:'جوائز وفرص خاصة',fitPriority:8,fitReason:'مصنف رسميًا ضمن المناسبات والجوائز؛ تحقق من موعد المشاركة وطبيعة المكافأة ومتطلبات الترشح.'};
   return {...item,serviceCategory:officialCategory,fitCategory:'خدمات للجمعيات',fitPriority:9,fitReason:officialCategory?`المصدر يصنف الخدمة ضمن «${officialCategory}»؛ يلزم تقييم فائدتها لاحتياج قائم.`:'عرض للجمعيات دون تطابق مباشر مؤكد مع مجال قلبي؛ راجع التفاصيل قبل المتابعة.'};
 }
+function isSourceStale(prior, now=Date.now()) {
+  const success=Date.parse(prior?.lastSuccessAt||(prior?.lastError?'':prior?.lastCheckedAt)||'');
+  return !Number.isFinite(success)||now-success>2*INTERVAL_MS+86400000;
+}
+/** Per-source check state for verification (id -> {lastSuccessAt,lastError,...}). */
+async function getSourceStates() {
+  const [state,list]=await Promise.all([readState(),sources()]);
+  const byName=new Map(list.map(source=>[source.name,source.id]));
+  const out={};
+  for(const source of list){const prior=state.sources?.[source.id]||{};out[source.id]={id:source.id,name:source.name,manualOnly:!!source.manualOnly,lastAttemptAt:prior.lastAttemptAt||prior.lastCheckedAt||null,lastSuccessAt:prior.lastSuccessAt||(prior.lastError?null:prior.lastCheckedAt||null),lastError:prior.lastError||null,consecutiveFailures:Number(prior.consecutiveFailures)||0};}
+  return {bySourceId:out,idForName:name=>byName.get(name)||null,intervalHours:INTERVAL_MS/3600000};
+}
+function isRunning() { return running; }
 async function getBackupData() { return readState(); }
 async function restoreBackupData(snapshot,applyWorkspace=async()=>{}) {
   if(running||restoring)throw Object.assign(new Error('الفحص الآلي جارٍ الآن. أعد محاولة الاستعادة بعد انتهائه.'),{status:409});
@@ -686,7 +830,12 @@ async function getStatus() {
   const currentOpportunities=await publishedOpportunities(state);
   const fundingOpportunities=currentOpportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع'));
   const serviceOffers=currentOpportunities.filter(item=>String(item.confidence||'').includes('دليل خدمات ممكني القطاع'));
-  return { ...state.status, intervalHours:INTERVAL_MS/3600000, opportunityCount:fundingOpportunities.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length, serviceOfferCount:serviceOffers.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length,
-    sources:sourceList.map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
+  const automatic=sourceList.filter(source=>!source.manualOnly);
+  const health={automaticSourceCount:automatic.length,manualSourceCount:sourceList.length-automatic.length,failedSourceCount:automatic.filter(source=>sourceState[source.id]?.lastError).length,staleSourceCount:automatic.filter(source=>isSourceStale(sourceState[source.id])).length,neverCheckedSourceCount:automatic.filter(source=>!sourceState[source.id]?.lastCheckedAt).length};
+  health.complete=health.failedSourceCount===0&&health.neverCheckedSourceCount===0;
+  health.note=health.complete?'':'بعض المصادر لم تُفحص بنجاح؛ غياب فرص منها لا يعني عدم وجود فرص.';
+  return { ...state.status, ...health, intervalHours:INTERVAL_MS/3600000, opportunityCount:fundingOpportunities.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length, serviceOfferCount:serviceOffers.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length,
+    sources:sourceList.map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler};
+module.exports={start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
+  _test:{extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE}};
