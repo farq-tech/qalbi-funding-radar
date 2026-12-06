@@ -1,0 +1,18 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Association-specific operational data
+donors.json
+.monitor-data/
+
+# Generated files
+node_modules/
+dist/
+.railway-release/
+deliverables/
+*.mp4
+*.mp3
+*.aiff
+*.zip
