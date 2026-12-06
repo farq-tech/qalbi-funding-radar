@@ -12,6 +12,7 @@ const { readDonors: loadDonors } = require('./lib/donors');
 const ws = require('./lib/workspace');
 const { verificationState } = require('./lib/verification');
 const { computeReadiness } = require('./lib/readiness');
+const { buildSubmissionPackage, classifyChannel } = require('./lib/submission');
 
 const ROOT = __dirname;
 const STATIC_ROOT = path.join(ROOT, 'dist');
@@ -239,16 +240,16 @@ async function opportunityView(kind,id,db) {
     const [items,sourceStates]=await Promise.all([monitor.getOpportunities(),monitor.getSourceStates()]);
     const item=items.find(x=>x.id===id);if(!item)return null;
     const record=db.opportunityApplications?.[id]||{};
-    return {opportunity:{title:item.title,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,fitCategory:item.fitCategory,fitReason:item.fitReason,owner:record.owner,nextAction:record.nextAction,nextFollowup:record.nextFollowup,stage:record.status||'يحتاج تحقق'},needId:record.needId,verification:monitoredVerification(item,record,sourceStates)};
+    return {opportunity:{title:item.title,applicationUrl:item.applicationUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,fitCategory:item.fitCategory,fitReason:item.fitReason,owner:record.owner,nextAction:record.nextAction,nextFollowup:record.nextFollowup,stage:record.status||'يحتاج تحقق'},needId:record.needId,verification:monitoredVerification(item,record,sourceStates)};
   }
   if(kind==='manual'){
     const item=(db.manualOpportunities||[]).find(x=>x.id===id);if(!item)return null;
-    return {opportunity:{title:item.title,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,owner:item.owner,nextAction:item.nextAction,nextFollowup:item.nextFollowup,stage:item.status},needId:item.needId,verification:verificationState({kind:'manual',detectedWindowStatus:item.windowStatus,teamWindowStatus:item.windowStatus,teamVerifiedBy:item.windowVerifiedBy,teamVerifiedAt:item.windowVerifiedAt,deadline:item.deadline})};
+    return {opportunity:{title:item.title,applicationUrl:item.applicationUrl||item.formUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,owner:item.owner,nextAction:item.nextAction,nextFollowup:item.nextFollowup,stage:item.status},needId:item.needId,verification:verificationState({kind:'manual',detectedWindowStatus:item.windowStatus,teamWindowStatus:item.windowStatus,teamVerifiedBy:item.windowVerifiedBy,teamVerifiedAt:item.windowVerifiedAt,deadline:item.deadline})};
   }
   if(kind==='donor'){
     const donor=(await allDonorsWithUpdates(db)).find(x=>String(x.id)===id);if(!donor)return null;
     const app=db.applications?.[id]||{};
-    return {opportunity:{title:donor['الجهة'],requirements:donor['أبرز المتطلبات'],eligibility:'',amount:'',owner:app.owner||donor['المسؤول'],nextAction:app.nextAction||donor['الخطوة التالية'],nextFollowup:app.nextFollowup||donor['المتابعة القادمة'],stage:app.status||donor['حالة التقديم']},needId:'',verification:verificationState({kind:'donor',detectedWindowStatus:donorWindow(donor),teamWindowStatus:donorWindow(donor),teamVerifiedBy:donor['آخر تحقق بواسطة الجمعية'],teamVerifiedAt:donor['آخر تحقق'],deadline:donor['الموعد النهائي']})};
+    return {opportunity:{title:donor['الجهة'],applicationUrl:donor['رابط التقديم'],applicationMethod:donor['قناة التقديم'],channelText:donor['رابط التقديم كما ورد'],requirements:donor['أبرز المتطلبات'],eligibility:'',amount:'',owner:app.owner||donor['المسؤول'],nextAction:app.nextAction||donor['الخطوة التالية'],nextFollowup:app.nextFollowup||donor['المتابعة القادمة'],stage:app.status||donor['حالة التقديم']},needId:'',verification:verificationState({kind:'donor',detectedWindowStatus:donorWindow(donor),teamWindowStatus:donorWindow(donor),teamVerifiedBy:donor['آخر تحقق بواسطة الجمعية'],teamVerifiedAt:donor['آخر تحقق'],deadline:donor['الموعد النهائي']})};
   }
   return null;
 }
@@ -649,6 +650,28 @@ async function api(req,res,pathName) {
     if(!view)return json(res,404,{error:'الفرصة غير موجودة.'});
     const need=view.needId?(db.needs||[]).find(item=>item.id===view.needId)||null:null;
     return json(res,200,computeReadiness({opportunity:view.opportunity,verification:view.verification,need,documents:db.documents||[]}));
+  }
+  // Submission package for manual submission by the authorised representative. Nothing is sent.
+  const packageMatch=pathName.match(/^\/api\/submission-package\/(auto|manual|donor)\/([a-z\d-]{1,80})$/i);
+  if(packageMatch&&req.method==='GET') {
+    const db=await readDb(),kind=packageMatch[1].toLowerCase(),id=kind==='auto'?packageMatch[2].toLowerCase():packageMatch[2];
+    const view=await opportunityView(kind,id,db);
+    if(!view)return json(res,404,{error:'الفرصة غير موجودة.'});
+    const need=view.needId?(db.needs||[]).find(item=>item.id===view.needId)||null:null;
+    const readiness=computeReadiness({opportunity:view.opportunity,verification:view.verification,need,documents:db.documents||[]});
+    return json(res,200,buildSubmissionPackage({opportunity:view.opportunity,readiness,need}));
+  }
+  // How each registered donor/opportunity accepts applications (email, login portal, web form, unknown).
+  if(pathName==='/api/submission-channels'&&req.method==='GET') {
+    const db=await readDb();
+    const [donors,monitored]=await Promise.all([allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+    const rows=[
+      ...donors.map(d=>({kind:'donor',id:String(d.id),title:d['الجهة'],...classifyChannel({applicationUrl:d['رابط التقديم'],applicationMethod:d['قناة التقديم'],channelText:d['رابط التقديم كما ورد']})})),
+      ...(db.manualOpportunities||[]).map(o=>({kind:'manual',id:o.id,title:o.title,...classifyChannel({applicationUrl:o.applicationUrl||o.formUrl,applicationMethod:o.applicationMethod})})),
+      ...monitored.filter(o=>!String(o.confidence||'').includes('دليل خدمات ممكني القطاع')).map(o=>({kind:'auto',id:o.id,title:o.title,...classifyChannel({applicationUrl:o.applicationUrl,applicationMethod:o.applicationMethod})})),
+    ];
+    const counts=rows.reduce((acc,row)=>({...acc,[row.channel]:(acc[row.channel]||0)+1}),{});
+    return json(res,200,{counts,rows});
   }
   if(pathName==='/api/activity'&&req.method==='GET') {
     const url=new URL(req.url,'http://localhost'),limit=Math.min(500,Math.max(1,Number(url.searchParams.get('limit'))||100));

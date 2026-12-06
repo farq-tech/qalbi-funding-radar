@@ -140,6 +140,18 @@ test('readiness report links project and documents without inventing values', as
   assert.equal((await call('GET', '/api/readiness/manual/00000000-0000-4000-8000-000000000000')).status, 404);
 });
 
+test('submission package and channel report are read-only and never claim to send', async () => {
+  const pkg = await call('GET', `/api/submission-package/manual/${manualId}`);
+  assert.equal(pkg.status, 200);
+  assert.equal(pkg.body.readyToSubmit, false);
+  assert.match(pkg.body.submittedBy, /لا يرسل/);
+  assert.equal(pkg.body.fields[0].value, 'عمليات القلب');
+  const channels = await call('GET', '/api/submission-channels');
+  assert.equal(channels.status, 200);
+  assert.ok(channels.body.rows.some(row => row.kind === 'manual' && row.id === manualId));
+  assert.equal((await call('GET', '/api/submission-package/donor/99999')).status, 404);
+});
+
 test('integrity, activity, opportunities and monitor status endpoints respond', async () => {
   const integrity = await call('GET', '/api/integrity');
   assert.equal(integrity.status, 200);
