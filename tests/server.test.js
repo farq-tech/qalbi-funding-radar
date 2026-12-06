@@ -152,6 +152,39 @@ test('submission package and channel report are read-only and never claim to sen
   assert.equal((await call('GET', '/api/submission-package/donor/99999')).status, 404);
 });
 
+test('email submission: only on a named order, only when verified, only once, nothing recorded on failure', async () => {
+  const mailer = require('../lib/mailer');
+  const need = (await call('GET', '/api/needs')).body.find(item => item.name === 'عمليات القلب');
+  const opp = await call('POST', '/api/manual-opportunities', { title: 'منحة بالبريد', sourceName: 'جهة بريدية', applicationMethod: 'يرسل الطلب بالبريد', applicationUrl: 'mailto:grants@donor.example', sourceUrl: 'https://donor.example/call', windowStatus: 'مفتوح', windowVerifiedBy: 'سارة', needId: need.id });
+  assert.equal(opp.status, 201);
+  const url = `/api/submissions/manual/${opp.body.id}/email`;
+  const good = { confirm: true, declaration: true, authorizedBy: 'المدير التنفيذي', subject: 'طلب دعم', body: 'نص الطلب المكتمل' };
+  assert.equal((await call('POST', url, { ...good, authorizedBy: '' })).status, 400);
+  assert.equal((await call('POST', url, { ...good, body: 'نص [يُستكمل قبل الإرسال: المدة]' })).status, 400);
+  assert.equal((await call('POST', url, good)).status, 503, 'not configured -> nothing sent');
+  const sent = [];
+  mailer._setTransport({ sendMail: async message => { sent.push(message); return { messageId: '<m1@test>', accepted: [message.to] }; } });
+  mailer._setTransport({ sendMail: async () => { throw new Error('smtp down'); } });
+  const failed = await call('POST', url, good);
+  assert.equal(failed.status, 502);
+  assert.equal((await call('GET', '/api/submissions')).body.length, 0, 'failed send is not recorded');
+  mailer._setTransport({ sendMail: async message => { sent.push(message); return { messageId: '<m1@test>', accepted: [message.to] }; } });
+  const ok = await call('POST', url, { ...good, to: 'attacker@evil.example' });
+  assert.equal(ok.status, 201);
+  assert.equal(sent[0].to, 'grants@donor.example', 'recipient comes from the recorded channel, not the request');
+  assert.equal(ok.body.authorizedBy, 'المدير التنفيذي');
+  const after = (await call('GET', '/api/manual-opportunities')).body.find(item => item.id === opp.body.id);
+  assert.equal(after.status, 'تم التقديم');
+  assert.equal((await call('POST', url, good)).status, 409, 'never sent twice');
+  assert.equal(sent.length, 1);
+  // A window not verified by the team blocks sending.
+  const unverified = await call('POST', '/api/manual-opportunities', { title: 'منحة غير متحقق منها', applicationMethod: 'بريد', applicationUrl: 'mailto:x@donor.example', needId: need.id });
+  const blocked = await call('POST', `/api/submissions/manual/${unverified.body.id}/email`, good);
+  assert.equal(blocked.status, 409);
+  assert.ok(blocked.body.blockers.length > 0);
+  mailer._setTransport(null);
+});
+
 test('integrity, activity, opportunities and monitor status endpoints respond', async () => {
   const integrity = await call('GET', '/api/integrity');
   assert.equal(integrity.status, 200);
@@ -170,7 +203,7 @@ test('backup import previews first, restores after a safety backup', async () =>
   const backup = (await call('GET', '/api/backup')).body;
   const preview = await call('POST', '/api/backups/import', { backup });
   assert.equal(preview.body.dryRun, true);
-  assert.equal(preview.body.counts.manualOpportunities, 1);
+  assert.equal(preview.body.counts.manualOpportunities, 3);
   await call('POST', '/api/needs', { name: 'سيختفي بعد الاستعادة' });
   const restored = await call('POST', '/api/backups/import', { backup, confirm: true });
   assert.equal(restored.body.restored, true);

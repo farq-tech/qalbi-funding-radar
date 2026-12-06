@@ -13,6 +13,8 @@ const ws = require('./lib/workspace');
 const { verificationState } = require('./lib/verification');
 const { computeReadiness } = require('./lib/readiness');
 const { buildSubmissionPackage, classifyChannel } = require('./lib/submission');
+const mailer = require('./lib/mailer');
+const sendingNow = new Set();
 
 const ROOT = __dirname;
 const STATIC_ROOT = path.join(ROOT, 'dist');
@@ -660,6 +662,50 @@ async function api(req,res,pathName) {
     const need=view.needId?(db.needs||[]).find(item=>item.id===view.needId)||null:null;
     const readiness=computeReadiness({opportunity:view.opportunity,verification:view.verification,need,documents:db.documents||[]});
     return json(res,200,buildSubmissionPackage({opportunity:view.opportunity,readiness,need}));
+  }
+  if(pathName==='/api/submissions/config'&&req.method==='GET'){const {enabled,from}=mailer.config();return json(res,200,{email:{enabled,from:enabled?from:''}});}
+  if(pathName==='/api/submissions'&&req.method==='GET')return json(res,200,(await readDb()).submissions||[]);
+  // Sends an application by email on the explicit order of a named authorised person.
+  // Only for opportunities whose recorded channel is email, whose window was verified by the
+  // team in the last 7 days, and only once. Nothing is recorded unless the send succeeds.
+  const sendMatch=pathName.match(/^\/api\/submissions\/(auto|manual|donor)\/([a-z\d-]{1,80})\/email$/i);
+  if(sendMatch&&req.method==='POST') {
+    const body=await bodyJson(req),kind=sendMatch[1].toLowerCase(),id=kind==='auto'?sendMatch[2].toLowerCase():sendMatch[2],key=`${kind}:${id}`;
+    const subject=text(body.subject,250),message=String(body.body??'').trim().slice(0,20000),authorizedBy=text(body.authorizedBy,100);
+    if(body.confirm!==true||body.declaration!==true||!authorizedBy)return json(res,400,{error:'اكتب اسم المفوّض الذي يأمر بالإرسال، وأكّد مراجعة الرسالة والموافقة على إرسالها باسم الجمعية.'});
+    if(!subject||!message)return json(res,400,{error:'موضوع الرسالة ونصها مطلوبان.'});
+    if(/\[(?:يُستكمل|اسم ممثل|لا توجد وثائق)/.test(message))return json(res,400,{error:'في الرسالة حقول معلّمة لم تُستكمل؛ أكملها قبل الإرسال.'});
+    if(!mailer.config().enabled)return json(res,503,{error:'الإرسال بالبريد غير مهيأ على الخادم. أضف إعدادات بريد الجمعية في متغيرات البيئة السرية.'});
+    if(sendingNow.has(key))return json(res,409,{error:'يجري إرسال هذا الطلب الآن.'});
+    sendingNow.add(key);
+    try {
+      const db=await readDb();
+      const view=await opportunityView(kind,id,db);
+      if(!view)return json(res,404,{error:'الفرصة غير موجودة.'});
+      if((db.submissions||[]).some(item=>item.kind===kind&&item.opportunityId===id&&item.status==='sent')||view.opportunity.stage==='تم التقديم')return json(res,409,{error:'سُجّل تقديم هذا الطلب من قبل؛ لن يُرسل مرة ثانية.'});
+      const need=view.needId?(db.needs||[]).find(item=>item.id===view.needId)||null:null;
+      const pkg=buildSubmissionPackage({opportunity:view.opportunity,readiness:computeReadiness({opportunity:view.opportunity,verification:view.verification,need,documents:db.documents||[]}),need});
+      if(pkg.channel.channel!=='email'||!pkg.channel.target)return json(res,400,{error:'قناة التقديم المسجلة لهذه الفرصة ليست بريدًا إلكترونيًا.'});
+      if(pkg.blockers.length)return json(res,409,{error:`لا يمكن الإرسال الآن: ${pkg.blockers.join(' ')}`,blockers:pkg.blockers});
+      const sent=await mailer.sendMail({to:pkg.channel.target,subject,text:message});
+      const now=new Date().toISOString(),day=riyadhDate();
+      const record={id:crypto.randomUUID(),kind,opportunityId:id,title:pkg.title,channel:'email',to:pkg.channel.target,subject,sentAt:now,messageId:sent.messageId,authorizedBy,status:'sent'};
+      try {
+        await mutateDb(current=>{
+          current.submissions=Array.isArray(current.submissions)?current.submissions:[];current.submissions.unshift(record);
+          const stage={status:'تم التقديم',date:day,reference:text(`بريد ${sent.messageId}`,100),updatedAt:now};
+          if(kind==='auto'){const old=current.opportunityApplications[id]||{};const next={...old,...stage,owner:old.owner||authorizedBy};next.history=ws.trackHistory(old,next,['status','date','owner']);current.opportunityApplications[id]=next;}
+          else if(kind==='manual'){const i=current.manualOpportunities.findIndex(x=>x.id===id);if(i>=0){const old=current.manualOpportunities[i];const next={...old,status:'تم التقديم',updatedAt:now,notes:[old.notes,`أُرسل بالبريد ${day} إلى ${pkg.channel.target} بأمر ${authorizedBy}.`].filter(Boolean).join('\n').slice(0,2500)};next.history=ws.trackHistory(old,next,['status']);current.manualOpportunities[i]=next;}}
+          else {const old=current.applications[id]||{};const next={...old,...stage,owner:old.owner||authorizedBy,notes:String(old.notes||'')};next.history=ws.trackHistory(old,next,['status','date','owner']);current.applications[id]=next;}
+          ws.addActivity(current,{type:'submission',id:key,action:'email-sent',summary:`${pkg.title} → ${pkg.channel.target} بأمر ${authorizedBy}`});
+        });
+      } catch(error) {
+        log.error('submission_sent_but_not_recorded',{kind,id,messageId:sent.messageId,error});
+        return json(res,500,{error:`أُرسلت الرسالة (المعرّف ${sent.messageId}) لكن تعذر تسجيلها في المرصد. سجّل التقديم يدويًا ولا تعد الإرسال.`,sent:true});
+      }
+      log.info('submission_email_sent',{kind,id,messageId:sent.messageId});
+      return json(res,201,record);
+    } finally { sendingNow.delete(key); }
   }
   // How each registered donor/opportunity accepts applications (email, login portal, web form, unknown).
   if(pathName==='/api/submission-channels'&&req.method==='GET') {
