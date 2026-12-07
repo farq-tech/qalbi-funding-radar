@@ -53,3 +53,11 @@ test('profile inputs validate dates, scores and documented impact', () => {
   const answer = profile.answerInput({ text: 'نص', approvedBy: 'المدير التنفيذي' }, { key: 'about' });
   assert.equal(answer.status, 'معتمد');
 });
+
+test('eligibility does not pass on stale audited statements or an old NCNP update', () => {
+  const profile = { facts: { auditedYear: '2019', ncnpUpdatedAt: '2024-01-10' } };
+  const checks = funders.evaluateEligibility(['audited', 'ncnp-updated'], profile, { today: '2026-12-07' });
+  assert.deepEqual(checks.map(item => item.status), ['ينقص', 'ينقص']);
+  const fresh = funders.evaluateEligibility(['audited', 'ncnp-updated'], { facts: { auditedYear: '2025', ncnpUpdatedAt: '2026-06-01' } }, { today: '2026-12-07' });
+  assert.deepEqual(fresh.map(item => item.status), ['جاهز', 'جاهز']);
+});

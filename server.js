@@ -68,7 +68,10 @@ function sameOrigin(req) {
 async function bodyJson(req, limit=1_000_000) {
   let size=0, text='';
   for await (const chunk of req) { size+=chunk.length; if(size>limit) throw Object.assign(new Error('حجم الطلب أكبر من المسموح'),{status:413}); text+=chunk; }
-  try { return JSON.parse(text||'{}'); } catch { throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400}); }
+  let parsed;
+  try { parsed=JSON.parse(text||'{}'); } catch { throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400}); }
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400});
+  return parsed;
 }
 async function readDb() {
   let raw;
@@ -105,12 +108,18 @@ async function migrateStoredWorkspace() {
 }
 // Adds the funders confirmed in the December 2026 review once, after a safety backup.
 // SEED_DISABLED=1 skips it (tests, or a team that wants an empty workspace).
+async function retireFile(stored) {
+  if(!/^[\da-f-]{36}(-[\da-f]{12})?\.[a-z]+$/.test(stored))return;
+  await fs.mkdir(path.join(FILES_DIR,'trash'),{recursive:true});
+  await fs.rename(path.join(FILES_DIR,stored),path.join(FILES_DIR,'trash',stored)).catch(error=>{if(error.code!=='ENOENT')log.warn('file_retire_failed',{code:error.code});});
+}
 async function seedStoredWorkspace() {
   if(process.env.SEED_DISABLED==='1')return {applied:false,reason:'disabled'};
   const current=await readDb();
   if((current.seeds||[]).includes(funders.SEED_ID))return {applied:false,reason:'already-applied'};
+  let fixedDonors;
+  try{fixedDonors=await readDonors();}catch(error){log.warn('funder_seed_skipped',{reason:'donors_file_unreadable'});return {applied:false,reason:'donors-unreadable'};}
   const safety=await createBackup({force:true});
-  const fixedDonors=await readDonors().catch(()=>[]);
   const result=await mutateDb(db=>funders.applyFunderSeed(db,{fixedDonors,newId:()=>crypto.randomUUID()}));
   log.info('funder_seed_applied',{...result.added,safetyBackup:safety.name});
   return {...result,safetyBackup:safety.name};
@@ -295,9 +304,17 @@ function outcomeSummary({db,donors,monitored}) {
   return {funders,total:{...total,successRate:total.decided?Math.round(total.accepted/total.decided*100):null}};
 }
 /** The funder record whose website or monitored page shares the opportunity's host. */
+// Shared services (forms, drives, platforms) say nothing about which funder owns a link.
+const GENERIC_HOSTS=/(^|\.)(google\.com|forms\.gle|goo\.gl|bit\.ly|microsoft\.com|office\.com|live\.com|sharepoint\.com|typeform\.com|jotform\.com|dropbox\.com|wetransfer\.com|linktr\.ee|x\.com|twitter\.com|linkedin\.com|instagram\.com|youtube\.com|whatsapp\.com|wa\.me|t\.me)$/i;
 function funderForUrls(donors,urls) {
-  const hosts=new Set(urls.map(core.urlHost).filter(Boolean));
+  const hosts=new Set(urls.map(core.urlHost).filter(host=>host&&!GENERIC_HOSTS.test(host)));
   return donors.find(donor=>[donor['رابط الموقع الرسمي'],donor['رابط مصدر الرصد'],donor['رابط التقديم']].map(core.urlHost).some(host=>host&&hosts.has(host)))||null;
+}
+/** The association's e-donation permit as the NCNP public page last showed it ('' if never checked). */
+async function currentPermitStatus() {
+  const status=await monitor.getStatus().catch(()=>({sources:[]}));
+  const permit=(status.sources||[]).find(item=>item.id==='qalbi-permit-main');
+  return permit?.permitStatus?`${permit.permitStatus}${permit.permitExpiryDate?` · ينتهي ${permit.permitExpiryDate}`:''}`:'';
 }
 /** Resolves an opportunity of any kind into one comparable view for readiness checks. */
 async function opportunityView(kind,id,db) {
@@ -330,7 +347,7 @@ async function restoreFromParsed(res,parsed,confirmed) {
   const counts={manualOpportunities:restoredWorkspace.manualOpportunities.length,customDonors:restoredWorkspace.customDonors.length,tasks:restoredWorkspace.tasks.length,needs:restoredWorkspace.needs.length,documents:restoredWorkspace.documents.length,partners:restoredWorkspace.partners.length,monitoredOpportunities:Object.keys(monitorState.opportunities||{}).length};
   if(!confirmed)return json(res,200,{dryRun:true,counts,migrationNotes:notes,message:'معاينة فقط. أرسل confirm:true للاستعادة؛ تُنشأ نسخة أمان من البيانات الحالية أولًا.'});
   const safetyBackup=await createBackup({force:true});
-  await monitor.restoreBackupData(monitorState,()=>mutateDb(db=>{for(const key of Object.keys(db))delete db[key];Object.assign(db,restoredWorkspace);ws.addActivity(db,{type:'backup',id:'restore',action:'restore',summary:`استعادة نسخة (نسخة الأمان: ${safetyBackup.name})`});return true;}));
+  await monitor.restoreBackupData(monitorState,()=>mutateDb(db=>{const seeds=[...new Set([...(db.seeds||[]),...(restoredWorkspace.seeds||[])])];for(const key of Object.keys(db))delete db[key];Object.assign(db,restoredWorkspace,{seeds});ws.addActivity(db,{type:'backup',id:'restore',action:'restore',summary:`استعادة نسخة (نسخة الأمان: ${safetyBackup.name})`});return true;}));
   log.info('backup_restored',{counts,safetyBackup:safetyBackup.name});
   return json(res,200,{restored:true,safetyBackup:safetyBackup.name,counts,migrationNotes:notes});
 }
@@ -483,9 +500,7 @@ async function api(req,res,pathName) {
     const db=await readDb(),donor=(await allDonorsWithUpdates(db)).find(item=>String(item.id)===eligibilityMatch[1]);
     if(!donor)return json(res,404,{error:'الجهة غير موجودة.'});
     const codes=String(donor['شروط الأهلية']||'').split(',').map(item=>item.trim()).filter(Boolean);
-    const status=await monitor.getStatus().catch(()=>({sources:[]}));
-    const permit=(status.sources||[]).find(item=>item.id==='qalbi-permit-main');
-    const permitStatus=permit?.permitStatus?`${permit.permitStatus}${permit.permitExpiryDate?` · ينتهي ${permit.permitExpiryDate}`:''}`:'';
+    const permitStatus=await currentPermitStatus();
     const checks=funders.evaluateEligibility(codes,profileLib.withProfileDefaults(db.organizationProfile),{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف',today:core.riyadhDate()});
     return json(res,200,{donorId:donor.id,checks,ready:checks.length>0&&checks.every(item=>item.status==='جاهز'),missing:checks.filter(item=>item.status!=='جاهز').length,note:'مطابقة مع بيانات الجمعية المسجلة؛ تُراجع مع شروط الجهة الرسمية قبل التقديم.'});
   }
@@ -720,6 +735,7 @@ async function api(req,res,pathName) {
     return json(res,201,saved);
   }
   // Stored document files: uploaded once, downloaded for each application. Kept on the data volume.
+  // A replaced or deleted file moves to files/trash, so restoring a backup can still find it.
   const documentFileMatch=pathName.match(/^\/api\/documents\/([\da-f-]{36})\/file$/i);
   if(documentFileMatch&&req.method==='POST'){
     const id=documentFileMatch[1].toLowerCase();
@@ -727,24 +743,26 @@ async function api(req,res,pathName) {
     const ext=(path.extname(name).toLowerCase().match(/^\.(pdf|png|jpe?g|docx|xlsx)$/)||[])[0];
     if(!name||!ext)return json(res,400,{error:'الملفات المسموحة: PDF وصور PNG/JPG ومستندات DOCX/XLSX.'});
     if(!(await readDb()).documents?.some(x=>x.id===id))return json(res,404,{error:'الوثيقة غير موجودة.'});
+    const tooLarge=()=>{res.setHeader('Connection','close');req.resume();return json(res,413,{error:'حجم الملف أكبر من 15 ميجابايت.'});};
+    if(Number(req.headers['content-length'])>FILE_LIMIT)return tooLarge();
     const chunks=[];let size=0;
-    for await(const chunk of req){size+=chunk.length;if(size>FILE_LIMIT)return json(res,413,{error:'حجم الملف أكبر من 15 ميجابايت.'});chunks.push(chunk);}
+    for await(const chunk of req){size+=chunk.length;if(size>FILE_LIMIT)return tooLarge();chunks.push(chunk);}
     if(!size)return json(res,400,{error:'الملف فارغ.'});
-    const data=Buffer.concat(chunks),stored=`${id}${ext}`;
+    const data=Buffer.concat(chunks),sha256=crypto.createHash('sha256').update(data).digest('hex'),stored=`${id}-${sha256.slice(0,12)}${ext}`;
     await fs.mkdir(FILES_DIR,{recursive:true});
     const temp=path.join(FILES_DIR,`${stored}.${crypto.randomUUID()}.tmp`);
     await fs.writeFile(temp,data,{mode:0o600});await fs.rename(temp,path.join(FILES_DIR,stored));
-    const file={name,stored,size,type:ext.slice(1),sha256:crypto.createHash('sha256').update(data).digest('hex'),uploadedAt:new Date().toISOString()};
+    const file={name,stored,size,type:ext.slice(1),sha256,uploadedAt:new Date().toISOString()};
     const saved=await mutateDb(db=>{const doc=(db.documents||[]).find(x=>x.id===id);if(!doc)return null;const old=doc.file;doc.file=file;doc.updatedAt=file.uploadedAt;ws.addActivity(db,{type:'document',id,action:'upload',summary:`${doc.displayName} · ${name}`});return {doc,old};});
     if(!saved){await fs.unlink(path.join(FILES_DIR,stored)).catch(()=>{});return json(res,404,{error:'الوثيقة غير موجودة.'});}
-    if(saved.old?.stored&&saved.old.stored!==stored)await fs.unlink(path.join(FILES_DIR,saved.old.stored)).catch(()=>{});
+    if(saved.old?.stored&&saved.old.stored!==stored)await retireFile(saved.old.stored);
     return json(res,200,saved.doc);
   }
   if(documentFileMatch&&req.method==='GET'){
     const doc=(await readDb()).documents?.find(x=>x.id===documentFileMatch[1].toLowerCase());
-    if(!doc?.file?.stored||!/^[\da-f-]{36}\.(pdf|png|jpe?g|docx|xlsx)$/.test(doc.file.stored))return json(res,404,{error:'لا يوجد ملف مرفوع لهذه الوثيقة.'});
+    if(!doc?.file?.stored||!/^[\da-f-]{36}(-[\da-f]{12})?\.(pdf|png|jpe?g|docx|xlsx)$/.test(doc.file.stored))return json(res,404,{error:'لا يوجد ملف مرفوع لهذه الوثيقة.'});
     const types={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
-    let data;try{data=await fs.readFile(path.join(FILES_DIR,doc.file.stored));}catch{return json(res,404,{error:'ملف الوثيقة غير موجود على الخادم.'});}
+    let data;try{data=await fs.readFile(path.join(FILES_DIR,doc.file.stored)).catch(()=>fs.readFile(path.join(FILES_DIR,'trash',doc.file.stored)));}catch{return json(res,404,{error:'ملف الوثيقة غير موجود على الخادم.'});}
     res.writeHead(200,{'Content-Type':types[doc.file.type]||'application/octet-stream','Content-Length':data.length,'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(doc.file.name)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     return res.end(data);
   }
@@ -754,7 +772,7 @@ async function api(req,res,pathName) {
     const saved=await mutateDb(db=>{db.documents=db.documents||[];const i=db.documents.findIndex(x=>x.id===documentMatch[1]);if(i<0)return null;const old=db.documents[i];const next={...old,...pickFields(b,documentFields,old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString()};if(db.documents.some((x,index)=>index!==i&&documentKey(x)===documentKey(next)))throw conflict('توجد وثيقة أخرى بالاسم والفترة نفسيهما.');db.documents[i]=next;ws.addActivity(db,{type:'document',id:old.id,action:'update',summary:next.displayName});return next;});
     return saved?json(res,200,saved):json(res,404,{error:'الوثيقة غير موجودة.'});
   }
-  if(documentMatch&&req.method==='DELETE') {const removed=await mutateDb(db=>{db.documents=db.documents||[];const doc=db.documents.find(x=>x.id===documentMatch[1]);db.documents=db.documents.filter(x=>x.id!==documentMatch[1]);return doc||null;});if(removed?.file?.stored)await fs.unlink(path.join(FILES_DIR,removed.file.stored)).catch(()=>{});const ok=Boolean(removed);return ok?json(res,200,{deleted:true}):json(res,404,{error:'الوثيقة غير موجودة.'});}
+  if(documentMatch&&req.method==='DELETE') {const removed=await mutateDb(db=>{db.documents=db.documents||[];const doc=db.documents.find(x=>x.id===documentMatch[1]);db.documents=db.documents.filter(x=>x.id!==documentMatch[1]);return doc||null;});if(removed?.file?.stored)await retireFile(removed.file.stored);const ok=Boolean(removed);return ok?json(res,200,{deleted:true}):json(res,404,{error:'الوثيقة غير موجودة.'});}
 
   if(pathName==='/api/monitor/refresh'&&req.method==='POST') {
     const body=await bodyJson(req);let sourceIds=null;
@@ -811,7 +829,7 @@ async function api(req,res,pathName) {
     pkg.funderBudget=funder?funderBudget({funder,need}):null;
     pkg.answers=profile.answers.filter(item=>item.text).map(({key,label,text:body,status,approvedBy})=>({key,label,text:body,status,approvedBy}));
     pkg.impact=profile.impact;
-    if(funder){const codes=String(funder['شروط الأهلية']||'').split(',').map(item=>item.trim()).filter(Boolean);pkg.eligibility=funders.evaluateEligibility(codes,profile,{registrationStatus:funder['حالة التسجيل لدى الجهة']||'غير معروف',today:core.riyadhDate()});}
+    if(funder){const codes=String(funder['شروط الأهلية']||'').split(',').map(item=>item.trim()).filter(Boolean);pkg.eligibility=funders.evaluateEligibility(codes,profile,{permitStatus:await currentPermitStatus(),registrationStatus:funder['حالة التسجيل لدى الجهة']||'غير معروف',today:core.riyadhDate()});}
     return json(res,200,pkg);
   }
   if(pathName==='/api/submissions/config'&&req.method==='GET'){const {enabled,from}=mailer.config();return json(res,200,{email:{enabled,from:enabled?from:''}});}
@@ -933,19 +951,19 @@ async function deliverPush(payload) {
 // Automatic follow-up tasks: a relevant new opportunity, or an expired donation permit,
 // becomes a dated task so it does not depend on someone noticing it.
 const AUTO_TASK_DAILY_LIMIT=10;
-let autoTaskDay='',autoTaskCount=0;
 function addDays(iso,days){const d=new Date(`${iso}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 async function createOpportunityTask(opportunity) {
   if(!opportunity||!monitor.isUsefulOpportunity(opportunity)||monitor.isRetiredSourceItem(opportunity))return null;
   const fit=monitor.enrichQalbiFit(opportunity);
   if((fit.fitPriority??9)>2)return null;
-  const day=core.riyadhDate();if(day!==autoTaskDay){autoTaskDay=day;autoTaskCount=0;}
-  if(autoTaskCount>=AUTO_TASK_DAILY_LIMIT)return null;
+  const day=core.riyadhDate();
+  if(opportunity.summary||opportunity.windowStatus==='مغلق'||(/^\d{4}-\d{2}-\d{2}$/.test(String(opportunity.deadline||''))&&opportunity.deadline<day))return null;
   return mutateDb(db=>{
-    if(db.tasks.some(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة'&&String(task.relatedId)===String(opportunity.id)))return null;
+    if(db.tasks.some(task=>task.relatedType==='فرصة مرصودة'&&String(task.relatedId)===String(opportunity.id)))return null;
+    if(db.tasks.filter(task=>task.source==='monitor'&&task.relatedType==='فرصة مرصودة'&&core.riyadhDate(new Date(task.createdAt))===day).length>=AUTO_TASK_DAILY_LIMIT)return null;
     const now=new Date().toISOString();
     const task={id:crypto.randomUUID(),title:`تحقق من فرصة: ${String(opportunity.title||'').slice(0,140)}`,relatedType:'فرصة مرصودة',relatedId:String(opportunity.id),dueDate:addDays(day,3),owner:'',status:'جديدة',notes:`أنشأها المرصد آليًا (${fit.fitCategory}). افتح المصدر الرسمي وتحقق من النافذة والأهلية وشرط التسجيل المسبق.`,source:'monitor',createdAt:now,updatedAt:now};
-    db.tasks.unshift(task);autoTaskCount++;ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
+    db.tasks.unshift(task);ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
   });
 }
 async function ensurePermitTask() {
@@ -953,8 +971,8 @@ async function ensurePermitTask() {
   const permits=(status?.sources||[]).filter(item=>/^qalbi-permit-/.test(item.id)&&(/منته/.test(item.permitStatus||'')||/متأخر/.test(item.permitReportsStatus||'')));
   if(!permits.length)return null;
   return mutateDb(db=>{
-    if(db.tasks.some(task=>task.status!=='مكتملة'&&task.relatedType==='ترخيص'&&task.relatedId==='donation-site-license'))return null;
-    const now=new Date().toISOString(),day=core.riyadhDate();
+    const now=new Date().toISOString(),day=core.riyadhDate(),recent=addDays(day,-30);
+    if(db.tasks.some(task=>task.relatedType==='ترخيص'&&task.relatedId==='donation-site-license'&&(task.status!=='مكتملة'||String(task.completedAt||task.updatedAt||'').slice(0,10)>=recent)))return null;
     const task={id:crypto.randomUUID(),title:'تجديد تصريح التبرع الإلكتروني وتسليم التقارير المتأخرة',relatedType:'ترخيص',relatedId:'donation-site-license',dueDate:addDays(day,7),owner:'',status:'جديدة',notes:`حسب صفحة المركز الوطني العامة: ${permits.map(item=>`${item.name}: ${item.permitStatus||''}${item.permitReportsStatus?` · التقارير: ${item.permitReportsStatus}`:''}`).join('؛ ')}`,source:'monitor',createdAt:now,updatedAt:now};
     db.tasks.unshift(task);ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
   });

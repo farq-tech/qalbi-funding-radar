@@ -280,3 +280,26 @@ test('application outcomes are validated and summarised per funder', async () =>
   await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01' });
   assert.equal((await call('GET', '/api/applications')).body[String(id)].approvedAmount, 80000);
 });
+
+test('review fixes: answers keep text, replaced files are kept, closed opportunities make no task', async () => {
+  await call('PUT', '/api/profile/answers/vision', { text: 'رؤية قلبي', approvedBy: '' });
+  const approved = await call('PUT', '/api/profile/answers/vision', { approvedBy: 'المدير التنفيذي' });
+  assert.equal(approved.body.text, 'رؤية قلبي');
+  assert.equal(approved.body.status, 'معتمد');
+
+  const created = await call('POST', '/api/documents', { category: 'اللائحة الأساسية', displayName: 'اللائحة الأساسية', status: 'قيد التحديث' });
+  const id = created.body.id;
+  const upload = body => fetch(`${base}/api/documents/${id}/file`, { method: 'POST', headers: { cookie, 'x-file-name': 'a.pdf' }, body }).then(r => r.json());
+  const first = await upload('%PDF one');
+  const second = await upload('%PDF two');
+  assert.notEqual(first.file.stored, second.file.stored);
+  assert.ok(fs.existsSync(path.join(DATA_DIR, 'files', 'trash', first.file.stored)), 'replaced file kept in trash');
+  await call('DELETE', `/api/documents/${id}`);
+  assert.ok(fs.existsSync(path.join(DATA_DIR, 'files', 'trash', second.file.stored)), 'deleted document file kept in trash');
+
+  const closed = { id: 'abcdefabcdefabcdef03', title: 'مؤسسة تعلن استقبال طلبات المنح', excerpt: 'استقبال طلبات المنح لدعم العمليات الجراحية', windowStatus: 'مغلق', sourceUrl: 'https://rf.org.sa/news/' };
+  assert.equal(await app.createOpportunityTask(closed), null);
+  const expired = { ...closed, id: 'abcdefabcdefabcdef04', windowStatus: 'يحتاج تحقق', deadline: '2025-01-01' };
+  assert.equal(await app.createOpportunityTask(expired), null);
+  assert.equal((await call('PUT', '/api/profile/facts', null)).status, 400);
+});
