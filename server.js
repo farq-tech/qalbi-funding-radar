@@ -12,7 +12,7 @@ const { readDonors: loadDonors } = require('./lib/donors');
 const ws = require('./lib/workspace');
 const { verificationState } = require('./lib/verification');
 const { computeReadiness } = require('./lib/readiness');
-const { buildSubmissionPackage, classifyChannel } = require('./lib/submission');
+const { buildSubmissionPackage, classifyChannel, funderBudget } = require('./lib/submission');
 const mailer = require('./lib/mailer');
 const funders = require('./lib/funders');
 const profileLib = require('./lib/profile');
@@ -250,22 +250,36 @@ function donorWindow(donor) {
   const listed=donor['نافذة مفتوحة الآن؟'];
   return listed==='نعم'?'مفتوح':listed==='لا'?'مغلق':listed==='موسمي'?'موسمي':'يحتاج تحقق';
 }
+/** Optional per-case cost and case count for a project; the cost needs its documented source. */
+function caseFields(b) {
+  const values={};
+  if(Object.hasOwn(b,'costPerCase')){const v=validAmount(b.costPerCase);if(Number.isNaN(v))return {error:'تكلفة الحالة يجب أن تكون رقمًا.'};if(v!==null&&!(text(b.costSource,500)&&validDate(b.costSourceCheckedAt)&&text(b.costSourceCheckedAt,10)))return {error:'تكلفة الحالة تحتاج مصدر التكلفة وتاريخ التحقق.'};values.costPerCase=v;}
+  if(Object.hasOwn(b,'caseCount')){const v=validAmount(b.caseCount);if(Number.isNaN(v)||(v!==null&&!Number.isInteger(v)))return {error:'عدد الحالات يجب أن يكون عددًا صحيحًا.'};values.caseCount=v;}
+  return {values};
+}
+/** The funder record whose website or monitored page shares the opportunity's host. */
+function funderForUrls(donors,urls) {
+  const hosts=new Set(urls.map(core.urlHost).filter(Boolean));
+  return donors.find(donor=>[donor['رابط الموقع الرسمي'],donor['رابط مصدر الرصد'],donor['رابط التقديم']].map(core.urlHost).some(host=>host&&hosts.has(host)))||null;
+}
 /** Resolves an opportunity of any kind into one comparable view for readiness checks. */
 async function opportunityView(kind,id,db) {
   if(kind==='auto'){
     const [items,sourceStates]=await Promise.all([monitor.getOpportunities(),monitor.getSourceStates()]);
     const item=items.find(x=>x.id===id);if(!item)return null;
     const record=db.opportunityApplications?.[id]||{};
-    return {opportunity:{title:item.title,applicationUrl:item.applicationUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,fitCategory:item.fitCategory,fitReason:item.fitReason,owner:record.owner,nextAction:record.nextAction,nextFollowup:record.nextFollowup,stage:record.status||'يحتاج تحقق'},needId:record.needId,verification:monitoredVerification(item,record,sourceStates)};
+    const funder=funderForUrls(await allDonorsWithUpdates(db),[item.sourceUrl,item.opportunityUrl,item.applicationUrl]);
+    return {opportunity:{title:item.title,applicationUrl:item.applicationUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,fitCategory:item.fitCategory,fitReason:item.fitReason,owner:record.owner,nextAction:record.nextAction,nextFollowup:record.nextFollowup,stage:record.status||'يحتاج تحقق'},needId:record.needId,funder,verification:monitoredVerification(item,record,sourceStates)};
   }
   if(kind==='manual'){
     const item=(db.manualOpportunities||[]).find(x=>x.id===id);if(!item)return null;
-    return {opportunity:{title:item.title,applicationUrl:item.applicationUrl||item.formUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,owner:item.owner,nextAction:item.nextAction,nextFollowup:item.nextFollowup,stage:item.status},needId:item.needId,verification:verificationState({kind:'manual',detectedWindowStatus:item.windowStatus,teamWindowStatus:item.windowStatus,teamVerifiedBy:item.windowVerifiedBy,teamVerifiedAt:item.windowVerifiedAt,deadline:item.deadline})};
+    const funder=funderForUrls(await allDonorsWithUpdates(db),[item.sourceUrl,item.opportunityUrl,item.applicationUrl,item.formUrl]);
+    return {funder,opportunity:{title:item.title,applicationUrl:item.applicationUrl||item.formUrl,applicationMethod:item.applicationMethod,requirements:item.requirements,eligibility:item.eligibility,amount:item.amount,owner:item.owner,nextAction:item.nextAction,nextFollowup:item.nextFollowup,stage:item.status},needId:item.needId,verification:verificationState({kind:'manual',detectedWindowStatus:item.windowStatus,teamWindowStatus:item.windowStatus,teamVerifiedBy:item.windowVerifiedBy,teamVerifiedAt:item.windowVerifiedAt,deadline:item.deadline})};
   }
   if(kind==='donor'){
     const donor=(await allDonorsWithUpdates(db)).find(x=>String(x.id)===id);if(!donor)return null;
     const app=db.applications?.[id]||{};
-    return {opportunity:{title:donor['الجهة'],applicationUrl:donor['رابط التقديم'],applicationMethod:donor['قناة التقديم'],channelText:donor['رابط التقديم كما ورد'],requirements:donor['أبرز المتطلبات'],eligibility:'',amount:'',owner:app.owner||donor['المسؤول'],nextAction:app.nextAction||donor['الخطوة التالية'],nextFollowup:app.nextFollowup||donor['المتابعة القادمة'],stage:app.status||donor['حالة التقديم']},needId:'',verification:verificationState({kind:'donor',detectedWindowStatus:donorWindow(donor),teamWindowStatus:donorWindow(donor),teamVerifiedBy:donor['آخر تحقق بواسطة الجمعية'],teamVerifiedAt:donor['آخر تحقق'],deadline:donor['الموعد النهائي']})};
+    return {funder:donor,opportunity:{title:donor['الجهة'],applicationUrl:donor['رابط التقديم'],applicationMethod:donor['قناة التقديم'],channelText:donor['رابط التقديم كما ورد'],requirements:donor['أبرز المتطلبات'],eligibility:'',amount:'',owner:app.owner||donor['المسؤول'],nextAction:app.nextAction||donor['الخطوة التالية'],nextFollowup:app.nextFollowup||donor['المتابعة القادمة'],stage:app.status||donor['حالة التقديم']},needId:'',verification:verificationState({kind:'donor',detectedWindowStatus:donorWindow(donor),teamWindowStatus:donorWindow(donor),teamVerifiedBy:donor['آخر تحقق بواسطة الجمعية'],teamVerifiedAt:donor['آخر تحقق'],deadline:donor['الموعد النهائي']})};
   }
   return null;
 }
@@ -630,7 +644,8 @@ async function api(req,res,pathName) {
     const b=await bodyJson(req),required=validAmount(b.requiredAmount),available=validAmount(b.availableAmount);
     const requiredEvidence=required===null||Boolean(text(b.costSource,500)&&validDate(b.costSourceCheckedAt)&&text(b.costSourceCheckedAt,10)),availableEvidence=available===null||Boolean(text(b.availableAmountSource,500)&&validDate(b.availableAmountCheckedAt)&&text(b.availableAmountCheckedAt,10));
     if(!text(b.name,180)||Number.isNaN(required)||Number.isNaN(available)||!requiredEvidence||!availableEvidence||!validWebUrl(b.sourceUrl)||!validWebUrl(b.historicalBudgetSource))return json(res,400,{error:'لإدخال مبلغ حالي، سجّل مصدره وتاريخ التحقق معه. المبلغ المطلوب يحتاج مصدر التكلفة، والمتوفر يحتاج مصدرًا ماليًا مستقلًا.'});
-    const item={...newRecord(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40}),requiredAmount:required,availableAmount:available};
+    const perCase=caseFields(b);if(perCase.error)return json(res,400,{error:perCase.error});
+    const item={...perCase.values,...newRecord(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40}),requiredAmount:required,availableAmount:available};
     const record=await mutateDb(db=>{const existing=db.needs.find(x=>normalizeName(x.name)===normalizeName(item.name));if(existing)throw conflict(`المشروع «${existing.name}» مسجل من قبل؛ حدّث سجله بدل إنشاء سجل مكرر.`,{existingId:existing.id});db.needs.unshift(item);ws.addActivity(db,{type:'need',id:item.id,action:'create',summary:item.name});return item;});return json(res,201,record);
   }
   const needMatch=pathName.match(/^\/api\/needs\/([\da-f-]{36})$/i);
@@ -638,7 +653,8 @@ async function api(req,res,pathName) {
     const b=await bodyJson(req),required=validAmount(b.requiredAmount),available=validAmount(b.availableAmount);
     const requiredEvidence=required===null||Boolean(text(b.costSource,500)&&validDate(b.costSourceCheckedAt)&&text(b.costSourceCheckedAt,10)),availableEvidence=available===null||Boolean(text(b.availableAmountSource,500)&&validDate(b.availableAmountCheckedAt)&&text(b.availableAmountCheckedAt,10));
     if(!text(b.name,180)||Number.isNaN(required)||Number.isNaN(available)||!requiredEvidence||!availableEvidence||!validWebUrl(b.sourceUrl)||!validWebUrl(b.historicalBudgetSource))return json(res,400,{error:'لإدخال مبلغ حالي، سجّل مصدره وتاريخ التحقق معه. المبلغ المطلوب يحتاج مصدر التكلفة، والمتوفر يحتاج مصدرًا ماليًا مستقلًا.'});
-    const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
+    const perCase=caseFields(b);if(perCase.error)return json(res,400,{error:perCase.error});
+    const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];Object.assign(old,perCase.values);if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
     return result?json(res,200,result):json(res,404,{error:'الاحتياج غير موجود.'});
   }
   if(needMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const n=db.needs.length;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);return n!==db.needs.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
@@ -711,7 +727,15 @@ async function api(req,res,pathName) {
     if(!view)return json(res,404,{error:'الفرصة غير موجودة.'});
     const need=view.needId?(db.needs||[]).find(item=>item.id===view.needId)||null:null;
     const readiness=computeReadiness({opportunity:view.opportunity,verification:view.verification,need,documents:db.documents||[]});
-    return json(res,200,buildSubmissionPackage({opportunity:view.opportunity,readiness,need}));
+    const pkg=buildSubmissionPackage({opportunity:view.opportunity,readiness,need});
+    const profile=profileLib.withProfileDefaults(db.organizationProfile);
+    const funder=view.funder||null;
+    pkg.funder=funder?{id:funder.id,name:funder['الجهة'],registrationStatus:funder['حالة التسجيل لدى الجهة']||'غير معروف',registrationUrl:funder['رابط التسجيل']||'',applicationUrl:funder['رابط التقديم']||''}:null;
+    pkg.funderBudget=funder?funderBudget({funder,need}):null;
+    pkg.answers=profile.answers.filter(item=>item.text).map(({key,label,text:body,status,approvedBy})=>({key,label,text:body,status,approvedBy}));
+    pkg.impact=profile.impact;
+    if(funder){const codes=String(funder['شروط الأهلية']||'').split(',').map(item=>item.trim()).filter(Boolean);pkg.eligibility=funders.evaluateEligibility(codes,profile,{registrationStatus:funder['حالة التسجيل لدى الجهة']||'غير معروف',today:core.riyadhDate()});}
+    return json(res,200,pkg);
   }
   if(pathName==='/api/submissions/config'&&req.method==='GET'){const {enabled,from}=mailer.config();return json(res,200,{email:{enabled,from:enabled?from:''}});}
   if(pathName==='/api/submissions'&&req.method==='GET')return json(res,200,(await readDb()).submissions||[]);

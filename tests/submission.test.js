@@ -45,3 +45,13 @@ test('fully prepared opportunity is marked ready; portal steps keep login with t
   assert.ok(pkg.steps[0].includes('لا تُحفظ بيانات دخوله'));
   assert.equal(pkg.fields.find(field => field.key === 'requiredAmount').value, '1,000 ريال سعودي');
 });
+
+test('funder budget restates a documented per-case cost in the funder format', () => {
+  const { funderBudget } = require('../lib/submission');
+  const funder = { 'الجهة': 'مؤسسة', unitCosts: [{ item: 'عملية جراحية', amount: 10000, unit: 'ريال للحالة' }] };
+  const undocumented = funderBudget({ funder, need: { costPerCase: 45000 } });
+  assert.equal(undocumented.lines.length, 0);
+  const result = funderBudget({ funder, need: { costPerCase: 45000, caseCount: 4, costSource: 'عرض سعر المستشفى', costSourceCheckedAt: '2026-12-01' } });
+  assert.match(result.lines.join('\n'), /الطلب من الجهة 40,000 ريال، والتكلفة الكلية 180,000 ريال، والفجوة 140,000 ريال/);
+  assert.equal(funderBudget({ funder: { 'الجهة': 'x' }, need: null }), null);
+});
