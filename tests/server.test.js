@@ -29,12 +29,16 @@ async function call(method, url, body) {
   return { status: response.status, body: payload, headers: response.headers };
 }
 
-test('API requires login; wrong password rejected; login works', async () => {
-  assert.equal((await call('GET', '/api/workspace')).status, 401);
-  assert.equal((await call('POST', '/api/auth/login', { password: 'nope' })).status, 401);
-  const ok = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'test-password-123' }) });
-  assert.equal(ok.status, 200);
-  cookie = ok.headers.get('set-cookie').split(';')[0];
+test('open access: no login needed, the login page redirects home, cross-site writes still refused', async () => {
+  assert.equal((await call('GET', '/api/workspace')).status, 200);
+  assert.equal((await call('GET', '/api/auth/status')).body.authenticated, true);
+  const login = await fetch(base + '/login.html', { redirect: 'manual' });
+  assert.equal(login.status, 302);
+  assert.equal(login.headers.get('location'), '/');
+  const home = await fetch(base + '/', { redirect: 'manual' });
+  assert.equal(home.status, 200);
+  const crossSite = await fetch(base + '/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
+  assert.equal(crossSite.status, 403);
 });
 
 test('legacy workspace was migrated after a safety backup, data preserved', async () => {

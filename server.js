@@ -44,7 +44,7 @@ let backupRunning = false;
 function readDonors() { return loadDonors(DATA_DIR); }
 
 function send(res, status, body, headers={}) {
-  res.writeHead(status, {'X-Content-Type-Options':'nosniff','Cache-Control':'no-store',...headers});
+  res.writeHead(status, {'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store',...headers});
   res.end(body);
 }
 function json(res,status,data,headers={}) { send(res,status,JSON.stringify(data),{'Content-Type':'application/json; charset=utf-8',...headers}); }
@@ -352,7 +352,8 @@ async function restoreFromParsed(res,parsed,confirmed) {
   return json(res,200,{restored:true,safetyBackup:safetyBackup.name,counts,migrationNotes:notes});
 }
 async function api(req,res,pathName) {
-  if(pathName==='/api/auth/status'&&req.method==='GET')return json(res,200,{authenticated:!!sessionFor(req),configured:!!process.env.ADMIN_PASSWORD});
+  // Open access by the association's decision (7 Dec 2026): no login. Same-origin checks still apply to writes.
+  if(pathName==='/api/auth/status'&&req.method==='GET')return json(res,200,{authenticated:true,configured:true,open:true});
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);
     if(limited(ip))return json(res,429,{error:'محاولات كثيرة. انتظر ١٥ دقيقة ثم أعد المحاولة.'});
@@ -370,7 +371,6 @@ async function api(req,res,pathName) {
     if(cookie)sessions.delete(cookie.slice(COOKIE.length+1));
     return json(res,200,{authenticated:false},{'Set-Cookie':cookieOptions(req,0)});
   }
-  if(!sessionFor(req))return json(res,401,{error:'تسجيل الدخول مطلوب.'});
   if(!sameOrigin(req))return json(res,403,{error:'مصدر الطلب غير مسموح.'});
 
   if(pathName==='/api/push/config'&&req.method==='GET') {
@@ -763,7 +763,7 @@ async function api(req,res,pathName) {
     if(!doc?.file?.stored||!/^[\da-f-]{36}(-[\da-f]{12})?\.(pdf|png|jpe?g|docx|xlsx)$/.test(doc.file.stored))return json(res,404,{error:'لا يوجد ملف مرفوع لهذه الوثيقة.'});
     const types={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
     let data;try{data=await fs.readFile(path.join(FILES_DIR,doc.file.stored)).catch(()=>fs.readFile(path.join(FILES_DIR,'trash',doc.file.stored)));}catch{return json(res,404,{error:'ملف الوثيقة غير موجود على الخادم.'});}
-    res.writeHead(200,{'Content-Type':types[doc.file.type]||'application/octet-stream','Content-Length':data.length,'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(doc.file.name)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    res.writeHead(200,{'Content-Type':types[doc.file.type]||'application/octet-stream','Content-Length':data.length,'Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(doc.file.name)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'});
     return res.end(data);
   }
   const documentMatch=pathName.match(/^\/api\/documents\/([\da-f-]{36})$/i);
@@ -926,11 +926,11 @@ async function handler(req,res) {
   const routeFile=isHtmlRoute?'index.html':requested;
   const target=path.resolve(STATIC_ROOT,routeFile);
   if(!target.startsWith(STATIC_ROOT+path.sep)&&target!==path.join(STATIC_ROOT,'index.html'))return send(res,403,'Forbidden',{'Content-Type':'text/plain; charset=utf-8'});
-  if(isHtmlRoute&&path.basename(requested)!=='login.html'&&!sessionFor(req))return send(res,302,'',{'Location':'/login.html'});
+  if(path.basename(requested)==='login.html')return send(res,302,'',{'Location':'/'});
   if(req.method!=='GET'&&req.method!=='HEAD')return send(res,405,'Method not allowed',{'Allow':'GET, HEAD','Content-Type':'text/plain; charset=utf-8'});
   try {
     const content=await fs.readFile(target);
-    res.writeHead(200,{'Content-Type':staticTypes[path.extname(target).toLowerCase()]||'application/octet-stream','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",'Cache-Control':path.extname(target)==='.html'?'no-store':'public, max-age=3600'});
+    res.writeHead(200,{'Content-Type':staticTypes[path.extname(target).toLowerCase()]||'application/octet-stream','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",'Cache-Control':path.extname(target)==='.html'?'no-store':'public, max-age=3600'});
     if(req.method==='HEAD')return res.end();
     res.end(content);
   } catch(error) { send(res,error.code==='ENOENT'?404:500,error.code==='ENOENT'?'Not found':'Server error',{'Content-Type':'text/plain; charset=utf-8'}); }
@@ -1024,7 +1024,6 @@ function startDeadlineReminders() {
 }
 function createAppServer() { return http.createServer(handler); }
 async function main() {
-  if(!process.env.ADMIN_PASSWORD)log.warn('admin_password_missing',{note:'login disabled until ADMIN_PASSWORD is set'});
   await fs.mkdir(DATA_DIR,{recursive:true});
   try { await migrateStoredWorkspace(); } catch(error) { log.error('workspace_migration_failed',{error}); }
   try { await seedStoredWorkspace(); } catch(error) { log.error('funder_seed_failed',{error}); }

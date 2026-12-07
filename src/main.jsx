@@ -121,7 +121,6 @@ async function api(url, options={}) {
   const headers={...(options.headers||{})};
   if(options.body) headers['Content-Type']='application/json';
   const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});
-  if(response.status===401&&url!=='/api/auth/login') { location.href='/login.html'; throw new Error('انتهت جلسة الدخول. سجّل الدخول مرة أخرى.'); }
   const payload=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(payload.error||'تعذّر إتمام العملية.');
   return payload;
@@ -285,9 +284,9 @@ function App() {
   const mutate=async(url,method='POST',body)=>api(url,{method,body:JSON.stringify(body)});
   useEffect(()=>{let active=true;api('/api/auth/status').then(async state=>{if(!active)return;setAuth(state);if(page==='login'||!state.authenticated){setLoading(false);return;}const [donors,db]=await Promise.all([api('/api/donors'),api('/api/workspace')]);if(active){setData(donors);setWorkspace(db);setLoading(false);}}).catch(e=>{if(active){setError(e.message);setLoading(false);}});return()=>{active=false;};},[]);
   useEffect(()=>{const close=e=>{if(e.key==='Escape')setMoreOpen(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[]);
-  if(page==='login')return <LoginPage/>;
+  if(page==='login'){location.replace('/');return null;}
   if(loading)return <main className="loading-page"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><p>جارٍ فتح مرصد الفرص…</p></main>;
-  if(error)return <main className="loading-page"><h1>تعذّر تحميل المنصة</h1><p>{error}</p><a className="button secondary" href="/login.html">تسجيل الدخول</a></main>;
+  if(error)return <main className="loading-page"><h1>تعذّر تحميل المنصة</h1><p>{error}</p><a className="button secondary" href="/">إعادة المحاولة</a></main>;
   if(!auth?.authenticated){location.href='/login.html';return null;}
   const title=names[page]||'تفاصيل الجهة';
   const contentProps={data,workspace,setWorkspace,reloadWorkspace,reloadDonors,mutate,legacyWindowsView};
@@ -325,7 +324,6 @@ function Shell({page,title,children,moreOpen,setMoreOpen}) {
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
   const mainRoutes=routes.filter(([id])=>['home','opportunities','applications','needs','orgs'].includes(id));
   const moreRoutes=routes.filter(([id])=>!['home','opportunities','applications','needs','orgs'].includes(id));
-  const logout=async()=>{await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});location.href='/login.html';};
   return <div className="app-shell">
     <aside className="sidebar">
       <a href="/index.html" className="brand"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><span>مرصد فرص قلبي</span></a>
@@ -334,11 +332,11 @@ function Shell({page,title,children,moreOpen,setMoreOpen}) {
         <div className="side-nav-group"><h2>العمل اليومي</h2>{mainRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={18}/><span>{label}</span></a>)}</div>
         <div className="side-nav-group"><h2>إدارة المتابعة</h2>{moreRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={18}/><span>{label}</span></a>)}</div>
       </nav>
-      <div className="sidebar-bottom"><div className="avatar">ق</div><div className="account-label"><strong>حساب الفريق</strong><small>جمعية قلبي</small></div><button type="button" className="icon-button" onClick={logout} aria-label="تسجيل الخروج"><Icon name="logout"/></button></div>
+      <div className="sidebar-bottom"><div className="avatar">ق</div><div className="account-label"><strong>حساب الفريق</strong><small>جمعية قلبي</small></div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/><button type="button" className="logout-desktop" onClick={logout}><Icon name="logout" size={17}/> تسجيل الخروج</button></div></header>
-      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><strong>{title}</strong></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/><button type="button" className="icon-button" onClick={logout} aria-label="تسجيل الخروج"><Icon name="logout"/></button><div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
+      <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
+      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><strong>{title}</strong></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/><div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
       <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
@@ -350,10 +348,6 @@ function Shell({page,title,children,moreOpen,setMoreOpen}) {
   </div>;
 }
 
-function LoginPage() {
-  useEffect(()=>{api('/api/auth/status').then(s=>{if(s.authenticated)location.href='/';}).catch(()=>{});},[]);
-  return <main className="login-page"><section className="login-panel portal-login-panel"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><span className="eyebrow">منصة جمعية قلبي</span><h1>مرصد فرص الدعم</h1><p>تابع الجهات والمنح والطلبات من مكان واحد.</p><div className="portal-login-action"><Button variant="primary" disabled>الدخول عبر بوابة جمعية قلبي</Button><p role="status">الدخول عبر البوابة قيد الربط. ستظهر لك هنا طريقة الدخول الموحد بعد تزويدنا برابط البوابة أو إعدادات الربط.</p></div></section></main>;
-}
 
 function TodayDashboard({data,workspace}) {
   const [monitorStatus,setMonitorStatus]=useState(null),[automatic,setAutomatic]=useState([]),[scanBusy,setScanBusy]=useState(false),[scanMessage,setScanMessage]=useState('');
