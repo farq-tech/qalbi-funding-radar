@@ -166,6 +166,12 @@ function catalogDuplicateKey(item) {
     return host&&title?`${item.sourceName||''}|${host}|${title}`:'';
   }catch{return '';}
 }
+// Sources removed from monitoring: their earlier findings are hidden unless the team tracks them.
+const RETIRED_SOURCES=[{id:'ncnp-competitions',url:'https://ncnp.gov.sa/ar/competitions'}];
+function isRetiredSourceItem(item) {
+  const url=String(item.sourceUrl||'');
+  return RETIRED_SOURCES.some(source=>item.sourceId===source.id||url.startsWith(source.url));
+}
 async function publishedOpportunities(state) {
   const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(withOfficialCalendar).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item);
   let workspace={};
@@ -175,7 +181,7 @@ async function publishedOpportunities(state) {
     ...(workspace.tasks||[]).filter(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة').map(task=>String(task.relatedId))
   ]);
   const groups=new Map(),result=[];
-  for(const item of items){
+  for(const item of items.filter(item=>!isRetiredSourceItem(item)||trackedIds.has(String(item.id)))){
     const key=catalogDuplicateKey(item);
     if(!key){result.push(item);continue;}
     groups.set(key,[...(groups.get(key)||[]),item]);
@@ -251,11 +257,18 @@ async function sources() {
     makeSource('spsc-patient-safety-award','المركز السعودي لسلامة المرضى · الجائزة الوطنية','https://www.spsc.gov.sa/ar/extradetails/awardinitiatives','patient-safety-award'),
     makeSource('qalbi-permit-main','المركز الوطني · تصريح التبرعات الإلكتروني qalbi.sa','https://es.ncnp.gov.sa/clds/17835','donation-license'),
     makeSource('qalbi-permit-store','المركز الوطني · تصريح التبرعات الإلكتروني qalbi-store.sa','https://es.ncnp.gov.sa/v5/nonprofits/view_license/15779','donation-license'),
-    makeSource('ncnp-competitions','المركز الوطني · المنافسات','https://ncnp.gov.sa/ar/competitions','website'),
     makeSource('ncnp-products','المركز الوطني · خدمات ممكني القطاع','https://ncnp.gov.sa/ar/products?page=0','website'),
     makeSource('saom-updates','مؤسسة أبناء علي الماجد · المستجدات','https://saom.sa/','website'),
     makeSource('health-endowment','صندوق الوقف الصحي · البرامج والشركاء','https://saudihef.org.sa/','website'),
-    makeSource('rajhi-humanitarian','مؤسسة الراجحي الإنسانية · المنح','https://alrajhihum.org.sa/','website')
+    makeSource('rajhi-humanitarian','مؤسسة الراجحي الإنسانية · المنح','https://alrajhihum.org.sa/','website'),
+    // Funders found in the December 2026 funder review (reports/الجهات المانحة المناسبة لجمعية قلبي.md).
+    makeSource('sulaiman-rajhi-news','مؤسسة سليمان الراجحي الخيرية · إعلانات المنح','https://rf.org.sa/news/','website'),
+    makeSource('abdullah-rajhi-grants','مؤسسة عبدالله الراجحي الخيرية · تسجيل المشاريع','https://rajhifoundation.org/project-registration/','website'),
+    makeSource('subaie-asf-apply','مؤسسة عبدالله بن إبراهيم السبيعي الخيرية · طلب منحة','https://asf.org.sa/ar/apply','website'),
+    makeSource('ghoroos-grants','غُروس (مؤسسة محمد إبراهيم السبيعي وأولاده) · بوابة المنح','https://ghoroos.sa/%d8%a8%d9%88%d8%a7%d8%a8%d8%a9-%d8%a7%d9%84%d9%85%d9%86%d8%ad/','website'),
+    makeSource('thumairi-grants','مؤسسة عبدالله الثميري الأهلية · رحلة المنح','https://aat.sa/pages/%D8%B1%D8%AD%D9%84%D8%A9-%D8%A7%D9%84%D9%85%D9%86%D8%AD/','website'),
+    makeSource('health-endowment-news','صندوق الوقف الصحي · أخبار برامج المنح','https://saudihef.org.sa/news','website'),
+    (()=>{const source=makeSource('othaim-support','مؤسسة عبدالله العثيم الخيرية · مجالات الدعم','https://othaimcharity.sa/types/','website');source.manualOnly=true;source.manualReason='الصحة من مجالات دعم المؤسسة، ولا توجد بوابة تقديم عامة؛ التواصل عبر صفحة التواصل بملف مشروع. راجع يدويًا.';return source;})()
   ];
   const qalbiStore=makeSource('qalbi-store-projects','متجر قلبي · المنتجات المتاحة للطلب','https://qalbi-store.sa/','store-catalog');
   fixed.push(qalbiStore);

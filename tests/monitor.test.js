@@ -125,3 +125,22 @@ test('a scan records robots.txt refusals and HTTP failures per source instead of
   assert.match(status.note, /لا يعني عدم وجود فرص/);
   assert.equal(requested.filter(url => url === 'https://down.example/news').length, 1, 'long Retry-After is not hammered');
 });
+
+test('findings from a retired source are hidden unless the team tracks them', async () => {
+  const state = t.emptyState();
+  const retired = { id: 'ncnp-competitions', name: 'المركز الوطني · المنافسات', url: 'https://ncnp.gov.sa/ar/competitions', kind: 'website' };
+  t.recordOpportunity(state, retired, { title: 'فتح باب التقديم على منحة البرامج', url: 'https://ncnp.gov.sa/ar/competitions/1', excerpt: 'فتح باب التقديم على منحة دعم' }, { currentOpen: true, sourceUrl: retired.url });
+  t.recordOpportunity(state, retired, { title: 'فتح باب التقديم على منحة التشغيل', url: 'https://ncnp.gov.sa/ar/competitions/2', excerpt: 'فتح باب التقديم على منحة تشغيل' }, { currentOpen: true, sourceUrl: retired.url });
+  const ids = Object.keys(state.opportunities);
+  assert.equal(ids.length, 2);
+  assert.equal((await t.publishedOpportunities(state)).length, 0);
+  // The same items from an active source are published (guards against a vacuous pass).
+  const live = t.emptyState();
+  t.recordOpportunity(live, source(), { title: 'فتح باب التقديم على منحة البرامج', url: 'https://donor.example/n/1', excerpt: 'فتح باب التقديم على منحة دعم' }, { currentOpen: true });
+  assert.equal((await t.publishedOpportunities(live)).length, 1);
+  fs.writeFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), JSON.stringify({ opportunityApplications: { [ids[0]]: { stage: 'قيد الدراسة' } } }));
+  try {
+    const published = await t.publishedOpportunities(state);
+    assert.deepEqual(published.map(item => item.id), [ids[0]]);
+  } finally { fs.unlinkSync(path.join(DATA_DIR, 'qalbi-workspace.json')); }
+});
