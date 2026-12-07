@@ -233,3 +233,50 @@ test('profile facts, answers and impact are validated and saved', async () => {
   assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50' })).status, 400);
   assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50', unit: 'مستفيد', source: 'سجل الجمعية', checkedAt: '2026-12-07' })).status, 201);
 });
+
+test('a document file is uploaded once, downloaded, and counts as the document link', async () => {
+  const created = await call('POST', '/api/documents', { category: 'شهادة الآيبان', displayName: 'شهادة الآيبان', status: 'قيد التحديث' });
+  assert.equal(created.status, 201);
+  const id = created.body.id;
+  const bad = await fetch(`${base}/api/documents/${id}/file`, { method: 'POST', headers: { cookie, 'x-file-name': encodeURIComponent('x.exe') }, body: 'MZ' });
+  assert.equal(bad.status, 400);
+  const up = await fetch(`${base}/api/documents/${id}/file`, { method: 'POST', headers: { cookie, 'x-file-name': encodeURIComponent('آيبان.pdf') }, body: '%PDF-1.4 test' });
+  assert.equal(up.status, 200);
+  const doc = await up.json();
+  assert.equal(doc.file.name, 'آيبان.pdf');
+  const down = await fetch(`${base}/api/documents/${id}/file`, { headers: { cookie } });
+  assert.equal(down.headers.get('content-type'), 'application/pdf');
+  assert.equal(await down.text(), '%PDF-1.4 test');
+  // Ready without an external link, because the file is stored.
+  const ready = await call('PUT', `/api/documents/${id}`, { category: 'شهادة الآيبان', displayName: 'شهادة الآيبان', status: 'جاهز' });
+  assert.equal(ready.status, 200);
+  assert.equal((await call('DELETE', `/api/documents/${id}`)).status, 200);
+  assert.equal((await fetch(`${base}/api/documents/${id}/file`, { headers: { cookie } })).status, 404);
+});
+
+test('partners: platform amounts need a check date; proposal letter marks what is missing', async () => {
+  assert.equal((await call('POST', '/api/partners', { name: 'منصة اختبار', kind: 'منصة تبرع', amountRaised: '5000' })).status, 400);
+  const platform = await call('POST', '/api/partners', { name: 'منصة اختبار', kind: 'منصة تبرع', amountTarget: '20000', amountRaised: '5000', raisedCheckedAt: '2026-12-07', listingUrl: 'https://ehsan.sa/example' });
+  assert.equal(platform.status, 201);
+  assert.equal(platform.body.amountRaised, 5000);
+  const company = await call('POST', '/api/partners', { name: 'شركة اختبار', kind: 'شركة (مسؤولية اجتماعية)', status: 'تواصلنا' });
+  const letter = await call('GET', `/api/partners/${company.body.id}/proposal`);
+  assert.equal(letter.status, 200);
+  assert.match(letter.body.subject, /مقترح شراكة/);
+  assert.ok(letter.body.missing.length > 0);
+  assert.match(letter.body.body, /\[يُستكمل: /);
+});
+
+test('application outcomes are validated and summarised per funder', async () => {
+  const donor = await call('POST', '/api/donors', { 'الجهة': 'مؤسسة النتائج', 'رابط الموقع الرسمي': 'https://outcomes.example/' });
+  const id = donor.body.id;
+  assert.equal((await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01', approvedAmount: 'كثير' })).status, 400);
+  const saved = await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01', requestedAmount: '100000', approvedAmount: '80000', receivedAmount: '40000', decisionDate: '2026-12-01' });
+  assert.equal(saved.status, 200);
+  const summary = (await call('GET', '/api/outcomes')).body;
+  const row = summary.funders.find(item => item.funder === 'مؤسسة النتائج');
+  assert.deepEqual([row.submitted, row.accepted, row.requested, row.approved, row.received, row.successRate], [1, 1, 100000, 80000, 40000, 100]);
+  // A later status-only update keeps the recorded amounts.
+  await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01' });
+  assert.equal((await call('GET', '/api/applications')).body[String(id)].approvedAmount, 80000);
+});
