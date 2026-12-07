@@ -212,3 +212,24 @@ test('backup import previews first, restores after a safety backup', async () =>
   assert.ok(!needs.some(item => item.name === 'سيختفي بعد الاستعادة'));
   assert.equal((await call('POST', '/api/backups/import', { backup: { version: 2 } , confirm: true })).status, 400);
 });
+
+test('a relevant new opportunity becomes one dated task; irrelevant ones do not', async () => {
+  const relevant = { id: 'abcdefabcdefabcdef01', title: 'مؤسسة تعلن بدء استقبال طلبات المنح للفترة الثانية', excerpt: 'استقبال طلبات المنح لشركائها من الجهات الخيرية لدعم العمليات الجراحية', sourceUrl: 'https://rf.org.sa/news/' };
+  const created = await app.createOpportunityTask(relevant);
+  assert.ok(created && /^20\d\d-\d\d-\d\d$/.test(created.dueDate));
+  assert.equal(await app.createOpportunityTask(relevant), null, 'no duplicate task');
+  const award = { id: 'abcdefabcdefabcdef02', title: 'جائزة العاملين مع الشباب تفتح باب استقبال المشاركات', excerpt: 'فتح باب التقديم', sourceUrl: 'https://example.org/' };
+  assert.equal(await app.createOpportunityTask(award), null);
+});
+
+test('profile facts, answers and impact are validated and saved', async () => {
+  const profile = await call('GET', '/api/profile');
+  assert.equal(profile.body.facts.licenceStatus, 'ساري');
+  assert.ok(profile.body.answers.some(item => item.key === 'track-record' && item.status === 'مسودة'));
+  assert.equal((await call('PUT', '/api/profile/facts', { governanceScore: '140' })).status, 400);
+  assert.equal((await call('PUT', '/api/profile/facts', { governanceScore: '86', vatRegistered: 'نعم' })).body.facts.governanceScore, 86);
+  const answer = await call('PUT', '/api/profile/answers/about', { text: 'جمعية قلبي…', approvedBy: 'المدير التنفيذي' });
+  assert.equal(answer.body.status, 'معتمد');
+  assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50' })).status, 400);
+  assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50', unit: 'مستفيد', source: 'سجل الجمعية', checkedAt: '2026-12-07' })).status, 201);
+});

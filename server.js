@@ -14,6 +14,8 @@ const { verificationState } = require('./lib/verification');
 const { computeReadiness } = require('./lib/readiness');
 const { buildSubmissionPackage, classifyChannel } = require('./lib/submission');
 const mailer = require('./lib/mailer');
+const funders = require('./lib/funders');
+const profileLib = require('./lib/profile');
 const sendingNow = new Set();
 
 const ROOT = __dirname;
@@ -98,6 +100,18 @@ async function migrateStoredWorkspace() {
   await mutateDb(current=>{const fresh=ws.migrateWorkspace(current).db;for(const key of Object.keys(current))delete current[key];Object.assign(current,fresh);});
   log.info('workspace_migrated',{toSchema:db.schemaVersion,notes,safetyBackup:safety.name});
   return {migrated:true,notes,safetyBackup:safety.name};
+}
+// Adds the funders confirmed in the December 2026 review once, after a safety backup.
+// SEED_DISABLED=1 skips it (tests, or a team that wants an empty workspace).
+async function seedStoredWorkspace() {
+  if(process.env.SEED_DISABLED==='1')return {applied:false,reason:'disabled'};
+  const current=await readDb();
+  if((current.seeds||[]).includes(funders.SEED_ID))return {applied:false,reason:'already-applied'};
+  const safety=await createBackup({force:true});
+  const fixedDonors=await readDonors().catch(()=>[]);
+  const result=await mutateDb(db=>funders.applyFunderSeed(db,{fixedDonors,newId:()=>crypto.randomUUID()}));
+  log.info('funder_seed_applied',{...result.added,safetyBackup:safety.name});
+  return {...result,safetyBackup:safety.name};
 }
 function backupName(date=new Date()) {
   const stamp=date.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
@@ -362,6 +376,9 @@ async function api(req,res,pathName) {
     if(!['أ','ب','ج'].includes(text(body['الأولوية'],10))||!['نعم','موسمي','لا','غير محدد'].includes(text(body['نافذة مفتوحة الآن؟'],40))||(!verificationUrl&&!text(body['المصدر/التحقق'],500))||!validDate(body['المتابعة القادمة'])||!validApplicationUrl(body['رابط التقديم'])||!validWebUrl(body['رابط التسجيل'])||!validWebUrl(body['رابط الموقع الرسمي'])||!validWebUrl(body['رابط مصدر الرصد'])||!validWebUrl(verificationUrl))return json(res,400,{error:'تحقق من أولوية الجهة وحالة النافذة والمصدر الرسمي والروابط وموعد المتابعة.'});
     const updates=Object.fromEntries(Object.entries(fields).map(([key,max])=>[key,text(body[key],max)]));
     updates['رابط مصدر التحقق']=verificationUrl;
+    // Optional fields (older forms do not send them): kept unless sent.
+    if(Object.hasOwn(body,'حالة التسجيل لدى الجهة')){const reg=text(body['حالة التسجيل لدى الجهة'],40);if(!funders.REGISTRATION_STATUSES.includes(reg))return json(res,400,{error:'حالة التسجيل لدى الجهة غير معروفة.'});updates['حالة التسجيل لدى الجهة']=reg;}
+    for(const [key,max] of [['صاحب الحساب في البوابة',100],['النمط السابق',300],['النطاق الجغرافي',100]])if(Object.hasOwn(body,key))updates[key]=text(body[key],max);
     const checkedOn=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date());
     const original=records.find(record=>record.id===donorId)||(db.customDonors||[]).find(record=>record.id===donorId)||{};
     const current={...original,...(db.donorUpdates?.[String(donorId)]||{})};
@@ -387,6 +404,39 @@ async function api(req,res,pathName) {
     updates.updatedAt=new Date().toISOString();
     await mutateDb(db=>{db.donorUpdates=db.donorUpdates||{};db.donorUpdates[String(donorId)]={...(db.donorUpdates[String(donorId)]||{}),...updates};ws.addActivity(db,{type:'donor',id:String(donorId),action:reviewer?'verify':'update',summary:text(original['الجهة'],160)});});
     return json(res,200,updates);
+  }
+  if(pathName==='/api/profile'&&req.method==='GET')return json(res,200,profileLib.withProfileDefaults((await readDb()).organizationProfile));
+  if(pathName==='/api/profile/facts'&&req.method==='PUT'){
+    const body=await bodyJson(req);
+    const result=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const input=profileLib.factsInput(body,profile.facts);if(input.error)return input;profile.facts=input.facts;db.organizationProfile=profile;ws.addActivity(db,{type:'profile',id:'facts',action:'update',summary:'بيانات الجمعية الأساسية'});return {profile};});
+    return result.error?json(res,400,{error:result.error}):json(res,200,result.profile);
+  }
+  const answerMatch=pathName.match(/^\/api\/profile\/answers\/([a-z\d-]{1,40})$/);
+  if(answerMatch&&req.method==='PUT'){
+    const body=await bodyJson(req);
+    const result=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const index=profile.answers.findIndex(item=>item.key===answerMatch[1]);if(index<0)return null;profile.answers[index]=profileLib.answerInput(body,profile.answers[index]);db.organizationProfile=profile;ws.addActivity(db,{type:'profile',id:answerMatch[1],action:'update',summary:profile.answers[index].label});return profile.answers[index];});
+    return result?json(res,200,result):json(res,404,{error:'الإجابة غير موجودة.'});
+  }
+  if(pathName==='/api/profile/impact'&&req.method==='POST'){
+    const input=profileLib.impactInput(await bodyJson(req));if(input.error)return json(res,400,{error:input.error});
+    const item=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const record={id:crypto.randomUUID(),...input.item,createdAt:new Date().toISOString()};profile.impact.unshift(record);db.organizationProfile=profile;ws.addActivity(db,{type:'profile',id:record.id,action:'create',summary:record.label});return record;});
+    return json(res,201,item);
+  }
+  const impactMatch=pathName.match(/^\/api\/profile\/impact\/([\da-f-]{36})$/i);
+  if(impactMatch&&req.method==='DELETE'){
+    const ok=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const n=profile.impact.length;profile.impact=profile.impact.filter(item=>item.id!==impactMatch[1]);db.organizationProfile=profile;return n!==profile.impact.length;});
+    return ok?json(res,200,{deleted:true}):json(res,404,{error:'المؤشر غير موجود.'});
+  }
+  const eligibilityMatch=pathName.match(/^\/api\/eligibility\/donor\/(\d+)$/);
+  if(eligibilityMatch&&req.method==='GET'){
+    const db=await readDb(),donor=(await allDonorsWithUpdates(db)).find(item=>String(item.id)===eligibilityMatch[1]);
+    if(!donor)return json(res,404,{error:'الجهة غير موجودة.'});
+    const codes=String(donor['شروط الأهلية']||'').split(',').map(item=>item.trim()).filter(Boolean);
+    const status=await monitor.getStatus().catch(()=>({sources:[]}));
+    const permit=(status.sources||[]).find(item=>item.id==='qalbi-permit-main');
+    const permitStatus=permit?.permitStatus?`${permit.permitStatus}${permit.permitExpiryDate?` · ينتهي ${permit.permitExpiryDate}`:''}`:'';
+    const checks=funders.evaluateEligibility(codes,profileLib.withProfileDefaults(db.organizationProfile),{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف',today:core.riyadhDate()});
+    return json(res,200,{donorId:donor.id,checks,ready:checks.length>0&&checks.every(item=>item.status==='جاهز'),missing:checks.filter(item=>item.status!=='جاهز').length,note:'مطابقة مع بيانات الجمعية المسجلة؛ تُراجع مع شروط الجهة الرسمية قبل التقديم.'});
   }
   if(pathName==='/api/workspace'&&req.method==='GET'){
     // Push subscription keys and delivery bookkeeping stay on the server.
@@ -775,11 +825,42 @@ async function deliverPush(payload) {
   for(const result of results)if(result.status==='rejected'&&!([404,410].includes(result.reason?.statusCode)))log.warn('push_delivery_failed',{statusCode:result.reason?.statusCode||'unknown'});
   return results.some(result=>result.status==='fulfilled');
 }
-function registerPushHandlers() {
-  if(!pushConfigured)return;
-  monitor.setNewOpportunityHandler(opportunity=>{
-    deliverPush({title:'فرصة دعم جديدة',body:`رصد المرصد فرصة جديدة: ${String(opportunity.title||'فرصة دعم').slice(0,110)}. افتحها للتحقق من الموعد والمتطلبات.`,url:`/opportunities.html#auto-${encodeURIComponent(opportunity.id)}`}).catch(error=>log.error('push_dispatch_failed',{error}));
+// Automatic follow-up tasks: a relevant new opportunity, or an expired donation permit,
+// becomes a dated task so it does not depend on someone noticing it.
+const AUTO_TASK_DAILY_LIMIT=10;
+let autoTaskDay='',autoTaskCount=0;
+function addDays(iso,days){const d=new Date(`${iso}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
+async function createOpportunityTask(opportunity) {
+  if(!opportunity||!monitor.isUsefulOpportunity(opportunity)||monitor.isRetiredSourceItem(opportunity))return null;
+  const fit=monitor.enrichQalbiFit(opportunity);
+  if((fit.fitPriority??9)>2)return null;
+  const day=core.riyadhDate();if(day!==autoTaskDay){autoTaskDay=day;autoTaskCount=0;}
+  if(autoTaskCount>=AUTO_TASK_DAILY_LIMIT)return null;
+  return mutateDb(db=>{
+    if(db.tasks.some(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة'&&String(task.relatedId)===String(opportunity.id)))return null;
+    const now=new Date().toISOString();
+    const task={id:crypto.randomUUID(),title:`تحقق من فرصة: ${String(opportunity.title||'').slice(0,140)}`,relatedType:'فرصة مرصودة',relatedId:String(opportunity.id),dueDate:addDays(day,3),owner:'',status:'جديدة',notes:`أنشأها المرصد آليًا (${fit.fitCategory}). افتح المصدر الرسمي وتحقق من النافذة والأهلية وشرط التسجيل المسبق.`,source:'monitor',createdAt:now,updatedAt:now};
+    db.tasks.unshift(task);autoTaskCount++;ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
   });
+}
+async function ensurePermitTask() {
+  const status=await monitor.getStatus().catch(()=>null);
+  const permits=(status?.sources||[]).filter(item=>/^qalbi-permit-/.test(item.id)&&(/منته/.test(item.permitStatus||'')||/متأخر/.test(item.permitReportsStatus||'')));
+  if(!permits.length)return null;
+  return mutateDb(db=>{
+    if(db.tasks.some(task=>task.status!=='مكتملة'&&task.relatedType==='ترخيص'&&task.relatedId==='donation-site-license'))return null;
+    const now=new Date().toISOString(),day=core.riyadhDate();
+    const task={id:crypto.randomUUID(),title:'تجديد تصريح التبرع الإلكتروني وتسليم التقارير المتأخرة',relatedType:'ترخيص',relatedId:'donation-site-license',dueDate:addDays(day,7),owner:'',status:'جديدة',notes:`حسب صفحة المركز الوطني العامة: ${permits.map(item=>`${item.name}: ${item.permitStatus||''}${item.permitReportsStatus?` · التقارير: ${item.permitReportsStatus}`:''}`).join('؛ ')}`,source:'monitor',createdAt:now,updatedAt:now};
+    db.tasks.unshift(task);ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
+  });
+}
+function registerMonitorHandlers() {
+  monitor.setNewOpportunityHandler(opportunity=>{
+    createOpportunityTask(opportunity).catch(error=>log.error('auto_task_failed',{error}));
+    if(pushConfigured)deliverPush({title:'فرصة دعم جديدة',body:`رصد المرصد فرصة جديدة: ${String(opportunity.title||'فرصة دعم').slice(0,110)}. افتحها للتحقق من الموعد والمتطلبات.`,url:`/opportunities.html#auto-${encodeURIComponent(opportunity.id)}`}).catch(error=>log.error('push_dispatch_failed',{error}));
+  });
+  const check=()=>ensurePermitTask().catch(error=>log.error('permit_task_failed',{error}));
+  setTimeout(check,5*60*1000).unref?.();setInterval(check,12*3600*1000).unref?.();
 }
 let deadlineDispatchRunning=false;
 async function dispatchDeadlineReminders() {
@@ -823,14 +904,15 @@ async function main() {
   if(!process.env.ADMIN_PASSWORD)log.warn('admin_password_missing',{note:'login disabled until ADMIN_PASSWORD is set'});
   await fs.mkdir(DATA_DIR,{recursive:true});
   try { await migrateStoredWorkspace(); } catch(error) { log.error('workspace_migration_failed',{error}); }
+  try { await seedStoredWorkspace(); } catch(error) { log.error('funder_seed_failed',{error}); }
   const donors=await readDonors().catch(()=>[]);
   log.info('startup',{port:PORT,dataDirConfigured:!!process.env.DATA_DIR,donorFileRecords:donors.length,pushConfigured});
   configurePush();
-  registerPushHandlers();
+  registerMonitorHandlers();
   startDeadlineReminders();
   createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT}));
   if(process.env.MONITOR_DISABLED!=='1')monitor.start();
   scheduleBackups();
 }
 if(require.main===module)main().catch(error=>{log.error('startup_failed',{error});process.exit(1);});
-module.exports={handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,sessions,DATA_DIR};
+module.exports={handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};

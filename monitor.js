@@ -167,13 +167,37 @@ function catalogDuplicateKey(item) {
   }catch{return '';}
 }
 // Sources removed from monitoring: their earlier findings are hidden unless the team tracks them.
-const RETIRED_SOURCES=[{id:'ncnp-competitions',url:'https://ncnp.gov.sa/ar/competitions'}];
+const RETIRED_SOURCES=[{id:'ncnp-competitions',url:'https://ncnp.gov.sa/ar/competitions'},{id:'rajhi-humanitarian',url:'https://alrajhihum.org.sa'}];
 function isRetiredSourceItem(item) {
   const url=String(item.sourceUrl||'');
   return RETIRED_SOURCES.some(source=>item.sourceId===source.id||url.startsWith(source.url));
 }
+// Site navigation captured with the announcement text (icon names, menu labels) is noise for the team.
+const NAV_LABELS=/(?:^|\s)(?:الرئيسية|اتصل بنا|من نحن|المركز الإعلامي|الأسئلة الشائعة|تسجيل الدخول|القائمة)(?=\s|$)/g;
+function cleanExcerpt(value) {
+  let text=String(value||'').replace(/\b[a-z]+(?:_[a-z]+)+\b|\b(?:close|search|menu|notes|home|expand_more|chevron_left|chevron_right)\b/g,' ').replace(/\s+/g,' ').trim();
+  if((text.match(NAV_LABELS)||[]).length>=2)return '';
+  return text;
+}
+const ASF_SUMMARY_ID='asf-calendar-closed';
+/** When every ASF grant has passed its window in the published calendar, show one card instead of one per grant. */
+function collapseClosedAsfGrants(items,trackedIds) {
+  const asf=items.filter(item=>isOfficialAsfGrant(item)&&asfCalendarWindow(item));
+  if(asf.length<2||asf.some(item=>item.windowStatus!=='مغلق'))return items;
+  const hidden=asf.filter(item=>!trackedIds.has(String(item.id)));
+  if(hidden.length<2)return items;
+  const year=asfCalendarWindow(hidden[0]).year;
+  const titles=hidden.map(item=>String(item.title||'').replace(/^منحة\s+/,'')).join('، ');
+  const summary={id:ASF_SUMMARY_ID,summary:true,summaryOf:hidden.map(item=>item.id),title:`منح صندوق دعم الجمعيات · انتهت فترات تقويم ${year}`,sourceName:'صندوق دعم الجمعيات · تقويم المنح',sourceUrl:'https://asf.gov.sa/ar/grants-calendar',opportunityUrl:'https://asf.gov.sa/ar/grants-calendar',applicationUrl:null,windowStatus:'مغلق',deadline:null,
+    excerpt:`انتهت فترات التقديم في تقويم الصندوق الرسمي لعام ${year} لـ${hidden.length} منحة: ${titles}. لم يُنشر تقويم ${year+1} بعد؛ يفحص المرصد صفحة التقويم في كل دورة وينبّه عند صدوره.`,
+    confidence:`المصدر الرسمي: تقويم المنح ${year}`,evidence:'الحالة مأخوذة من التقويم الرسمي المنشور، لا من استنتاج آلي.',
+    requirements:'استعد قبل صدور التقويم: حدّث بيانات الجمعية في بوابة المركز الوطني (الصندوق يُسقط الأهلية عن غير المحدّثة)، وجهّز القوائم المالية المعتمدة وموافقة جهة الإشراف الفني.',
+    firstSeen:hidden.map(item=>item.firstSeen).filter(Boolean).sort()[0]||null,lastSeen:hidden.map(item=>item.lastSeen).filter(Boolean).sort().at(-1)||null,
+    fitOverride:'متابعة تقويم المنح',fitReasonOverride:'لا نافذة متاحة الآن؛ هذه بطاقة واحدة بدل بطاقة لكل منحة. تتفرع إلى المنح عند صدور التقويم الجديد.'};
+  return [...items.filter(item=>!hidden.includes(item)),summary];
+}
 async function publishedOpportunities(state) {
-  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(withOfficialCalendar).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item);
+  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(withOfficialCalendar).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
   let workspace={};
   try{workspace=JSON.parse(await fs.readFile(WORKSPACE_FILE,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
   const trackedIds=new Set([
@@ -181,7 +205,7 @@ async function publishedOpportunities(state) {
     ...(workspace.tasks||[]).filter(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة').map(task=>String(task.relatedId))
   ]);
   const groups=new Map(),result=[];
-  for(const item of items.filter(item=>!isRetiredSourceItem(item)||trackedIds.has(String(item.id)))){
+  for(const item of collapseClosedAsfGrants(items.filter(item=>!isRetiredSourceItem(item)||trackedIds.has(String(item.id))),trackedIds)){
     const key=catalogDuplicateKey(item);
     if(!key){result.push(item);continue;}
     groups.set(key,[...(groups.get(key)||[]),item]);
@@ -260,7 +284,7 @@ async function sources() {
     makeSource('ncnp-products','المركز الوطني · خدمات ممكني القطاع','https://ncnp.gov.sa/ar/products?page=0','website'),
     makeSource('saom-updates','مؤسسة أبناء علي الماجد · المستجدات','https://saom.sa/','website'),
     makeSource('health-endowment','صندوق الوقف الصحي · البرامج والشركاء','https://saudihef.org.sa/','website'),
-    makeSource('rajhi-humanitarian','مؤسسة الراجحي الإنسانية · المنح','https://alrajhihum.org.sa/','website'),
+    (()=>{const source=makeSource('rajhi-humanitarian','مؤسسة الراجحي الإنسانية · المنح','https://alrajhihum.org.sa/','website');source.manualOnly=true;source.manualReason='مراجعة ديسمبر 2026: مجال المؤسسة تنمية الشباب فقط ولا يشمل الصحة؛ نُقلت إلى المراجعة اليدوية لتقليل الإشعارات غير المناسبة.';return source;})(),
     // Funders found in the December 2026 funder review (reports/الجهات المانحة المناسبة لجمعية قلبي.md).
     makeSource('sulaiman-rajhi-news','مؤسسة سليمان الراجحي الخيرية · إعلانات المنح','https://rf.org.sa/news/','website'),
     makeSource('abdullah-rajhi-grants','مؤسسة عبدالله الراجحي الخيرية · تسجيل المشاريع','https://rajhifoundation.org/project-registration/','website'),
@@ -785,7 +809,7 @@ function start() {
 async function getOpportunities() {
   const state = await readState();
   return (await publishedOpportunities(state)).map(enrichQalbiFit)
-    .sort((a,b)=>(['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(a.windowStatus||'يحتاج تحقق')-['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(b.windowStatus||'يحتاج تحقق'))||b.lastSeen.localeCompare(a.lastSeen));
+    .sort((a,b)=>(['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(a.windowStatus||'يحتاج تحقق')-['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(b.windowStatus||'يحتاج تحقق'))||(a.fitPriority??9)-(b.fitPriority??9)||String(b.lastSeen||'').localeCompare(String(a.lastSeen||'')));
 }
 function enrichQalbiFit(item) {
   if(item.fitOverride) return {...item,fitCategory:item.fitOverride,fitPriority:10,fitReason:item.fitReasonOverride||'الأهلية مشروطة؛ تحقق من انطباق شروط الجهة على جمعية قلبي قبل تخصيص وقت للتقديم.'};
@@ -793,6 +817,8 @@ function enrichQalbiFit(item) {
   const text=`${title} ${item.excerpt||''} ${item.evidence||''}`;
   const officialCategory=item.serviceCategory||['الدعم التشغيلي والمالي','الحوكمة والامتثال','بناء القدرات','المنصات والبرامج الرقمية','مناسبات وجوائز','اخرى'].find(category=>text.includes(category))||null;
   if(/(?:مرضى القلب|أمراض القلب|جراحة القلب|عمليات القلب|مرض القلب|القسطرة القلبية|عيادة قلبية|صحة القلب)/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'صحة القلب',fitPriority:1,fitReason:'يتناول صحة القلب أو علاج مرضاه؛ طابق نطاق الخدمة وأهلية الجمعية من المصدر.'};
+  if(/(?:العمليات\s+الجراحية|علاج\s+المرضى|تكاليف\s+العلاج|الخدمات\s+الصحية|الجمعيات\s+الصحية|الجهات\s+الصحية|الرعاية\s+الصحية|غير\s+القادرين\s+على\s+(?:العلاج|تحمل))/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'يموّل العلاج أو الخدمات الصحية عبر الجمعيات؛ مجال قريب من عمل قلبي. طابق المنتج والأهلية من المصدر.'};
+  if(/(?:(?:استقبال|تقديم)\s+طلبات\s+المنح|المنح\s+(?:لشركائها|للجهات\s+الخيرية)|فترة\s+(?:المنح|التقديم)|برنامج\s+المنح|دورة\s+المنح)/.test(text)&&!/(?:جائزة|مسابقة)/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'تمويل المشاريع',fitPriority:2,fitReason:'إعلان فترة منح لجهات خيرية؛ تحقق من المسارات المفتوحة ومن شرط التسجيل المسبق شريكًا لدى الجهة.'};
   if(/تقويم منح صندوق دعم الجمعيات/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'متابعة تقويم المنح',fitPriority:2,fitReason:'إشعار لتحديث فترات منح الصندوق من التقويم الرسمي؛ ليس منحة مستقلة ولا يعني أن باب التقديم مفتوح.'};
   if(/سلامة المرضى/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'سلامة المرضى',fitPriority:3,fitReason:'جائزة لمشروع منفذ يحسن سلامة الرعاية؛ قد تلائم مشروعًا لقلبي موثقًا في سلامة الإجراءات أو إشراك مرضى القلب، لكنها ليست منحة تشغيلية. يلزم تطابق مسار رسمي وأثر قابل للقياس.'};
   if(/^\s*منحة(?:\s|$)/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'تمويل المشاريع',fitPriority:2,fitReason:'فرصة تمويل بصيغة منحة؛ طابق مجال المشروع وشروط الجهة والنافذة قبل بدء الطلب.'};
@@ -850,5 +876,5 @@ async function getStatus() {
   return { ...state.status, ...health, intervalHours:INTERVAL_MS/3600000, opportunityCount:fundingOpportunities.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length, serviceOfferCount:serviceOffers.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length,
     sources:sourceList.map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
-  _test:{extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE}};
+module.exports={enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
+  _test:{cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE}};

@@ -144,3 +144,32 @@ test('findings from a retired source are hidden unless the team tracks them', as
     assert.deepEqual(published.map(item => item.id), [ids[0]]);
   } finally { fs.unlinkSync(path.join(DATA_DIR, 'qalbi-workspace.json')); }
 });
+
+test('cleanExcerpt drops icon names and site menus', () => {
+  assert.equal(t.cleanExcerpt('close search منتجات الصندوق الرئيسية search arrow_outward notes الرئيسية عن الصندوق اتصل بنا'), '');
+  assert.equal(t.cleanExcerpt('تعلن المؤسسة بدء استقبال طلبات المنح arrow_outward'), 'تعلن المؤسسة بدء استقبال طلبات المنح');
+});
+
+test('closed ASF grants collapse into one calendar card, tracked ones stay', () => {
+  const grant = (id, title, status = 'مغلق') => ({ id, title, sourceName: 'صندوق دعم الجمعيات · المنح الاعتيادية', windowStatus: status, firstSeen: '2026-01-01', lastSeen: '2026-12-01' });
+  const other = { id: 'x', title: 'إعلان آخر', sourceName: 'جهة', windowStatus: 'يحتاج تحقق' };
+  const items = [grant('a', 'منحة البرامج والمشاريع'), grant('b', 'منحة المصروفات التشغيلية'), grant('c', 'منحة دعم رأس المال البشري'), other];
+  const out = t.collapseClosedAsfGrants(items, new Set(['c']));
+  assert.deepEqual(out.map(item => item.id).sort(), ['asf-calendar-closed', 'c', 'x']);
+  const card = out.find(item => item.id === 'asf-calendar-closed');
+  assert.equal(card.windowStatus, 'مغلق');
+  assert.deepEqual(card.summaryOf, ['a', 'b']);
+  // One grant still open in the calendar: nothing collapses.
+  const open = [grant('a', 'منحة البرامج والمشاريع', 'مفتوح'), grant('b', 'منحة المصروفات التشغيلية')];
+  assert.equal(t.collapseClosedAsfGrants(open, new Set()).length, 2);
+});
+
+test('treatment grants rank as health care; grant-round announcements as project funding', () => {
+  const health = t.enrichQalbiFit({ title: 'منتج الخدمات الصحية', excerpt: 'تمكين المرضى غير القادرين على العلاج عبر الجمعيات الصحية' });
+  assert.equal(health.fitCategory, 'العلاج والرعاية الصحية');
+  assert.equal(health.fitPriority, 1);
+  const round = t.enrichQalbiFit({ title: 'مؤسسة تعلن بدء استقبال طلبات المنح للفترة الأولى', excerpt: 'طلبات المنح لشركائها من الجهات الخيرية' });
+  assert.equal(round.fitCategory, 'تمويل المشاريع');
+  const award = t.enrichQalbiFit({ title: 'جائزة العاملين مع الشباب تفتح باب استقبال المشاركات', excerpt: '' });
+  assert.equal(award.fitCategory, 'جوائز ومسابقات');
+});
