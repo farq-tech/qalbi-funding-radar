@@ -324,3 +324,31 @@ test('JSON bodies whose Arabic characters are split across TCP chunks are decode
   const tasks = (await call('GET', '/api/tasks')).body;
   assert.ok(tasks.some(task => task.title === title), 'title stored without replacement characters');
 });
+
+test('restricted gifts: a need gift (with a new need in the same write), a purpose gift allocated only with confirmation, and a need with gifts cannot be deleted', async () => {
+  const created = await call('POST', '/api/gifts', { amount: '١٠٬٠٠٠', receivedAt: '2026-12-01', restriction: 'احتياج', newNeed: { name: 'قسطرة طفل اختبار', category: 'القسطرة' } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.amount, 10000);
+  const need = (await call('GET', '/api/needs')).body.find(n => n.id === created.body.needId);
+  assert.equal(need.name, 'قسطرة طفل اختبار');
+  // A failed gift must not leave a half-made need behind.
+  const bad = await call('POST', '/api/gifts', { amount: '0', restriction: 'احتياج', newNeed: { name: 'لا يُحفظ' } });
+  assert.equal(bad.status, 400);
+  assert.ok(!(await call('GET', '/api/needs')).body.some(n => n.name === 'لا يُحفظ'));
+  assert.equal((await call('DELETE', `/api/needs/${need.id}`)).status, 409);
+
+  const purpose = await call('POST', '/api/gifts', { amount: 3000, receivedAt: '2026-12-02', restriction: 'فئة', purpose: 'الرواتب والتشغيل' });
+  assert.equal(purpose.status, 201);
+  assert.equal((await call('POST', `/api/gifts/${purpose.body.id}/allocations`, { needId: need.id, amount: 1000 })).status, 400);
+  const alloc = await call('POST', `/api/gifts/${purpose.body.id}/allocations`, { needId: need.id, amount: 1000, purposeConfirmed: true });
+  assert.equal(alloc.status, 201);
+  assert.equal((await call('POST', `/api/gifts/${purpose.body.id}/allocations`, { needId: need.id, amount: 2500, purposeConfirmed: true })).status, 400);
+
+  const { summary } = (await call('GET', '/api/gifts')).body;
+  assert.equal(summary.byNeed[need.id].received, 11000);
+  assert.equal(summary.totals.restrictedLeft, 2000);
+  assert.equal(summary.purposes.find(p => p.purpose === 'الرواتب والتشغيل').left, 2000);
+
+  assert.equal((await call('DELETE', `/api/gifts/${purpose.body.id}/allocations/${alloc.body.allocations[0].id}`)).status, 200);
+  assert.equal((await call('GET', '/api/gifts')).body.summary.totals.restrictedLeft, 3000);
+});

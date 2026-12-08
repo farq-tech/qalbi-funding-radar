@@ -14,6 +14,7 @@ const { verificationState } = require('./lib/verification');
 const { computeReadiness } = require('./lib/readiness');
 const { buildSubmissionPackage, classifyChannel, funderBudget, proposalLetter } = require('./lib/submission');
 const mailer = require('./lib/mailer');
+const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const profileLib = require('./lib/profile');
 const sendingNow = new Set();
@@ -342,11 +343,11 @@ async function opportunityView(kind,id,db) {
 async function restoreFromParsed(res,parsed,confirmed) {
   const sourceWorkspace=parsed?.workspace,monitorState=parsed?.opportunityMonitor;
   if(parsed?.version!==1||!ws.isPlainObject(sourceWorkspace)||!ws.isPlainObject(monitorState))return json(res,400,{error:'صيغة النسخة الاحتياطية غير مدعومة.'});
-  const arrayFields=['manualOpportunities','customDonors','partners','tasks','needs','documents','pushSubscriptions'];
+  const arrayFields=['manualOpportunities','customDonors','partners','tasks','needs','documents','pushSubscriptions','gifts'];
   const objectFields=['applications','opportunityApplications','donorUpdates','sourceReviews','pushEvents'];
   if(arrayFields.some(key=>sourceWorkspace[key]!==undefined&&!Array.isArray(sourceWorkspace[key]))||objectFields.some(key=>sourceWorkspace[key]!==undefined&&!ws.isPlainObject(sourceWorkspace[key])))return json(res,400,{error:'بنية بيانات العمل في النسخة غير صالحة.'});
   const {db:restoredWorkspace,notes}=ws.migrateWorkspace(sourceWorkspace);
-  const counts={manualOpportunities:restoredWorkspace.manualOpportunities.length,customDonors:restoredWorkspace.customDonors.length,tasks:restoredWorkspace.tasks.length,needs:restoredWorkspace.needs.length,documents:restoredWorkspace.documents.length,partners:restoredWorkspace.partners.length,monitoredOpportunities:Object.keys(monitorState.opportunities||{}).length};
+  const counts={manualOpportunities:restoredWorkspace.manualOpportunities.length,customDonors:restoredWorkspace.customDonors.length,tasks:restoredWorkspace.tasks.length,needs:restoredWorkspace.needs.length,gifts:(restoredWorkspace.gifts||[]).length,documents:restoredWorkspace.documents.length,partners:restoredWorkspace.partners.length,monitoredOpportunities:Object.keys(monitorState.opportunities||{}).length};
   if(!confirmed)return json(res,200,{dryRun:true,counts,migrationNotes:notes,message:'معاينة فقط. أرسل confirm:true للاستعادة؛ تُنشأ نسخة أمان من البيانات الحالية أولًا.'});
   const safetyBackup=await createBackup({force:true});
   await monitor.restoreBackupData(monitorState,()=>mutateDb(db=>{const seeds=[...new Set([...(db.seeds||[]),...(restoredWorkspace.seeds||[])])];for(const key of Object.keys(db))delete db[key];Object.assign(db,restoredWorkspace,{seeds});ws.addActivity(db,{type:'backup',id:'restore',action:'restore',summary:`استعادة نسخة (نسخة الأمان: ${safetyBackup.name})`});return true;}));
@@ -679,6 +680,47 @@ async function api(req,res,pathName) {
   }
   if(taskMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const n=db.tasks.length;db.tasks=db.tasks.filter(x=>x.id!==taskMatch[1]);return n!==db.tasks.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'المهمة غير موجودة.'});}
 
+
+  // Restricted donations (lib/gifts.js): each gift keeps the donor's condition and where its money went.
+  if(pathName==='/api/gifts'&&req.method==='GET'){const db=await readDb();return json(res,200,{gifts:db.gifts||[],summary:giftsLib.summarize(db.gifts||[],db.needs||[]),purposes:giftsLib.PURPOSES});}
+  if(pathName==='/api/gifts'&&req.method==='POST'){
+    const b=await bodyJson(req);
+    const record=await mutateDb(db=>{
+      db.gifts||=[];
+      let created=null;
+      if(b.restriction==='احتياج'&&!b.needId&&b.newNeed&&typeof b.newNeed==='object'){
+        // A new need written with the gift, in the same write, so a gift never points at a need that was not saved.
+        const name=String(b.newNeed.name||'').trim().slice(0,180);if(!name)throw Object.assign(new Error('اكتب اسم الاحتياج الجديد.'),{status:400});
+        const existing=db.needs.find(x=>normalizeName(x.name)===normalizeName(name));if(existing)throw conflict(`الاحتياج «${existing.name}» مسجل من قبل؛ اختره من القائمة.`,{existingId:existing.id});
+        const required=giftsLib.parseAmount(b.newNeed.requiredAmount);if(Number.isNaN(required))throw Object.assign(new Error('المبلغ المطلوب للاحتياج غير صحيح.'),{status:400});
+        const now=new Date().toISOString();created={id:crypto.randomUUID(),name,category:String(b.newNeed.category||'').trim().slice(0,100),unit:'ريال',requiredAmount:required,availableAmount:null,createdAt:now,updatedAt:now};
+        db.needs.unshift(created);ws.addActivity(db,{type:'need',id:created.id,action:'create',summary:`${name} (مع تبرع مقيد)`});
+      }
+      const r=giftsLib.normalizeGift({...b,needId:created?created.id:b.needId},{needs:db.needs});
+      if(r.error){if(created)db.needs.shift();throw Object.assign(new Error(r.error),{status:400});}
+      db.gifts.unshift(r.value);ws.addActivity(db,{type:'gift',id:r.value.id,action:'create',summary:`${r.value.amount} ريال · ${r.value.restriction}`});
+      return r.value;
+    });
+    log.info('gift_recorded',{id:record.id,restriction:record.restriction,status:record.status});
+    return json(res,201,record);
+  }
+  const giftMatch=pathName.match(/^\/api\/gifts\/([\da-f-]{36})$/i);
+  if(giftMatch&&req.method==='PUT'){
+    const b=await bodyJson(req);
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===giftMatch[1]);if(i<0)return null;const r=giftsLib.normalizeGift(b,{needs:db.needs,previous:db.gifts[i]});if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.value;ws.addActivity(db,{type:'gift',id:r.value.id,action:'update',summary:`${r.value.amount} ريال`});return r.value;});
+    return result?json(res,200,result):json(res,404,{error:'التبرع غير موجود.'});
+  }
+  if(giftMatch&&req.method==='DELETE'){const ok=await mutateDb(db=>{const n=(db.gifts||[]).length;db.gifts=(db.gifts||[]).filter(x=>x.id!==giftMatch[1]);if(n!==db.gifts.length)ws.addActivity(db,{type:'gift',id:giftMatch[1],action:'delete',summary:'حذف تبرع'});return n!==db.gifts.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'التبرع غير موجود.'});}
+  const allocMatch=pathName.match(/^\/api\/gifts\/([\da-f-]{36})\/allocations(?:\/([\da-f-]{36}))?$/i);
+  if(allocMatch&&!allocMatch[2]&&req.method==='POST'){
+    const b=await bodyJson(req);
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.allocate(db.gifts[i],{needId:b.needId,amount:b.amount,purposeConfirmed:b.purposeConfirmed===true},db.needs);if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.gift;const a=r.gift.allocations.at(-1);ws.addActivity(db,{type:'gift',id:r.gift.id,action:'allocate',summary:`${a.amount} ريال ← ${(db.needs.find(n=>String(n.id)===a.needId)||{}).name||''}`});return r.gift;});
+    return result?json(res,201,result):json(res,404,{error:'التبرع غير موجود.'});
+  }
+  if(allocMatch&&allocMatch[2]&&req.method==='DELETE'){
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.unallocate(db.gifts[i],allocMatch[2]);if(r.error)throw Object.assign(new Error(r.error),{status:404});db.gifts[i]=r.gift;ws.addActivity(db,{type:'gift',id:r.gift.id,action:'unallocate',summary:'إلغاء تخصيص'});return r.gift;});
+    return result?json(res,200,result):json(res,404,{error:'التبرع غير موجود.'});
+  }
   if(pathName==='/api/needs'&&req.method==='GET')return json(res,200,(await readDb()).needs);
   if(pathName==='/api/needs/import-qalbi-store'&&req.method==='POST') {
     const sourceUrl='https://qalbi-store.sa/latest-products',checkedAt=new Date().toISOString().slice(0,10);
@@ -722,7 +764,7 @@ async function api(req,res,pathName) {
     const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];Object.assign(old,perCase.values);if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
     return result?json(res,200,result):json(res,404,{error:'الاحتياج غير موجود.'});
   }
-  if(needMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const n=db.needs.length;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);return n!==db.needs.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
+  if(needMatch&&req.method==='DELETE') {const held=giftsLib.giftsForNeed((await readDb()).gifts,needMatch[1]);if(held.length)return json(res,409,{error:`على هذا الاحتياج ${held.length} تبرع مقيد؛ ألغِ تخصيصاتها أو انقلها قبل حذفه، حفاظًا على شرط المتبرع.`});const ok=await mutateDb(db=>{if(giftsLib.giftsForNeed(db.gifts,needMatch[1]).length)throw conflict('على هذا الاحتياج تبرعات مقيدة.');const n=db.needs.length;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);return n!==db.needs.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
 
   const documentFields={category:120,displayName:180,periodLabel:40,url:1000,issuedDate:10,expiresAt:10,status:30,notes:1500,donationReportsStatus:30};
   const documentKey=doc=>`${normalizeName(doc.category)}|${normalizeName(doc.displayName)}|${normalizeName(doc.periodLabel)}`;
