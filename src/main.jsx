@@ -246,6 +246,10 @@ function Icon({name,size=20}) {
     close:<><path d="m18 6-12 12M6 6l12 12"/></>,
     chevron:<><path d="m6 9 6 6 6-6"/></>,
     filter:<><path d="M4 6h16M7 12h10M10 18h4"/></>,
+    phone:<><path d="M21 16.4v3a2 2 0 0 1-2.2 2 19.6 19.6 0 0 1-8.5-3 19.3 19.3 0 0 1-6-6 19.6 19.6 0 0 1-3-8.6A2 2 0 0 1 3.3 1.6h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L7.3 9.5a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></>,
+    mail:<><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/></>,
+    globe:<><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></>,
+    chat:<><path d="M20.5 11.6a8.3 8.3 0 0 1-12.3 7.3L3.5 20.5l1.6-4.5a8.3 8.3 0 1 1 15.4-4.4Z"/></>,
   };
   return <svg {...common}>{paths[name]||paths.document}</svg>;
 }
@@ -591,34 +595,57 @@ function monitorChip(m){
   if(m.status==='no-site')return <Chip tone="muted">بلا موقع · لا يُرصد</Chip>;
   return <Chip tone="muted">لم يُجدول للرصد بعد</Chip>;
 }
-function DirectoryContacts({record}){
-  const f=record.fields||{},phones=dialableNumbers(f['الهاتف']),emails=emailsIn(f['البريد الإلكتروني']),social=socialLinks(f['حساب التواصل']);
-  const site=record.website||{};
-  return <dl className="q-facts dir-contacts">
-    {f['الهاتف']&&<div><dt>الهاتف</dt><dd><span className="dir-raw" dir="ltr">{f['الهاتف']}</span>{phones.length>0&&<span className="dir-actions">{phones.map(n=><a key={n} className="dir-action" href={`tel:${n}`} aria-label={`اتصال بالرقم ${n}`}>اتصال <bdi dir="ltr">{n}</bdi></a>)}</span>}</dd></div>}
-    {f['البريد الإلكتروني']&&<div><dt>البريد</dt><dd>{emails.length?<span className="dir-actions">{emails.map(e=><a key={e} className="dir-action" href={`mailto:${e}`} dir="ltr">{e}</a>)}</span>:null}{(!emails.length||emails.join(' ; ')!==f['البريد الإلكتروني'])&&<span className="dir-raw">كما ورد: {f['البريد الإلكتروني']}</span>}</dd></div>}
-    {f['الموقع الإلكتروني']&&<div><dt>الموقع</dt><dd>{site.url&&site.status!=='needs-fix'?<a className="dir-action" href={site.url} target="_blank" rel="noopener noreferrer" dir="ltr">{site.url.replace(/^https?:\/\//,'').replace(/\/$/,'')} <Icon name="external" size={13}/></a>:null}{site.status!=='ok'&&<span className="dir-raw">كما ورد: <bdi dir="ltr">{site.raw}</bdi>{site.note&&` — ${site.note}`}</span>}</dd></div>}
-    {f['حساب التواصل']&&<div><dt>التواصل الاجتماعي</dt><dd>{social.length?<span className="dir-actions">{social.map(u=><a key={u} className="dir-action" href={u} target="_blank" rel="noopener noreferrer" dir="ltr">{u.replace(/^https?:\/\/(www\.)?/,'').replace(/\?.*$/,'')}</a>)}</span>:<span className="dir-raw">{f['حساب التواصل']}</span>}</dd></div>}
-    {f['العنوان']&&<div><dt>العنوان</dt><dd>{f['العنوان']}</dd></div>}
-  </dl>;
+const uniqueText=values=>[...new Set(values.map(v=>String(v??'').trim()).filter(Boolean))];
+const siteLabel=url=>String(url||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\?.*$/,'').replace(/\/$/,'');
+/** Inline text links (a sentence of links needs no 44px pills; WCAG's inline exception). */
+const InlineLinks=({items})=><span className="dir-inline-links">{items.map((x,i)=><React.Fragment key={x.href}>{i>0&&'، '}<a href={x.href} target={x.ext?'_blank':undefined} rel={x.ext?'noopener noreferrer':undefined} dir="ltr" aria-label={x.aria}>{x.text}</a></React.Fragment>)}</span>;
+/** A text clamped to a few lines; «المزيد» appears only when the text overflows (details on demand). */
+function ClampText({children,lines=2,className=''}){
+  const ref=useRef(null),[open,setOpen]=useState(false),[over,setOver]=useState(false);
+  useEffect(()=>{
+    const el=ref.current;if(!el||open)return;
+    const check=()=>setOver(el.scrollHeight>el.clientHeight+2);check();
+    const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(check):null;ro?.observe(el);return()=>ro?.disconnect();
+  },[open,children]);
+  return <div className={`q-clamp-wrap ${className}`}><p ref={ref} className={`q-clamp${open?' is-open':''}`} style={open?undefined:{WebkitLineClamp:lines}}>{children}</p>{(over||open)&&<button type="button" className="q-clamp-more" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'أقل':'المزيد'}</button>}</div>;
 }
-function DirectorySection({records,dir,verifiedText=''}){
-  if(!records?.length)return null;
-  return <section className="dir-section" aria-label="من الدليل">
-    <p className="dir-typo" role="note"><QIcon name="about" size={16}/> {dir.typoNote}</p>
-    {records.map(record=>{const f=record.fields||{};return <div className="dir-record" key={record.key}>
-      {records.length>1&&<h5>{f['اسم الجهة']}{f['المدينة']||f['المنطقة']?` · ${f['المدينة']||f['المنطقة']}`:''}</h5>}
-      <DirectoryContacts record={record}/>
-      <dl className="q-facts">
-        <div><dt>مجالات الدعم</dt><dd>{f['مجالات الدعم']||'لا يذكرها الدليل'}</dd></div>
-        {f['تدعم الجمعيات؟']&&<div><dt>تدعم الجمعيات</dt><dd>{f['تدعم الجمعيات؟']}</dd></div>}
-        {f['قيد النطاق الجغرافي']&&<div><dt>قيد النطاق الجغرافي</dt><dd>{f['قيد النطاق الجغرافي']}</dd></div>}
-        {f['منطقة تقريبية من مفتاح الهاتف']&&<div><dt>منطقة تقريبية من مفتاح الهاتف</dt><dd>{f['منطقة تقريبية من مفتاح الهاتف']}</dd></div>}
-        <div><dt>الحالة</dt><dd>{verifiedText||record.status}</dd></div>
-      </dl>
-      <p className="dir-prov">المصدر: {record.provenance}{record.originalSource&&<> — كما ورد: «{record.originalSource}»</>}{record.link==='matched-name'||record.link==='matched-site'?` · أُلحق بجهة مسجلة سابقًا (مطابقة ${record.link==='matched-site'?'بالموقع':'بالاسم'})؛ بيانات الجهة المسجلة لم تتغير`:''}{record.firstImportedAt&&` · استُورد ${formatDate(record.firstImportedAt)}`}</p>
-    </div>;})}
-  </section>;
+/** A closed-by-default section of the expanded funder card (the kit's disclosure), with an optional count. */
+function DirSec({title,count,children}){return <details className="q-disclosure dir-sec"><summary><span>{title}{count>0&&<span className="q-count" aria-label={`(${formatNumber(count)})`}>{formatNumber(count)}</span>}</span></summary><div className="dir-sec-body">{children}</div></details>;}
+/** Label over value rows; rows without a value are left out. */
+const DirFacts=({rows})=>{const shown=rows.filter(r=>r&&r[1]);return shown.length?<dl className="dir-facts">{shown.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>:null;};
+/**
+ * «من الدليل»: one block for all of a funder's directory rows. Rows merged for one funder (spelling variants, other
+ * cities) are folded together: each field lists its distinct values once, and the other spellings sit in one line.
+ */
+function DirectoryFacts({records,dir,verifiedText,skip=[]}){
+  const all=key=>uniqueText(records.map(r=>r.fields?.[key]));
+  const names=all('اسم الجهة'),places=uniqueText(records.map(r=>{const f=r.fields||{};return [f['المدينة'],f['المنطقة']&&f['المنطقة']!==f['المدينة']?f['المنطقة']:''].filter(Boolean).join('، ');}));
+  const join=key=>skip.includes(key)?'':all(key).join(' · ');
+  const phones=all('الهاتف'),emailsRaw=all('البريد الإلكتروني'),socialRaw=all('حساب التواصل');
+  const numbers=[...new Set(phones.flatMap(dialableNumbers))].filter((n,_,all)=>!all.includes(`0${n}`)),emails=[...new Map(emailsRaw.flatMap(emailsIn).map(e=>[e.toLowerCase(),e])).values()],social=[...new Set(socialRaw.flatMap(socialLinks))];
+  const sites=records.map(r=>r.website).filter(w=>w?.raw);
+  const okSites=[...new Set(sites.filter(w=>w.url&&w.status!=='needs-fix').map(w=>w.url))],oddSites=[...new Map(sites.filter(w=>w.status!=='ok').map(w=>[`${w.raw}|${w.note||''}`,w])).values()];
+  const sources=uniqueText(records.map(r=>r.originalSource)),firstImport=records.map(r=>r.firstImportedAt).filter(Boolean).sort()[0];
+  const links=records.filter(r=>r.link==='matched-name'||r.link==='matched-site');
+  return <>
+    <DirFacts rows={[
+      ['الاسم في الدليل',names[0]],
+      names.length>1&&['وردت أيضًا باسم',names.slice(1).join('، ')],
+      ['المدينة',places.join(' · ')],
+      ['النوع',join('النوع')],
+      ['الهاتف',phones.length>0&&<>{phones.join(' · ')}{numbers.length>0&&<span className="dir-sub">اتصال: <InlineLinks items={numbers.map(n=>({href:`tel:${n}`,text:n,aria:`اتصال بالرقم ${n}`}))}/></span>}</>],
+      ['البريد',emailsRaw.length>0&&<>{emails.length>0&&<InlineLinks items={emails.map(e=>({href:`mailto:${e}`,text:e}))}/>}{(!emails.length||emails.join(' ; ')!==emailsRaw.join(' ; '))&&<span className="dir-sub">كما ورد: {emailsRaw.join(' · ')}</span>}</>],
+      ['الموقع',sites.length>0&&<>{okSites.length>0&&<InlineLinks items={okSites.map(u=>({href:u,text:siteLabel(u),ext:true}))}/>}{oddSites.map((w,i)=><span key={i} className="dir-sub">كما ورد: <bdi dir="ltr">{w.raw}</bdi>{w.note&&` — ${w.note}`}</span>)}</>],
+      ['حساب التواصل',socialRaw.length>0&&(social.length?<InlineLinks items={social.map(u=>({href:u,text:siteLabel(u),ext:true}))}/>:socialRaw.join(' · '))],
+      ['العنوان',join('العنوان')],
+      ['مجالات الدعم',join('مجالات الدعم')],
+      ['تدعم الجمعيات',join('تدعم الجمعيات؟')],
+      ['قيد النطاق الجغرافي',join('قيد النطاق الجغرافي')],
+      ['منطقة تقريبية من مفتاح الهاتف',join('منطقة تقريبية من مفتاح الهاتف')],
+      ['الحالة',verifiedText||records[0]?.status],
+    ]}/>
+    <p className="dir-prov">المصدر: {dir?.provenance||records[0]?.provenance}{sources.length>0&&<> — كما ورد: «{sources.join('»، «')}»</>}{records.length>1?` · ${formatNumber(records.length)} صفوف في الدليل لهذه الجهة`:''}{links.length>0?` · أُلحق بجهة مسجلة سابقًا (مطابقة ${links.some(r=>r.link==='matched-site')?'بالموقع':'بالاسم'})؛ بيانات الجهة المسجلة لم تتغير`:''}{firstImport&&` · استُورد ${formatDate(firstImport)}`}</p>
+  </>;
 }
 const STUDY_YES={yes:'نعم',no:'لا',unclear:'غير واضح'};
 const STUDY_CHANNEL={portal:'بوابة إلكترونية',email:'البريد الإلكتروني',form:'نموذج',letter:'خطاب',['invitation-only']:'بدعوة فقط',closed:'مغلق'};
@@ -635,47 +662,29 @@ function studyChips(st){
     {st.openNow==='yes'&&<Chip tone="ok" title={`${title}${stated(st.deadline)?` · الموعد كما ورد: ${st.deadline}`:''}`}>نافذة مفتوحة</Chip>}
   </>;
 }
-function StudyLine({st}){
-  if(!st)return null;
-  return <div className="dir-study-line">
-    {stated(st.fundsWhat)&&<p><b>ما يموّلون:</b> {st.fundsWhat}</p>}
-    {stated(st.nextStep)&&<p><b>الخطوة التالية:</b> {st.nextStep}</p>}
-    <p className="dir-prov">{st.confirmation?.text}</p>
-  </div>;
-}
-const ExtLink=({href,children})=>href?<a className="dir-action" href={href} target="_blank" rel="noopener noreferrer" dir="ltr">{children||href.replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'')} <Icon name="external" size={13}/></a>:null;
 function StudyList({items}){return items?.length?<ul className="clean-list dir-study-list">{items.map((x,i)=><li key={i}>{x}</li>)}</ul>:<span>غير معلن</span>;}
-function StudySection({st}){
-  if(!st)return null;
-  const c=st.contacts||{},v=x=>stated(x)||'غير معلن';
-  return <section className="dir-section dir-study" aria-label={st.label}>
-    <h5>{st.label} <small>· {st.checkedAt}</small></h5>
-    <p className={st.confirmation?.confirmed?'dir-prov':'dir-typo'} role="note">{!st.confirmation?.confirmed&&<QIcon name="about" size={16}/>} {st.confirmation?.text}. ما يلي منقول من صفحات الجهة الرسمية كما ورد، ومصادره في آخر القسم.</p>
-    <dl className="q-facts">
-      {st.siteStatus&&st.siteStatus!=='ok'&&<div><dt>حالة الموقع</dt><dd>{STUDY_SITE[st.siteStatus]||st.siteStatusRaw}</dd></div>}
-      {st.officialSite&&<div><dt>الموقع الرسمي</dt><dd><ExtLink href={st.officialSite}/></dd></div>}
-      {stated(st.officialName)&&<div><dt>الاسم في الموقع</dt><dd>{st.officialName}{stated(st.entityType)?` · ${st.entityType}`:''}</dd></div>}
-      <div><dt>ما يموّلون</dt><dd>{v(st.fundsWhat)}</dd></div>
-      <div><dt>دعم الصحة</dt><dd>{STUDY_YES[st.health]}{stated(st.healthEvidence)&&<span className="dir-raw">«{st.healthEvidence}»</span>}</dd></div>
-      <div><dt>دعم العلاج</dt><dd>{STUDY_YES[st.treatment]}{stated(st.treatmentEvidence)&&<span className="dir-raw">«{st.treatmentEvidence}»</span>}</dd></div>
-      <div><dt>تدعم الجمعيات</dt><dd>{STUDY_YES[st.supportsCharities]}</dd></div>
-      <div><dt>النطاق الجغرافي</dt><dd>{v(st.geographicScope)}</dd></div>
-      <div><dt>شروط الأهلية</dt><dd><StudyList items={st.eligibility}/></dd></div>
-      <div><dt>قناة التقديم</dt><dd>{STUDY_CHANNEL[st.channel]||st.channel}{st.applicationUrl&&<span className="dir-actions"><ExtLink href={st.applicationUrl}>رابط التقديم</ExtLink></span>}{stated(st.applicationNotes)&&<span className="dir-raw">{st.applicationNotes}</span>}</dd></div>
-      <div><dt>الدورة / النافذة</dt><dd>{v(st.cycle)} · مفتوحة الآن: {STUDY_YES[st.openNow]}</dd></div>
-      <div><dt>الموعد النهائي</dt><dd>{v(st.deadline)}</dd></div>
-      <div><dt>حجم المنحة</dt><dd>{v(st.grantSize)}</dd></div>
-      <div><dt>المستندات المطلوبة</dt><dd><StudyList items={st.requiredDocuments}/></dd></div>
-      {(stated(c.email)||stated(c.phone)||c.contactPage)&&<div><dt>تواصل رسمي</dt><dd><span className="dir-actions">{emailsIn(c.email).map(e=><a key={e} className="dir-action" href={`mailto:${e}`} dir="ltr">{e}</a>)}{dialableNumbers(c.phone).map(n=><a key={n} className="dir-action" href={`tel:${n}`} aria-label={`اتصال بالرقم ${n}`}>اتصال <bdi dir="ltr">{n}</bdi></a>)}{c.contactPage&&<ExtLink href={c.contactPage}>صفحة التواصل</ExtLink>}</span>{(stated(c.phone)&&!dialableNumbers(c.phone).length)&&<span className="dir-raw">{c.phone}</span>}</dd></div>}
-      {stated(st.latestDatedItem)&&<div><dt>أحدث خبر مؤرخ</dt><dd>{st.latestDatedItem}</dd></div>}
-      <div><dt>الملاءمة لقلبي (حسب الدراسة)</dt><dd>{v(st.fit)}</dd></div>
-      <div><dt>الخطوة التالية</dt><dd>{v(st.nextStep)}</dd></div>
-      {st.monitorUrl&&<div><dt>صفحة الرصد</dt><dd><ExtLink href={st.monitorUrl}/></dd></div>}
-      {st.confidence&&<div><dt>ثقة الدراسة</dt><dd>{STUDY_CONF[st.confidence]}</dd></div>}
-    </dl>
-    {st.evidence?.length>0&&<details className="q-disclosure"><summary>اقتباسات من الموقع ({formatNumber(st.evidence.length)})</summary><StudyList items={st.evidence.map(x=>`«${x}»`)}/></details>}
-    <div className="dir-study-sources"><b>المصادر:</b>{st.sources?.length?<span className="dir-actions">{st.sources.map(u=><ExtLink key={u} href={u}/>)}</span>:' لا مصادر صالحة في الدراسة'}</div>
-  </section>;
+/** «من الموقع الرسمي»: the study's facts that the card does not already show, quotes, and where they came from. */
+function StudyFacts({st}){
+  const c=st.contacts||{},yes=(v,quote)=>v&&<>{STUDY_YES[v]||v}{stated(quote)&&<span className="dir-sub">«{String(quote).replace(/^«|»$/g,'')}»</span>}</>;
+  const numbers=dialableNumbers(c.phone),emails=emailsIn(c.email);
+  return <>
+    <p className={st.confirmation?.confirmed?'dir-prov':'dir-prov dir-prov-warn'}>{st.confirmation?.text}. منقول من صفحات الجهة كما ورد؛ الروابط في «المصادر».</p>
+    <DirFacts rows={[
+      st.siteStatus&&st.siteStatus!=='ok'&&['حالة الموقع',STUDY_SITE[st.siteStatus]||st.siteStatusRaw],
+      ['الموقع الرسمي',st.officialSite&&<InlineLinks items={[{href:st.officialSite,text:siteLabel(st.officialSite),ext:true}]}/>],
+      ['الاسم في الموقع',stated(st.officialName)&&`${st.officialName}${stated(st.entityType)?` · ${st.entityType}`:''}`],
+      ['دعم الصحة',yes(st.health,st.healthEvidence)],
+      ['دعم العلاج',yes(st.treatment,st.treatmentEvidence)],
+      ['تدعم الجمعيات',STUDY_YES[st.supportsCharities]],
+      ['حجم المنحة',stated(st.grantSize)],
+      ['تواصل رسمي',(numbers.length||emails.length||c.contactPage||stated(c.phone))&&<><InlineLinks items={[...emails.map(e=>({href:`mailto:${e}`,text:e})),...numbers.map(n=>({href:`tel:${n}`,text:n,aria:`اتصال بالرقم ${n}`})),...(c.contactPage?[{href:c.contactPage,text:'صفحة التواصل',ext:true}]:[])]}/>{stated(c.phone)&&!numbers.length&&<span className="dir-sub">{c.phone}</span>}</>],
+      ['أحدث خبر مؤرخ',stated(st.latestDatedItem)],
+      ['الملاءمة لقلبي (حسب الدراسة)',stated(st.fit)],
+      ['صفحة الرصد',st.monitorUrl&&<InlineLinks items={[{href:st.monitorUrl,text:siteLabel(st.monitorUrl),ext:true}]}/>],
+      ['ثقة الدراسة',STUDY_CONF[st.confidence]],
+    ]}/>
+    {st.evidence?.length>0&&<details className="q-disclosure dir-sub-sec"><summary>اقتباسات من الموقع ({formatNumber(st.evidence.length)})</summary><StudyList items={st.evidence.map(x=>`«${String(x).replace(/^«|»$/g,'')}»`)}/></details>}
+  </>;
 }
 function FunderTracking({d,info,workspace,onSaved}){
   const rec=workspace?.applications?.[String(d.id)]||{};
@@ -691,31 +700,82 @@ function FunderTracking({d,info,workspace,onSaved}){
   </div>;
 }
 function FunderCard({row,dir,workspace,onSaved}){
-  const {d,info,records}=row,tags=info?.tags||{},m=info?.monitor,first=records[0]?.fields||{},relevance=String(d['ملاءمة قلبي']||'');
+  const {d,info,records}=row,tags=info?.tags||{},m=info?.monitor,st=info?.study||null,first=records[0]?.fields||{},relevance=String(d['ملاءمة قلبي']||'');
   const place=[first['المدينة'],first['المنطقة']&&first['المنطقة']!==first['المدينة']?first['المنطقة']:''].filter(Boolean).join('، ')||(records.length?'المنطقة غير محددة':d['المدينة']||'');
-  const verified=String(d['آخر تحقق بواسطة الجمعية']||'').trim();
+  const verified=String(d['آخر تحقق بواسطة الجمعية']||'').trim(),uid=useId();
+  // What they fund: the study's words when there is a study, otherwise the support areas on file.
+  const dirAreas=stated(first['مجالات الدعم'])||stated(d['مجالات الدعم']);
+  const what=stated(st?.fundsWhat)?['ما يموّلون',st.fundsWhat]:dirAreas?['مجالات الدعم',dirAreas]:null;
+  const site=st?.officialSite||records.map(r=>r.website).find(w=>w?.url&&w.status!=='needs-fix')?.url||d['رابط الموقع الرسمي']||'';
+  const applyUrl=st?.applicationUrl||d['رابط التقديم']||'';
+  const primary=applyUrl?{href:applyUrl,label:st?.applicationUrl?(st.channel==='portal'?'فتح بوابة التقديم':'فتح رابط التقديم'):'فتح الرابط المسجل'}:site?{href:site,label:'زيارة الموقع'}:null;
+  const next=stated(st?.nextStep);
+  // «كيف تتقدّم»: channel → cycle/window → deadline, only what was announced.
+  const channel=st?(STUDY_CHANNEL[st.channel]||stated(st.channel)):stated(d['قناة التقديم']);
+  const cycle=stated(st?st.cycle:d['دورة التقديم']),deadline=stated(st?st.deadline:d['الموعد النهائي']),open=st?.openNow;
+  const steps=[
+    channel&&(channel.length<=24?{icon:'send',title:`قناة التقديم: ${channel}`,detail:stated(st?.applicationNotes)}:{icon:'send',title:'قناة التقديم',detail:[channel,stated(st?.applicationNotes)].filter(Boolean).join(' — ')}),
+    (cycle||open==='yes'||open==='no')&&{icon:'clock',title:open==='yes'?'النافذة مفتوحة الآن':open==='no'?'النافذة مغلقة الآن':'الدورة / النافذة',detail:cycle,now:open==='yes'},
+    deadline&&{icon:'calendar',title:'الموعد النهائي',detail:deadline},
+  ].filter(Boolean);
+  // Fields the funder (or the file) leaves blank are not printed; one line names them instead.
+  const missing=(st?[['ما يموّلون',st.fundsWhat],['قناة التقديم',st.channel],['الدورة',st.cycle],['الموعد',st.deadline],['حجم المنحة',st.grantSize],['شروط الأهلية',st.eligibility],['المستندات',st.requiredDocuments],['النطاق الجغرافي',st.geographicScope]]:[['قناة التقديم',d['قناة التقديم']],['الموعد',d['الموعد النهائي']]]).filter(([,v])=>Array.isArray(v)?!v.length:!stated(v)).map(([label])=>label);
+  // Contacts as one row of buttons; every number, address and spelling stays in «من الدليل» / «من الموقع الرسمي».
+  const phone=[...records.flatMap(r=>dialableNumbers(r.fields?.['الهاتف'])),...dialableNumbers(st?.contacts?.phone)][0];
+  const email=[...records.flatMap(r=>emailsIn(r.fields?.['البريد الإلكتروني'])),...emailsIn(st?.contacts?.email)][0];
+  const social=records.flatMap(r=>socialLinks(r.fields?.['حساب التواصل']))[0];
+  const contacts=[phone&&{href:`tel:${phone}`,icon:'phone',label:'اتصال',aria:`اتصال بالرقم ${phone}`},email&&{href:`mailto:${email}`,icon:'mail',label:'بريد',aria:`مراسلة ${email}`},site&&{href:site,icon:'globe',label:'الموقع',aria:`الموقع: ${siteLabel(site)}`,ext:true},social&&{href:social,icon:'chat',label:'حساب التواصل',aria:`حساب التواصل: ${siteLabel(social)}`,ext:true}].filter(Boolean);
+  const eligibility=st?.eligibility||[],documents=st?.requiredDocuments||[],scope=stated(st?.geographicScope);
+  const verifiedText=verified?`تحقق الفريق · ${formatDate(d['آخر تحقق'])} (${verified})`:'';
   return <article className="org-card org-row dir-card">
     <div className="org-main">
       <a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>
       <p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>
+      {what&&<ClampText className="dir-what"><b>{what[0]}:</b> {what[1]}</ClampText>}
       <div className="q-chip-row">
-        {records.length>0&&relevance&&relevance.length<=24&&<Chip tone="teal" qicon="heart" title="الملاءمة لقلبي (حقل «ملاءمة قلبي»)">{relevance}</Chip>}
-        {records.length>0&&<Chip tone="sand" title={dir?.provenance}>من الدليل</Chip>}
+        {studyChips(st)}
         {tags.health&&<Chip tone="teal" qicon="clinic" title={tags.health.source}>مجال صحي</Chip>}
         {tags.supportsCharities&&<Chip tone="muted" title={tags.supportsCharities.source}>تدعم الجمعيات</Chip>}
-        {verified?<Chip tone="ok" qicon="verified" title={`تحقق ${verified}`}>آخر تحقق {formatDate(d['آخر تحقق'])}</Chip>:<Chip tone="warn">غير متحقق</Chip>}
-        {studyChips(info?.study)}
-        {monitorChip(m)}
+        {verified?<Chip tone="ok" qicon="verified" title={`تحقق ${verified}`}>آخر تحقق {formatDate(d['آخر تحقق'])}</Chip>:!st&&<Chip tone="warn">غير متحقق</Chip>}
       </div>
-      <StudyLine st={info?.study}/>
+      {(next||primary)&&<div className={next?'dir-next':'dir-next is-bare'}>
+        {next&&<ClampText><b>الخطوة التالية:</b> {next}</ClampText>}
+        {primary&&<a className="button primary dir-primary" href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
+      </div>}
+      {st&&<p className={st.confirmation?.confirmed?'dir-prov':'dir-prov dir-prov-warn'}>{st.confirmation?.text}</p>}
     </div>
     <details className="q-disclosure org-more"><summary>التفاصيل</summary>
-      <StudySection st={info?.study}/>
-      <DirectorySection records={records} dir={dir} verifiedText={verified?`تحقق الفريق · ${formatDate(d['آخر تحقق'])} (${verified})`:''}/>
-      {!records.length&&<dl className="q-facts"><div><dt>مجالات الدعم</dt><dd>{d['مجالات الدعم']||'—'}</dd></div><div><dt>الموعد</dt><dd>{d['الموعد النهائي']||'غير معلن'}</dd></div><div><dt>آلية التقديم</dt><dd>{d['قناة التقديم']||'غير محددة في الملف'}</dd></div></dl>}
-      {m?.status==='monitored'&&<p className="dir-prov">الرصد الآلي{m.urlFrom==='study'?<> (صفحة الرصد من دراسة الموقع: <bdi dir="ltr">{m.url}</bdi>)</>:''}: {m.sharedWith?`يُفحص الموقع ضمن «${m.sharedWith}» · `:''}{m.lastAttemptAt?`آخر محاولة ${formatDateTime(m.lastAttemptAt)} (${m.lastResult==='success'?'نجحت':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':'تعذرت'})`:'لم يُفحص بعد'}{m.nextDueAt?` · الفحص القادم بعد ${formatDate(m.nextDueAt)}`:''}{m.tier&&m.tier!=='normal'?` · يُفحص ${TIER_TEXT[m.tier]||''}`:''}</p>}
-      <details className="q-disclosure"><summary>المتابعة والتحقق</summary><FunderTracking d={d} info={info} workspace={workspace} onSaved={onSaved}/></details>
-      <div className="org-actions">{d['رابط التقديم']&&<a className="inline-link" href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer">الرابط المسجل <Icon name="external" size={14}/></a>}{d['رابط الموقع الرسمي']&&!records.length&&<a className="inline-link" href={d['رابط الموقع الرسمي']} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={14}/></a>}<a className="inline-link" href={`/organization.html?id=${d.id}`}>ملف الجهة <Icon name="arrow" size={14}/></a></div>
+      <div className="dir-body">
+        {(steps.length>0||missing.length>0)&&<section className="dir-how" aria-labelledby={`${uid}-how`}>
+          <h4 className="dir-h" id={`${uid}-how`}>كيف تتقدّم</h4>
+          {steps.length>0&&<ol className="q-journey dir-journey">{steps.map(s=><li key={s.icon} className={s.now?'now':undefined}><span className="q-j-dot"><Icon name={s.icon} size={17}/></span><div className="q-j-text"><b>{s.title}</b>{s.now&&<span className="q-j-now">الآن</span>}{s.detail&&<ClampText className="dir-j-detail">{s.detail}</ClampText>}</div></li>)}</ol>}
+          {missing.length>0&&<p className="dir-missing">{st?'لم تُعلن الجهة':'غير مسجل في الملف'}: {missing.join('، ')}</p>}
+        </section>}
+        {contacts.length>0&&<section className="dir-reach" aria-labelledby={`${uid}-reach`}>
+          <h4 className="dir-h" id={`${uid}-reach`}>التواصل</h4>
+          <div className="dir-contact-row">{contacts.map(x=><a key={x.icon} className="dir-contact" href={x.href} aria-label={x.aria} title={x.aria} target={x.ext?'_blank':undefined} rel={x.ext?'noopener noreferrer':undefined}><Icon name={x.icon} size={20}/><span>{x.label}</span></a>)}</div>
+          {records.length>0&&dir?.typoNote&&<p className="dir-typo-line" role="note"><QIcon name="about" size={14}/> {dir.typoNote}</p>}
+        </section>}
+      </div>
+      <div className="dir-secs">
+        {(eligibility.length>0||scope)&&<DirSec title="شروط الأهلية" count={eligibility.length}>{eligibility.length>0&&<StudyList items={eligibility}/>}{scope&&<p className="dir-note"><b>النطاق الجغرافي:</b> {scope}</p>}<p className="dir-prov">{st.confirmation?.text}</p></DirSec>}
+        {documents.length>0&&<DirSec title="المستندات المطلوبة" count={documents.length}><StudyList items={documents}/><p className="dir-prov">{st.confirmation?.text}</p></DirSec>}
+        {st&&<DirSec title="من الموقع الرسمي"><StudyFacts st={st}/></DirSec>}
+        {records.length>0&&<DirSec title="من الدليل"><DirectoryFacts records={records} dir={dir} verifiedText={verifiedText} skip={what?.[0]==='مجالات الدعم'?['مجالات الدعم']:[]}/></DirSec>}
+        {st&&<DirSec title="المصادر" count={st.sources?.length||0}>{st.sources?.length?<ul className="dir-source-list">{st.sources.map(u=><li key={u}><a href={u} target="_blank" rel="noopener noreferrer" dir="ltr">{siteLabel(u)} <Icon name="external" size={13}/></a></li>)}</ul>:<p className="dir-note">لا مصادر صالحة في الدراسة.</p>}{st.sourcesDropped>0&&<p className="dir-prov">أُسقط {formatNumber(st.sourcesDropped)} رابط غير صالح من الدراسة.</p>}</DirSec>}
+        <DirSec title="المتابعة والتحقق">
+          <div className="q-chip-row">
+            {relevance&&relevance.length<=24&&<Chip tone="teal" qicon="heart" title="الملاءمة لقلبي (حقل «ملاءمة قلبي»)">{relevance}</Chip>}
+            {records.length>0&&<Chip tone="sand" title={dir?.provenance}>من الدليل</Chip>}
+            {verified?<Chip tone="ok" qicon="verified" title={`تحقق ${verified}`}>آخر تحقق {formatDate(d['آخر تحقق'])}</Chip>:<Chip tone="warn">غير متحقق</Chip>}
+            {monitorChip(m)}
+          </div>
+          {m?.status==='monitored'&&<p className="dir-prov">الرصد الآلي{m.urlFrom==='study'?<> (صفحة الرصد من دراسة الموقع: <bdi dir="ltr">{m.url}</bdi>)</>:''}: {m.sharedWith?`يُفحص الموقع ضمن «${m.sharedWith}» · `:''}{m.lastAttemptAt?`آخر محاولة ${formatDateTime(m.lastAttemptAt)} (${m.lastResult==='success'?'نجحت':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':'تعذرت'})`:'لم يُفحص بعد'}{m.nextDueAt?` · الفحص القادم بعد ${formatDate(m.nextDueAt)}`:''}{m.tier&&m.tier!=='normal'?` · يُفحص ${TIER_TEXT[m.tier]||''}`:''}</p>}
+          {d['رابط التقديم']&&d['رابط التقديم']!==primary?.href&&<p className="dir-note">الرابط المسجل: <InlineLinks items={[{href:d['رابط التقديم'],text:siteLabel(d['رابط التقديم']),ext:true}]}/></p>}
+          <FunderTracking d={d} info={info} workspace={workspace} onSaved={onSaved}/>
+        </DirSec>
+      </div>
+      <div className="org-actions"><a className="inline-link" href={`/organization.html?id=${d.id}`}>ملف الجهة <Icon name="arrow" size={14}/></a></div>
     </details>
   </article>;
 }

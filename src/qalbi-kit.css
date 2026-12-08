@@ -449,17 +449,8 @@
 /* Funder directory («دليل الجهات المانحة») on the funders page: compact cards, contacts on demand, tap targets 44px */
 :root .q-chip.ok{background:var(--green-bg);color:var(--green)}
 :root .dir-monitor-line{margin:-4px 2px 2px;line-height:1.7}
-:root .dir-section{display:grid;gap:10px;padding:4px 0 8px}
 :root .dir-typo{display:flex;align-items:flex-start;gap:6px;margin:0;padding:10px 12px;border-radius:14px;background:var(--amber-bg);color:var(--ink2);font-size:13px;line-height:1.65}
 :root .dir-typo .qi{margin-top:3px;color:var(--amber)}
-:root .dir-record{display:grid;gap:6px}
-:root .dir-record+.dir-record{padding-top:10px;border-top:1px dashed var(--line)}
-:root .dir-record h5{margin:0;font-size:14px;font-weight:800;color:var(--ink)}
-:root .dir-contacts dd{display:grid;justify-items:end;gap:4px;max-width:72%}
-:root .dir-raw{font-size:13px;font-weight:500;color:var(--muted);overflow-wrap:anywhere}
-:root .dir-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
-:root .dir-action{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--white);color:var(--teal);font-size:13px;font-weight:700;text-decoration:none;overflow-wrap:anywhere}
-:root .dir-action:hover,:root .dir-action:focus-visible{border-color:var(--teal-mid)}
 :root .dir-prov{margin:0;font-size:12.5px;line-height:1.7;color:var(--muted)}
 :root .dir-track{display:grid;gap:12px;padding:6px 0 10px}
 :root .dir-inline{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
@@ -477,9 +468,6 @@
 :root .dir-import input[type=file]{min-height:44px;padding:8px}
 @media(max-width:840px){
   :root .dir-filters.is-open{display:flex}
-  :root .dir-contacts>div{flex-direction:column;gap:4px}
-  :root .dir-contacts dd{justify-items:start;max-width:100%;text-align:start}
-  :root .dir-actions{justify-content:flex-start}
   :root .dir-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
   :root .dir-preview .q-facts>div{flex-wrap:wrap;gap:2px 12px}
   :root .dir-preview .q-facts dd{max-width:100%;margin-inline-start:auto;text-align:end}
@@ -487,12 +475,53 @@
 :root .dir-filters .filter-select-label{flex:none;max-width:340px}
 @media(min-width:841px){:root .dir-filters .q-filter-chips{flex-wrap:wrap;overflow:visible}}
 /* «دراسة الموقع الرسمي» in funder cards */
-:root .dir-study-line{margin-top:8px;display:grid;gap:4px}
-:root .dir-study-line p{margin:0;font-size:14px;line-height:1.6;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-:root .dir-study-line p.dir-prov{-webkit-line-clamp:unset;display:block}
-:root .dir-study h5 small{font-weight:600;color:var(--ink3,var(--ink2))}
 :root .dir-study-list{margin:0;padding-inline-start:18px;list-style:disc}
 :root .dir-study-list li{margin:2px 0}
-:root .dir-study-sources{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;margin-top:8px}
-:root .dir-study-sources .dir-action{word-break:break-all}
 :root .dir-import-mode{margin-bottom:12px}
+/* Funder card: short header, «كيف تتقدّم» journey, contact buttons, then closed sections (details on demand). */
+:root .q-clamp-wrap{display:grid;justify-items:start;min-width:0}
+:root .q-clamp{margin:0;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;line-height:1.65;color:var(--ink2);overflow-wrap:anywhere}
+:root .q-clamp.is-open{display:block}
+:root .q-clamp b{color:var(--ink);font-weight:700}
+:root .q-clamp-more{min-height:44px;margin:-10px 0 -8px;padding:0 2px;border:0;background:none;color:var(--teal);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+:root .dir-card .org-main{gap:8px}
+:root .dir-next{display:grid;gap:10px;padding:12px 14px;border-radius:16px;background:var(--mint)}
+:root .dir-next .q-clamp{color:var(--ink)}
+:root .dir-next.is-bare{padding:0;background:none}
+:root .dir-primary{justify-self:start;min-height:44px;padding:0 18px;border-radius:999px;font-size:14px}
+:root .dir-prov-warn{color:var(--amber)}
+:root .dir-body{display:grid;gap:14px;padding:4px 0 12px}
+:root .dir-h{margin:0 0 8px;font-size:14px;font-weight:800;color:var(--ink)}
+:root .dir-journey{margin:0}
+:root .dir-journey li{padding-bottom:10px}
+:root .dir-journey .q-j-dot{border:2px solid var(--teal-mid);color:var(--teal)}
+:root .dir-journey .q-j-text{color:var(--ink);min-width:0}
+:root .dir-journey .q-j-text .q-clamp{font-size:13px;line-height:1.6}
+:root .dir-missing{margin:6px 0 0;font-size:12.5px;line-height:1.6;color:var(--muted)}
+:root .dir-contact-row{display:flex;flex-wrap:wrap;gap:8px}
+:root .dir-contact{display:grid;justify-items:center;align-content:center;gap:2px;flex:1 1 0;min-width:64px;max-width:120px;min-height:58px;padding:6px 8px;border-radius:14px;background:var(--mint);color:var(--teal);font-size:12px;font-weight:700;text-align:center;line-height:1.3}
+:root .dir-contact:hover{background:var(--sand)}
+:root .dir-typo-line{display:flex;align-items:flex-start;gap:5px;margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--muted)}
+:root .dir-typo-line .qi{flex:none;margin-top:3px;color:var(--amber)}
+:root .dir-secs{display:grid}
+:root .dir-sec>summary>span{display:inline-flex;align-items:center;gap:8px}
+:root .dir-sec-body{display:grid;gap:10px;padding:2px 0 14px}
+:root .dir-sec-body .clean-list{margin:0;font-size:13.5px;line-height:1.75;color:var(--ink2)}
+:root .dir-facts{display:grid;margin:0}
+:root .dir-facts>div{display:grid;gap:1px;padding:7px 0;border-bottom:1px solid var(--line)}
+:root .dir-facts>div:last-child{border-bottom:0}
+:root .dir-facts dt{font-size:12px;font-weight:600;color:var(--muted)}
+:root .dir-facts dd{margin:0;font-size:13.5px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere}
+:root .dir-sub{display:block;font-size:12.5px;color:var(--muted)}
+:root .dir-inline-links a{color:var(--teal);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+:root .dir-note{margin:0;font-size:13.5px;line-height:1.65;color:var(--ink2)}
+:root .dir-source-list{display:grid;margin:0;padding:0;list-style:none}
+:root .dir-source-list a{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--teal);font-size:13.5px;font-weight:700;overflow-wrap:anywhere}
+:root .dir-sub-sec{border-top:0}
+:root .dir-card>.org-more>.org-actions{border-top:1px solid var(--line)}
+@media(min-width:841px){
+  :root .dir-body{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px}
+  :root .dir-body>:only-child{grid-column:1/-1}
+  :root .dir-what,:root .dir-next{max-width:760px}
+  :root .dir-next{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+}
