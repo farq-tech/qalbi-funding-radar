@@ -235,6 +235,25 @@ function Icon({name,size=20}) {
   return <svg {...common}>{paths[name]||paths.document}</svg>;
 }
 
+const HEART_PATH='M50 88 C 22 66, 6 50, 6 31 C 6 17, 16 8, 28 8 C 37 8, 45 13, 50 21 C 55 13, 63 8, 72 8 C 84 8, 94 17, 94 31 C 94 50, 78 66, 50 88 Z';
+function HeartArt({level=0.3,size=180,beat=true}) {
+  const fill=Math.max(0.12,Math.min(1,level)),done=level>=1,y=88-80*fill;
+  return <svg className={`heart-art${beat?' beating':''}`} width={size} height={size} viewBox="0 0 100 96" aria-hidden="true">
+    <defs><clipPath id="qh-clip"><path d={HEART_PATH}/></clipPath>
+      <linearGradient id="qh-liquid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={done?'#F3E6CC':'#F2977D'}/><stop offset="1" stopColor={done?'#D4A65A':'#C44D33'}/></linearGradient></defs>
+    <path d="M-40 52 H28 L33 44 L38 52 H42 L47 24 L53 66 L57 52 H140" fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"/>
+    <path d={HEART_PATH} fill="rgba(255,255,255,.12)"/>
+    <g clipPath="url(#qh-clip)"><path className="heart-wave" d={`M-20 ${y} Q 5 ${y-4} 30 ${y} T 80 ${y} T 130 ${y} V 100 H -20 Z`} fill="url(#qh-liquid)"/></g>
+    <path d={HEART_PATH} fill="none" stroke="rgba(255,255,255,.88)" strokeWidth="3.2" strokeLinejoin="round"/>
+  </svg>;
+}
+function PulseHero({eyebrow,value,unit,line,caption,level}) {
+  return <section className="pulse-hero" aria-label={eyebrow}>
+    <div className="pulse-hero-art"><HeartArt level={level} size={210}/></div>
+    <div className="pulse-hero-text"><span className="pulse-chip"><span className="pulse-dot"/>{eyebrow}</span><strong className="pulse-value">{value}</strong><span className="pulse-unit">{unit}</span><hr/><span className="pulse-line">{line}</span><small>{caption}</small></div>
+  </section>;
+}
+function Brand({compact=false}) { return <a href="/index.html" className={`brand${compact?' compact':''}`}><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>مرصد الفرص</small></span></a>; }
 function Button({children,variant='secondary',...props}) { return <button className={`button ${variant}`} {...props}>{children}</button>; }
 function Tag({children,tone='muted',...props}) { return <span className={`tag ${tone}`} {...props}>{children}</span>; }
 function Stat({label,value,note,icon}) { return <article className="stat-card"><div className="stat-heading">{icon&&<Icon name={icon} size={17}/>}<span>{label}</span></div><strong>{value}</strong>{note&&<small>{note}</small>}</article>; }
@@ -286,7 +305,7 @@ function App() {
   useEffect(()=>{let active=true;api('/api/auth/status').then(async state=>{if(!active)return;setAuth(state);if(page==='login'||!state.authenticated){setLoading(false);return;}const [donors,db]=await Promise.all([api('/api/donors'),api('/api/workspace')]);if(active){setData(donors);setWorkspace(db);setLoading(false);}}).catch(e=>{if(active){setError(e.message);setLoading(false);}});return()=>{active=false;};},[]);
   useEffect(()=>{const close=e=>{if(e.key==='Escape')setMoreOpen(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[]);
   if(page==='login'){location.replace('/');return null;}
-  if(loading)return <main className="loading-page"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><p>جارٍ فتح مرصد الفرص…</p></main>;
+  if(loading)return <main className="loading-page"><div className="splash-heart"><HeartArt level={0.45} size={150}/></div><strong className="splash-name">قلبي</strong><p>نبضٌ يستحق أن يستمر</p></main>;
   if(error)return <main className="loading-page"><h1>تعذّر تحميل المنصة</h1><p>{error}</p><a className="button secondary" href="/">إعادة المحاولة</a></main>;
   if(!auth?.authenticated){location.href='/login.html';return null;}
   const title=names[page]||'تفاصيل الجهة';
@@ -327,7 +346,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen}) {
   const moreRoutes=routes.filter(([id])=>!['home','opportunities','applications','needs','orgs'].includes(id));
   return <div className="app-shell">
     <aside className="sidebar">
-      <a href="/index.html" className="brand"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><span>مرصد فرص قلبي</span></a>
+      <Brand/>
       <p className="workspace-label">إدارة التمويل</p>
       <nav className="side-nav" aria-label="القائمة الرئيسية">
         <div className="side-nav-group"><h2>العمل اليومي</h2>{mainRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={18}/><span>{label}</span></a>)}</div>
@@ -337,7 +356,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen}) {
     </aside>
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
-      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/><strong>{title}</strong></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/><div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
+      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/><div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
       <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
@@ -420,6 +439,7 @@ function TodayDashboard({data,workspace}) {
   const refresh=async()=>{setScanBusy(true);setScanMessage('');try{await api('/api/monitor/refresh',{method:'POST'});setMonitorStatus(value=>({...value,running:true,scanScope:'all'}));setScanMessage('بدأ فحص المصادر. ستظهر النتيجة عند اكتماله.');}catch(error){setScanMessage(error.message);}finally{setScanBusy(false);}};
   return <>
     <PageTitle title="اليوم" description="الإجراءات التي تحتاج متابعة من فريق قلبي." action={<LinkButton href="/opportunities.html" variant="primary">الفرص <Icon name="arrow" size={16}/></LinkButton>}/>
+    {(()=>{const done=tasks.filter(t=>t.status==='مكتملة').length,ratio=tasks.length?done/tasks.length:0,pct=tasks.length?Math.max(done?1:0,Math.floor(ratio*100)):0;return <PulseHero eyebrow="نبض المرصد" value={(data?.length||0).toLocaleString('en-US')} unit="جهة داعمة يرصدها فريق قلبي" line={`${confirmedOpenCount} ${confirmedOpenCount===1?'نافذة مفتوحة':'نوافذ مفتوحة'} بتحقق حديث · ${pendingTasks.length} مهمة مفتوحة`} caption={tasks.length?`امتلأ القلب ${pct}% من مهام الفريق المكتملة`:'يمتلئ القلب كلما أنجز الفريق مهامه'} level={ratio}/>;})()}
     <section className="stats-grid today-stats" aria-label="ملخص العمل اليوم"><Stat label="نوافذ مفتوحة بتحقق حديث" value={confirmedOpenCount} note={<a href="/opportunities.html?window=مفتوح">{confirmedOpenCount?'استعراض نوافذ التقديم المفتوحة':'لا توجد نافذة مؤكدة حديثًا' } <Icon name="arrow" size={13}/></a>} icon="radar"/><Stat label="فرص تحتاج تحققًا" value={needsVerification.length+activeManual.filter(item=>item.status==='يحتاج تحقق'||item.windowStatus==='يحتاج تحقق').length} note="من الرصد والوارد" icon="radar"/><Stat label="طلبات قيد التجهيز" value={inPreparation} note={<a href="/applications.html">أُرسلت أو حُسمت: {submittedOrResolved} <Icon name="arrow" size={13}/></a>} icon="send"/><Stat label="مهام تستحق اليوم" value={dueTodayTasks} note={<>{overdueTasks.length?`متأخرة: ${overdueTasks.length} · `:'لا توجد متأخرة · '}<a href="/tasks.html">فتح المهام <Icon name="arrow" size={13}/></a></>} icon="check"/><Stat label="مصادر بمراجعة يدوية" value={manualReviewSourceCount} note={<a href="/opportunities.html#monitor-sources">فتح قائمة المصادر <Icon name="arrow" size={13}/></a>} icon="clock"/></section>
     {todayNotificationCount>0&&<Card className="today-notification-card" title="إشعارات المتابعة" description="ملخص الحالات التي قد تحتاج إجراءً من الفريق." action={<Tag tone="muted">{todayNotificationCount.toLocaleString('en-US', {numberingSystem:'latn'})} عناصر</Tag>}><div className="today-notification-list">
       {permitNeedsNotice&&<article className="today-notification-row"><span className={`today-notification-icon${permitNeedsAttention?' is-attention':''}`}><Icon name="document" size={18}/></span><div className="today-notification-copy"><strong>تصاريح التبرعات وتقاريرها</strong><small>{permitCompactSummary}</small><details className="today-notification-details"><summary>تفاصيل وإجراءات</summary><div><p>راجع السجل الرسمي، ثم حدّث وثائق التصريحين وحالة التقارير في ملف الجاهزية.</p><div className="today-notification-links"><a href="https://es.ncnp.gov.sa/clds/17835" target="_blank" rel="noopener noreferrer">سجل qalbi.sa <Icon name="external" size={12}/></a><a href="https://es.ncnp.gov.sa/v5/nonprofits/view_license/15779" target="_blank" rel="noopener noreferrer">سجل qalbi-store.sa <Icon name="external" size={12}/></a><a href="https://es.ncnp.gov.sa/search_license/all" target="_blank" rel="noopener noreferrer">البحث عن تصريح أحدث <Icon name="external" size={12}/></a>{permitFollowupTask&&<a href={`/tasks.html#task-${encodeURIComponent(permitFollowupTask.id)}`}>مهمة متابعة التصاريح · {deadlineMessage(permitFollowupTask.dueDate)} <Icon name="arrow" size={12}/></a>}</div></div></details></div><a className="today-notification-action" href="/requirements.html#qalbi-readiness">ملف التصاريح <Icon name="arrow" size={13}/></a></article>}

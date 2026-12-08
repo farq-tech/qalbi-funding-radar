@@ -57,13 +57,6 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
 .card-header,.priority-row,.deadline-row,.open-orgs>a,.compact-row,.window-details,.opportunity-track,.source-row{border-color:#F1ECE4}
 .card-header h2{font-weight:800;color:var(--ink)}
 
-/* Signature: the first stat card is the app's teal "heart" card */
-.stats-grid>.stat-card:first-child{background:radial-gradient(circle at 20% 15%,rgba(255,255,255,.16),transparent 45%),linear-gradient(135deg,var(--teal-mid),var(--teal-dark));border-color:transparent;color:#fff;position:relative;overflow:hidden}
-.stats-grid>.stat-card:first-child::after{content:'';position:absolute;inset:auto auto -18px -10px;width:110px;height:100px;background:rgba(242,151,125,.9);opacity:.28;
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;
-          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat}
-.stats-grid>.stat-card:first-child .stat-heading,.stats-grid>.stat-card:first-child small,.stats-grid>.stat-card:first-child>strong{color:#fff}
-.stats-grid>.stat-card:first-child .stat-heading svg,.stats-grid>.stat-card:first-child small a{color:var(--coral-soft)}
 .stat-card>strong{font-weight:800;font-size:32px;color:var(--ink);letter-spacing:0}
 
 /* Tags, dates, progress in brand colours */
@@ -86,3 +79,54 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
 .stat-card:hover{border-color:#DCD2C3;box-shadow:0 14px 32px rgba(14,31,29,.09)}
 .card,.stat-card,.org-card,.window-card,.application-card,.opportunity-card,.record-card,.need-card,.task-card,.partner-card{border-color:var(--line)}
 .task-card,.partner-card{border-radius:20px}
+
+/* ---- One template with the app ---- */
+/* Brand row, as on the app's home: logo in a white rounded tile, "قلبي" in heavy type, a quiet subtitle */
+.brand{gap:12px;align-items:center}
+.logo-tile{display:grid;place-items:center;width:52px;height:52px;flex:0 0 52px;background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(14,31,29,.08);overflow:hidden}
+.logo-tile img{width:78%!important;height:78%!important;flex:none!important;object-fit:contain;border-radius:0}
+.brand-text{display:grid;line-height:1.15}
+.brand-text strong{font-size:22px;font-weight:900;color:var(--ink)}
+.brand-text small{font-size:12px;font-weight:500;color:var(--muted)}
+.mobile-brand .logo-tile{width:42px;height:42px;flex-basis:42px;border-radius:13px}
+.mobile-brand .brand-text strong{font-size:18px}
+
+/* The heart, exactly as drawn in the app: liquid that fills, a pulse line, a double heartbeat */
+.heart-art{display:block;overflow:visible;filter:drop-shadow(0 12px 22px rgba(196,77,51,.28))}
+.heart-art.beating{animation:qalbi-heart 1.66s ease-in-out infinite;transform-origin:50% 55%}
+@keyframes qalbi-heart{0%,40%,100%{transform:scale(1)}10%{transform:scale(1.045)}20%{transform:scale(1)}28%{transform:scale(1.03)}}
+.heart-wave{animation:qalbi-wave 4s linear infinite}
+@keyframes qalbi-wave{from{transform:translateX(0)}to{transform:translateX(-50px)}}
+@media (prefers-reduced-motion:reduce){.heart-art.beating,.heart-wave{animation:none}}
+
+/* "نبض" hero card — the app's home hero */
+.pulse-hero{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;min-height:250px;padding:28px 34px;border-radius:30px;color:#fff;overflow:hidden;
+  background:radial-gradient(circle at 18% 40%,rgba(255,255,255,.16),transparent 42%),linear-gradient(135deg,#12807A,#073B37);box-shadow:0 22px 50px rgba(7,59,55,.25)}
+.pulse-hero-art{order:2;display:grid;place-items:center}
+.pulse-hero-text{display:grid;gap:4px;justify-items:start}
+.pulse-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.14);font-weight:700;font-size:14px}
+.pulse-dot{width:12px;height:11px;background:#F2977D;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;animation:qalbi-beat 1.66s ease-in-out infinite}
+.pulse-value{font-size:76px;line-height:1;font-weight:800;margin-top:14px;font-variant-numeric:tabular-nums}
+.pulse-unit{font-size:17px;opacity:.92}
+.pulse-hero hr{width:100%;max-width:420px;border:0;border-top:1px solid rgba(255,255,255,.22);margin:14px 0 8px}
+.pulse-line{font-size:18px;font-weight:700}
+.pulse-hero small{font-size:13px;opacity:.75}
+
+/* Splash: the beating heart on teal, like the app opening */
+.loading-page{background:linear-gradient(160deg,#12807A,#073B37)!important;color:#fff!important;align-content:center;gap:6px}
+.splash-heart{display:grid;place-items:center}
+.splash-name{font-size:40px;font-weight:900;margin-top:8px}
+.loading-page p{color:rgba(255,255,255,.75)!important;margin:0}
+
+/* Mobile: the app's floating tab bar */
+@media(max-width:840px){
+  .pulse-hero{grid-template-columns:1fr;padding:22px 20px 24px;border-radius:26px;gap:4px}
+  .pulse-hero-art{order:0}
+  .pulse-value{font-size:60px}
+  .pulse-line{font-size:16px}
+  .mobile-nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));padding:6px;border:1px solid var(--line);border-radius:30px;box-shadow:0 12px 34px rgba(14,31,29,.14);background:rgba(255,253,250,.94)}
+  .mobile-nav>a,.mobile-nav>button{border-radius:24px;min-height:52px}
+  .mobile-nav .active{background:var(--sand);color:var(--teal)}
+  .main-area{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .more-sheet{bottom:calc(86px + env(safe-area-inset-bottom));border-radius:26px}
+}
