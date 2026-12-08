@@ -533,15 +533,18 @@
 :root .standing-head span,:root .standing-note{color:var(--q-muted,#6B7A78);font-size:13px;margin:0}
 :root .standing-bar{display:flex;height:10px;border-radius:99px;overflow:hidden;gap:2px;background:#EEE8DF}
 :root .standing-bar i{display:block;min-width:4px}
-:root .standing-bar .is-apply,:root .standing-line.standing-apply b{background:#0E6F68}
-:root .standing-bar .is-closed,:root .standing-line.standing-closed b{background:#9AA5A3}
-:root .standing-bar .is-contact,:root .standing-line.standing-contact b{background:#C9A86A}
-:root .standing-bar .is-nosite,:root .standing-line.standing-nosite b{background:#C4553B}
-:root .standing-figures .q-figure{border-top:4px solid transparent}
-:root .standing-figures .standing-apply{border-top-color:#0E6F68}
-:root .standing-figures .standing-closed{border-top-color:#9AA5A3}
-:root .standing-figures .standing-contact{border-top-color:#C9A86A}
-:root .standing-figures .standing-nosite{border-top-color:#C4553B}
+:root .standing-bar .tone-teal,:root .standing-line.standing-apply b{background:#0E6F68}
+:root .standing-bar .tone-mint{background:#6FA9A2}
+:root .standing-bar .tone-grey,:root .standing-line.standing-closed b{background:#9AA5A3}
+:root .standing-bar .tone-sand,:root .standing-line.standing-contact b{background:#C9A86A}
+:root .standing-bar .tone-red,:root .standing-line.standing-nosite b{background:#C4553B}
+:root .standing-figures .q-figure{border-top:4px solid transparent;font:inherit;text-align:center;cursor:pointer}
+:root .standing-figures .tone-teal{border-top-color:#0E6F68}
+:root .standing-figures .tone-mint{border-top-color:#6FA9A2}
+:root .standing-figures .tone-grey{border-top-color:#9AA5A3}
+:root .standing-figures .tone-sand{border-top-color:#C9A86A}
+:root .standing-figures .tone-red{border-top-color:#C4553B}
+:root .standing-figures .is-pressed{box-shadow:inset 0 0 0 2px #0E6F68}
 :root .standing-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;font-size:13px}
 :root .standing-line b{color:#fff;border-radius:99px;padding:2px 10px;font-size:12px}
 :root .standing-line span{color:var(--q-muted,#6B7A78)}
