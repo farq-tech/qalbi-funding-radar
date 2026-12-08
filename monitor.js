@@ -16,7 +16,7 @@ function readDonors() { return loadDonors(DATA_DIR); }
 // The team's workspace, read-only here (custom donors, tracked opportunities). An unreadable one counts as empty.
 async function readWorkspace() { const raw=await store().readRaw('workspace'); if(raw===null)return {}; try{return JSON.parse(raw)||{};}catch{return {};} }
 const INTERVAL_MS = Math.max(6, Number(process.env.MONITOR_INTERVAL_HOURS) || 24) * 60 * 60 * 1000;
-const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://qalbi-funding-radar-production.up.railway.app)', accept: 'text/html,application/xhtml+xml' };
+const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://rased.farq.sa)', accept: 'text/html,application/xhtml+xml' };
 const fetcher = createFetcher({ headers: HEADERS });
 const SUPPORT = /منح|دعم|تمويل|رعاية|فرص|فرصة|جائزة|مبادرة|إغاث|صحي/;
 const ACTION = /فتح\s*باب|(?:سيتم\s+)?فتح\s+(?:باب\s+)?(?:التقديم|الطلبات|الترشيح|استقبال)|استقبال\s+(?:طلبات|الطلبات)|بدء\s+التقديم|بدأ\s+التقديم|التقديم\s+(?:مفتوح|متاح)|آخر\s*موعد|دعوة.{0,35}(?:للتقديم|بطلبات|للجمعيات|للجهات)|سجل.{0,45}(?:جهتك|الجمعية|الجهات).{0,35}(?:فرص|دعم|منح)|فرص\s+(?:المنح|الدعم).{0,35}(?:متاحة|جديدة|لعام|للعام)|تعلن.{0,50}(?:استقبال|فتح|بدء).{0,30}(?:الطلبات|التقديم|المنح)|ابدأ\s+الخدمة|تقدم\s+(?:بطلبك|الآن)|اطلب\s+الخدمة/;
@@ -440,7 +440,7 @@ async function fetchPage(url, prior={}, {sleep=ms=>new Promise(resolve=>setTimeo
 }
 async function scanQalbiStoreCatalog() {
   const endpoint='https://qalbi-store.sa/_app/ucp/mcp';
-  const payload={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_catalog',arguments:{meta:{'ucp-agent':{profile:'https://qalbi-funding-radar-production.up.railway.app',version:'2026-08-25'}},catalog:{pagination:{limit:100}}}}};
+  const payload={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_catalog',arguments:{meta:{'ucp-agent':{profile:'https://rased.farq.sa',version:'2026-08-25'}},catalog:{pagination:{limit:100}}}}};
   const response=await fetcher.politeFetch(endpoint,{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream'},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)},{checkRobots:false});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   const raw=await response.json();
