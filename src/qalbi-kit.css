@@ -248,3 +248,171 @@
 /* Fact grids as rows (CaseDetailView summary), not boxes inside cards */
 :root .detail-grid>div,:root .summary-list>div{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 0}
 :root .detail-grid{column-gap:24px}
+
+/* ---- Pass 2: every page in the app's quiet language ---- */
+/* Page title: the heading and its main action on one line; the eyebrow is the header's job on phones */
+:root .page-title p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:70ch}
+:root .page-action .button{width:auto}
+/* Card explanations on demand: a small info glyph beside the heading opens the line */
+:root .q-head-about{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+:root .q-about{display:contents}
+:root .q-about>summary{display:inline-grid;place-items:center;width:44px;height:44px;margin:-10px 0;border-radius:50%;color:var(--muted);cursor:pointer;list-style:none}
+:root .q-about>summary::-webkit-details-marker{display:none}
+:root .q-about>summary:hover,:root .q-about[open]>summary{color:var(--teal)}
+:root .q-about>p{flex-basis:100%;margin:6px 0 0;padding:10px 14px;border-radius:14px;background:var(--sand);color:var(--ink2);font-size:13px;line-height:1.7;display:block;-webkit-line-clamp:unset}
+:root .q-card-line{padding:0 20px 18px}
+/* Figure tiles that open a page */
+:root a.q-figure{text-decoration:none}
+:root .q-figure>small{font-size:11.5px;color:var(--muted);line-height:1.4}
+:root a.q-figure:focus-visible{outline:3px solid var(--teal-mid);outline-offset:2px}
+:root .today-figures{grid-template-columns:repeat(5,minmax(0,1fr))}
+:root .today-monitor-figures{padding:6px 20px 14px}
+:root .today-monitor-figures .q-figure{padding:12px 4px;border-radius:18px;background:var(--canvas)}
+:root .today-monitor-figures .q-figure b{font-size:20px}
+/* Row actions: a quiet button; text on desktop, arrow alone on phones */
+:root .q-go{flex:none;min-height:44px;min-width:44px;padding:0 12px;font-size:13px}
+:root .today-action-row{padding:12px 0}
+:root .today-action-list,:root .today-deadlines{padding-inline:20px}
+:root .card-header .button{min-height:40px;padding:0 14px;font-size:13px}
+@media(max-width:840px){
+  :root .page-title{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:6px 12px}
+  :root .page-title>div:first-child{flex:1 1 200px;min-width:0}
+  :root .page-title .eyebrow{display:none}
+  :root .page-title h1{margin:0 0 2px;font-size:24px}
+  :root .page-title p{font-size:13px}
+  :root .page-action{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end}
+  :root .page-action .button{min-height:44px;padding:0 14px;font-size:13px}
+  :root .today-figures{grid-template-columns:repeat(3,minmax(0,1fr))}
+  :root .q-figure>small{font-size:10.5px}
+  :root .q-go{padding:0}
+  :root .q-go>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  :root .today-action-list,:root .today-deadlines{padding-inline:16px}
+  :root .card-header{padding:16px 16px 6px}
+  /* The pulse hero, compact: heart beside the figure */
+  :root .pulse-hero{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 14px;min-height:0;padding:16px 18px}
+  :root .pulse-hero-art{order:0}
+  :root .pulse-hero-art svg{width:92px;height:92px}
+  :root .pulse-value{font-size:40px;margin-top:6px}
+  :root .pulse-unit{font-size:13px}
+  :root .pulse-chip{padding:3px 10px;font-size:12px}
+  :root .pulse-hero hr{margin:8px 0 4px}
+  :root .pulse-line{font-size:13px}
+  :root .pulse-hero small{font-size:11.5px}
+}
+:root .q-unit{font-size:13px;font-weight:700;color:var(--muted)}
+:root .q-figure>b{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:0 4px}
+:root .q-page-about{margin-top:2px}
+:root .q-page-about>p{margin:8px 0 0;padding:12px 16px;border-radius:16px;background:var(--sand);color:var(--ink2);font-size:13px;line-height:1.75;-webkit-line-clamp:unset;display:block;max-width:70ch}
+:root .page-title .q-howto>summary{min-height:44px}
+@media(max-width:840px){
+  :root .q-figures.four.q-money-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root .q-money-figures .q-figure b{font-size:20px}
+}
+/* Needs: figures first, the project file on demand */
+:root .need-card{padding:16px 18px;border-radius:22px;display:grid;gap:8px}
+:root .need-card .amount-row{margin:4px 0}
+:root .need-card>.tag{justify-self:start}
+:root .need-more{margin-top:2px}
+:root .need-more[open]{padding-bottom:6px}
+:root .need-more>.detail-grid{margin:0 0 8px}
+:root .need-card .record-actions{margin-top:4px}
+:root .card>.need-list{padding:0 20px}
+@media(max-width:840px){:root .card>.need-list{padding:0 14px}}
+:root .need-card .record-heading{align-items:flex-start;text-align:start}
+/* Five figures in a row (three on phones) */
+:root .q-figures.q-five{grid-template-columns:repeat(5,minmax(0,1fr))}
+/* List tools: search, then filter chips, then the count, on one line where there is room */
+:root .q-list-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+:root .q-list-tools>.search-box{flex:1 1 260px;min-width:0}
+:root .q-list-tools>.q-filter-chips{flex:0 1 auto;min-width:0}
+:root .q-list-tools>.q-count-line{flex:none}
+/* Task cards: notes one line, the rest on demand */
+:root .task-notes-preview{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted)}
+:root .task-notes-block{gap:0}
+:root .task-notes-details>summary{min-height:40px;font-size:13px}
+:root .task-notes-details>p{color:var(--ink2)}
+@media(max-width:840px){
+  :root .q-figures.q-five{grid-template-columns:repeat(3,minmax(0,1fr))}
+  :root .q-list-tools>.search-box{flex-basis:100%}
+  :root .task-card{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+  :root .task-card>.task-notes-block{grid-column:1;grid-row:3}
+  :root .task-card>.record-actions{grid-column:2;grid-row:3;margin-top:6px;flex-wrap:nowrap}
+  :root .task-card>.record-actions .button{padding:0 12px}
+  :root .task-card .record-heading{gap:6px}
+  :root .task-card>.record-meta{flex-direction:row;flex-wrap:wrap;gap:2px 12px;font-size:12.5px}
+}
+/* Funders list: name, one line, pills; the file on demand */
+:root .org-card.org-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:none;align-items:start;gap:8px 20px;padding:16px 20px}
+:root .org-row>.org-main{grid-area:auto;display:grid;gap:6px}
+:root .org-row .org-name{font-size:17px;font-weight:800;line-height:1.45;color:var(--ink)}
+:root .org-row .org-name:hover{color:var(--teal)}
+:root .org-row .org-main p{margin:0;font-size:13px;color:var(--muted)}
+:root .org-row>.org-more{grid-column:1/-1}
+:root .org-row .org-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:4px 0 6px}
+:root .org-row .org-actions .inline-link{display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:13px;font-weight:700;color:var(--teal)}
+:root .org-more .q-facts dd{max-width:65%;font-weight:500;line-height:1.6}
+@media(max-width:840px){
+  :root .org-card.org-row{grid-template-columns:minmax(0,1fr);padding:14px 16px;gap:8px}
+  :root .org-row .org-actions .inline-link{min-height:44px}
+  :root .org-row .org-name{font-size:16px}
+}
+/* Detail rows: label and value on one line (CaseDetailView summary rows) */
+:root .q-detail-rows{padding:4px 20px 8px}
+:root .q-detail-rows>div{grid-template-columns:minmax(110px,32%) minmax(0,1fr);align-items:baseline;gap:12px}
+:root .q-detail-rows strong{font-weight:600;line-height:1.65}
+@media(min-width:841px){:root .q-detail-rows{grid-template-columns:1fr 1fr;column-gap:32px}}
+@media(max-width:840px){:root .q-detail-rows{grid-template-columns:1fr;padding:2px 16px 6px}}
+/* Summary lists as quiet rows */
+:root .q-summary-rows{grid-template-columns:1fr 1fr;column-gap:28px;row-gap:0;padding:4px 20px 12px}
+:root .q-summary-rows>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:10px 0}
+:root .q-summary-rows dd{font-weight:700;text-align:end;font-variant-numeric:tabular-nums}
+@media(max-width:840px){:root .q-summary-rows{grid-template-columns:1fr;padding:2px 16px 8px}}
+/* Empty states inside cards stay small */
+:root .card div.empty-state{padding:14px 16px 18px;gap:6px;font-size:13px;color:var(--muted);text-align:center}
+:root .card .empty-heart{width:26px;height:25px}
+:root .card>.inline-link,:root .card>p>small{display:inline-flex;margin:0 20px 16px}
+/* Funder windows: name, pills, details on demand */
+:root .window-card.window-row{display:grid;gap:8px;padding:16px 20px;border-radius:22px}
+:root .window-row .window-card-head a{font-size:17px;font-weight:800;color:var(--ink)}
+:root .window-row .application-guide{margin:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+:root .window-row .application-guide>summary{min-height:44px;font-size:14px;color:var(--teal)}
+:root .window-row .application-guide ol{grid-template-columns:1fr}
+:root .window-row .window-actions{margin-top:0}
+:root .window-row .window-actions .inline-link{display:inline-flex;align-items:center;gap:5px;min-height:44px;font-size:13px;font-weight:700;color:var(--teal)}
+:root .window-row .q-facts dd{max-width:65%;font-weight:500;line-height:1.6}
+@media(max-width:840px){:root .window-card.window-row{padding:14px 16px}:root .window-row .window-card-head a{font-size:16px}}
+:root .page-content>*{min-width:0}
+:root .q-list-tools>.q-filter-chips{max-width:100%}
+/* Documents: a card's long form folded into one line */
+:root .q-card-disclosure{margin:0 20px 8px}
+:root .q-card-disclosure>summary .q-summary-meta{margin-inline-start:auto;font-size:12px;font-weight:600;color:var(--muted)}
+:root .q-card-disclosure>.form-grid{padding:4px 0 14px}
+:root .q-about-inline>summary{display:inline-flex;align-items:center;min-height:32px;font-size:12px;font-weight:700;color:var(--teal);cursor:pointer;list-style:none}
+:root .q-about-inline>summary::-webkit-details-marker{display:none}
+:root .q-about-inline>small{display:block}
+:root .readiness-summary{margin:0 20px 10px;padding:12px 16px;border-radius:16px;background:var(--mint);color:var(--ink)}
+/* Readiness documents as rows: name and status, one line of detail, actions at the end */
+:root .q-doc-rows{display:grid;grid-template-columns:1fr;gap:0;margin:0 20px;padding:0}
+:root .q-doc-rows>.readiness-doc{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:12px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+:root .q-doc-rows>.readiness-doc>*{grid-column:1}
+:root .q-doc-rows>.readiness-doc>div:first-child{justify-content:flex-start;gap:8px;flex-wrap:wrap;align-items:center}
+:root .q-doc-rows>.readiness-doc>.button{grid-column:2;grid-row:1/span 3;align-self:center;min-height:40px;padding:0 12px;font-size:12.5px}
+:root .q-doc-rows>.readiness-doc>small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+:root .card>.q-doc-rows+.q-more{margin-top:0}
+:root .document-archive{margin:0 20px 8px}
+:root .document-archive+.q-more{margin-top:0}
+:root .requirements-list+.q-more{width:100%;margin:0}
+@media(max-width:840px){
+  :root .q-card-disclosure,:root .q-doc-rows,:root .document-archive{margin-inline:16px}
+  :root .readiness-summary{margin-inline:16px}
+  :root .document-archive-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+  :root .document-archive-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+}
+:root .application-link-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px}
+:root .application-link-row .inline-link{display:inline-flex;align-items:center;gap:5px;min-height:36px;font-size:13px;font-weight:700}
+:root .application-head small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Tap targets on phones: every toggle and button at least 44px */
+@media(max-width:840px){
+  :root .q-howto>summary,:root .q-about-inline>summary,:root .today-notification-details>summary{min-height:44px;display:flex;align-items:center}
+  :root .answer-list .action-group .button{min-height:44px}
+}
