@@ -247,16 +247,29 @@ function HeartArt({level=0.3,size=180,beat=true}) {
     <path d={HEART_PATH} fill="none" stroke="rgba(255,255,255,.88)" strokeWidth="3.2" strokeLinejoin="round"/>
   </svg>;
 }
+// Same motion as the app's CountUp: numbers rise from zero over 1.1s with an ease-out; Reduce Motion shows the value at once.
+function CountUp({value}) {
+  const target=Number(String(value).replace(/,/g,'')), isNum=typeof value==='number'||(/^[\d,]+$/.test(String(value))&&Number.isFinite(target));
+  const [shown,setShown]=useState(isNum?0:value);
+  useEffect(()=>{
+    if(!isNum){setShown(value);return;}
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||target===0){setShown(target);return;}
+    let raf,start;const step=t=>{start??=t;const k=Math.min(1,(t-start)/1100),e=1-Math.pow(1-k,3);setShown(Math.round(target*e));if(k<1)raf=requestAnimationFrame(step);};
+    raf=requestAnimationFrame(step);return()=>cancelAnimationFrame(raf);
+  },[value]);
+  if(!isNum) return value;
+  return <span className="count-up" aria-label={target.toLocaleString('en-US')}><span aria-hidden="true">{Number(shown).toLocaleString('en-US')}</span></span>;
+}
 function PulseHero({eyebrow,value,unit,line,caption,level}) {
   return <section className="pulse-hero" aria-label={eyebrow}>
     <div className="pulse-hero-art"><HeartArt level={level} size={210}/></div>
-    <div className="pulse-hero-text"><span className="pulse-chip"><span className="pulse-dot"/>{eyebrow}</span><strong className="pulse-value">{value}</strong><span className="pulse-unit">{unit}</span><hr/><span className="pulse-line">{line}</span><small>{caption}</small></div>
+    <div className="pulse-hero-text"><span className="pulse-chip"><span className="pulse-dot"/>{eyebrow}</span><strong className="pulse-value"><CountUp value={value}/></strong><span className="pulse-unit">{unit}</span><hr/><span className="pulse-line">{line}</span><small>{caption}</small></div>
   </section>;
 }
 function Brand({compact=false}) { return <a href="/index.html" className={`brand${compact?' compact':''}`}><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>مرصد الفرص</small></span></a>; }
 function Button({children,variant='secondary',...props}) { return <button className={`button ${variant}`} {...props}>{children}</button>; }
 function Tag({children,tone='muted',...props}) { return <span className={`tag ${tone}`} {...props}>{children}</span>; }
-function Stat({label,value,note,icon}) { return <article className="stat-card"><div className="stat-heading">{icon&&<Icon name={icon} size={17}/>}<span>{label}</span></div><strong>{value}</strong>{note&&<small>{note}</small>}</article>; }
+function Stat({label,value,note,icon}) { return <article className="stat-card"><div className="stat-heading">{icon&&<Icon name={icon} size={17}/>}<span>{label}</span></div><strong><CountUp value={value}/></strong>{note&&<small>{note}</small>}</article>; }
 function PageTitle({title,description,action}) { return <div className="page-title"><div><div className="eyebrow">مرصد فرص قلبي</div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{action&&<div className="page-action">{action}</div>}</div>; }
 function Notice({children,tone='amber'}) { return <div className={`notice ${tone}`} role="note">{children}</div>; }
 function Card({title,description,action,children,className='',id}) { return <section id={id} className={`card ${className}`}><header className="card-header"><div>{title&&<h2>{title}</h2>}{description&&<p>{description}</p>}</div>{action}</header>{children}</section>; }
