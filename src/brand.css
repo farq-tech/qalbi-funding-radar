@@ -131,3 +131,7 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
   .more-sheet{bottom:calc(86px + env(safe-area-inset-bottom));border-radius:26px}
 }
 .count-up{font-variant-numeric:tabular-nums}
+/* Empty states, as in the app: a quiet outline heart above the line, and the next step below it. */
+div.empty-state{display:grid;justify-items:center;gap:10px;padding:30px 16px}
+.empty-heart{color:var(--teal-mid);opacity:.38}
+div.empty-state .button{margin-top:4px}

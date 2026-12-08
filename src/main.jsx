@@ -213,7 +213,7 @@ function TextWithLinks({children}) { const value=String(children??''),parts=valu
 function Icon({name,size=20}) {
   const common={width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true};
   const paths={
-    home:<><path d="m3 10 9-7 9 7"/><path d="M5 9v12h14V9M9 21v-7h6v7"/></>,
+    home:<><path d="M2.5 11 12 3l9.5 8"/><path d="M5 9.4V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9.4"/><path d="M12 18.8c-1.7-1.2-3-2.4-3-3.7 0-1.1.8-1.9 1.6-1.9.7 0 1.2.5 1.4 1.1.2-.6.7-1.1 1.4-1.1.8 0 1.6.8 1.6 1.9 0 1.3-1.3 2.5-3 3.7Z" fill="currentColor" stroke="none"/></>,
     building:<><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h2m2 0h2M9 11h2m2 0h2M9 15h2m2 0h2M10 21v-3h4v3"/></>,
     calendar:<><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="m9 15 2 2 4-4"/></>,
     clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
@@ -273,7 +273,8 @@ function Stat({label,value,note,icon}) { return <article className="stat-card"><
 function PageTitle({title,description,action}) { return <div className="page-title"><div><div className="eyebrow">مرصد فرص قلبي</div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{action&&<div className="page-action">{action}</div>}</div>; }
 function Notice({children,tone='amber'}) { return <div className={`notice ${tone}`} role="note">{children}</div>; }
 function Card({title,description,action,children,className='',id}) { return <section id={id} className={`card ${className}`}><header className="card-header"><div>{title&&<h2>{title}</h2>}{description&&<p>{description}</p>}</div>{action}</header>{children}</section>; }
-function Empty({children}) { return <div className="empty-state">{children}</div>; }
+// The app's empty states: an outline heart waiting to be filled, a short line, and the next step when there is one.
+function Empty({children,action}) { return <div className="empty-state"><svg className="empty-heart" width="38" height="36" viewBox="0 0 100 96" aria-hidden="true"><path d={HEART_PATH} fill="none" stroke="currentColor" strokeWidth="6" strokeLinejoin="round"/></svg><div>{children}</div>{action}</div>; }
 function SearchBox({value,onChange,placeholder='ابحث في هذه الصفحة',onSubmit}) { return <label className="search-box"><Icon name="search" size={18}/><input value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&onSubmit)onSubmit();}} placeholder={placeholder} aria-label={placeholder}/>{value&&<button type="button" onClick={()=>onChange('')} aria-label="مسح البحث"><Icon name="close" size={15}/></button>}</label>; }
 function LinkButton({href,children,variant='secondary'}) { return <a href={href} className={`button ${variant}`}>{children}</a>; }
 
@@ -311,7 +312,7 @@ function App() {
     root.addEventListener('input',onInput,true);
     return()=>{observer.disconnect();root.removeEventListener('input',onInput,true);};
   },[]);
-  useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||'تفاصيل الجهة'} | مرصد فرص قلبي`;},[page]);
+  useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||(page==='organization'?'تفاصيل الجهة':'الصفحة غير موجودة')} | مرصد فرص قلبي`;},[page]);
   const reloadWorkspace=async()=>{const next=await api('/api/workspace');setWorkspace(next);return next;};
   const reloadDonors=async()=>{const next=await api('/api/donors');setData(next);return next;};
   const mutate=async(url,method='POST',body)=>api(url,{method,body:JSON.stringify(body)});
@@ -321,7 +322,7 @@ function App() {
   if(loading)return <main className="loading-page"><div className="splash-heart"><HeartArt level={0.45} size={150}/></div><strong className="splash-name">قلبي</strong><p>نبضٌ يستحق أن يستمر</p></main>;
   if(error)return <main className="loading-page"><h1>تعذّر تحميل المنصة</h1><p>{error}</p><a className="button secondary" href="/">إعادة المحاولة</a></main>;
   if(!auth?.authenticated){location.href='/login.html';return null;}
-  const title=names[page]||'تفاصيل الجهة';
+  const title=names[page]||(page==='organization'?'تفاصيل الجهة':'الصفحة غير موجودة');
   const contentProps={data,workspace,setWorkspace,reloadWorkspace,reloadDonors,mutate,legacyWindowsView};
   return <Shell page={page} title={title} moreOpen={moreOpen} setMoreOpen={setMoreOpen}>
     {page==='home'&&<TodayDashboard {...contentProps}/>}
@@ -334,7 +335,7 @@ function App() {
     {page==='partners'&&<Partners {...contentProps}/>}
     {page==='reports'&&<Reports {...contentProps}/>}
     {page==='organization'&&<OrganizationDetail {...contentProps}/>}
-    {!names[page]&&page!=='organization'&&<Empty>لم يتم العثور على الصفحة.</Empty>}
+    {!names[page]&&page!=='organization'&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
 }
 
