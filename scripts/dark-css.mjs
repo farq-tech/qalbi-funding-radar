@@ -4,7 +4,7 @@
 // Run by `npm run build` (prebuild), so the dark look follows every change to the light styles.
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const sources = ['src/styles.css', 'src/today.css', 'src/brand.css'];
+const sources = ['src/styles.css', 'src/today.css', 'src/brand.css', 'src/qalbi-kit.css'];
 const out = 'src/dark.css';
 
 // Brand tokens in dark, matching the app's dark mode: near-black teal paper, light ink.
@@ -56,7 +56,7 @@ function line(c) {
   return hsl(h, Math.min(0.2, s), 0.2 + (1 - l) * 0.4, c[3]);
 }
 
-const colorRe = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\([^)]*\)|\bwhite\b/g;
+const colorRe = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\([^)]*\)|(?<![-\w])white\b/g;
 function mapValue(prop, value) {
   if (/url\(/.test(value)) return null;
   if (/gradient/.test(value) && !/^background(-image)?$/.test(prop)) return null;

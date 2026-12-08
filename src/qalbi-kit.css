@@ -1,0 +1,250 @@
+/* Qalbi app component kit — the iPhone app's components (ios/Qalbi/Theme.swift CardStyle and buttons,
+   Components.swift Pill, CasesView filter chips, Impact figure tiles, Journey timeline, CaseDetailView sections)
+   translated for the web as in qalbi-charity-web/public/style.css. Shared by every page; colours are brand tokens,
+   so src/dark.css (generated) follows. */
+
+/* Icons (QalbiIcon.swift, 24-grid) */
+:root .qi{flex:none;display:inline-block;vertical-align:middle}
+
+/* Pill / chip */
+:root .q-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.5;background:var(--mint);color:var(--teal);white-space:nowrap}
+:root .q-chip>span{overflow:hidden;text-overflow:ellipsis}
+:root .q-chip.solid{background:var(--teal-mid);color:#fff}
+:root .q-chip.warn{background:var(--amber-bg);color:var(--amber)}
+:root .q-chip.urgent{background:var(--coral-bg);color:var(--coral)}
+:root .q-chip.muted{background:var(--sand);color:var(--muted)}
+:root .q-chip.sand{background:var(--sand);color:#7C5A1C}
+:root .q-chip-row{display:flex;flex-wrap:wrap;gap:6px}
+:root .q-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sand);color:var(--ink2);font-size:11px;font-weight:700}
+
+/* Filter chips (CasesView) and segmented choices (DonateFlow) */
+:root .q-filter-chips{display:flex;gap:8px;overflow-x:auto;padding:3px 2px;scrollbar-width:none}
+:root .q-filter-chips::-webkit-scrollbar{display:none}
+:root .q-filter-chip{display:inline-flex;align-items:center;gap:7px;flex:none;min-height:40px;padding:0 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink2);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+:root .q-filter-chip:hover{border-color:var(--teal-mid)}
+:root .q-filter-chip.is-on{background:var(--teal-mid);border-color:var(--teal-mid);color:#fff}
+:root .q-filter-chip.is-on .q-count{background:rgba(255,255,255,.22);color:#fff}
+
+/* Figure tiles (Impact) */
+:root .q-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+:root .q-figures.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+:root .q-figure{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;padding:16px 8px;border:1px solid var(--line);border-radius:22px;background:var(--white);text-align:center;font:inherit;color:inherit}
+:root .q-figure b{font-size:26px;font-weight:800;line-height:1.2;color:var(--teal);font-variant-numeric:tabular-nums}
+:root .q-figure>span{font-size:13px;color:var(--muted);line-height:1.4}
+:root .q-figure.is-action{cursor:pointer}
+:root .q-figure.is-action:hover{border-color:var(--teal-mid)}
+:root .q-figure.is-on{border-color:var(--teal-mid);background:var(--mint)}
+
+/* Section header (HomeView) */
+:root .q-sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+:root .q-sec-head h2{margin:0;font-size:19px;font-weight:800;color:var(--ink)}
+:root .q-sec-head p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+
+/* Journey timeline (Journey.swift) */
+:root .q-journey{list-style:none;margin:4px 0 6px;padding:0}
+:root .q-journey li{position:relative;display:grid;grid-template-columns:36px 1fr;gap:12px;padding-bottom:12px}
+:root .q-journey li:last-child{padding-bottom:0}
+:root .q-journey li:not(:last-child)::before{content:'';position:absolute;top:36px;bottom:0;inset-inline-start:16.5px;width:3px;border-radius:3px;background:var(--line)}
+:root .q-journey li.done:not(:last-child)::before{background:var(--teal-mid)}
+:root .q-j-dot{position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:2px dashed var(--line);background:var(--white);color:var(--muted)}
+:root .q-journey .done .q-j-dot{border:0;background:var(--teal-mid);color:#fff}
+:root .q-journey .now .q-j-dot{border:2px solid var(--teal-mid);color:var(--teal)}
+:root .q-journey .now .q-j-dot::after{content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid var(--teal-mid);animation:q-ring 1.66s ease-out infinite}
+@keyframes q-ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){:root .q-journey .now .q-j-dot::after{animation:none}}
+:root .q-j-text{padding-top:6px;color:var(--muted);font-size:14px;line-height:1.5}
+:root .q-journey .done .q-j-text,:root .q-journey .now .q-j-text{color:var(--ink)}
+:root .q-j-text b{font-weight:700}
+:root .q-j-text p{margin:2px 0 0;font-size:13px;color:var(--ink2)}
+:root .q-j-now{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:999px;background:var(--teal-mid);color:#fff;font-size:11px;font-weight:700;vertical-align:middle}
+:root .q-j-date{display:block;font-size:12px;color:var(--muted)}
+
+/* Detail sections (CaseDetailView) */
+:root .q-detail-sec{display:grid;gap:10px;align-content:start;min-width:0}
+:root .q-detail-sec>h4{display:flex;align-items:center;gap:8px;margin:0;font-size:15px;font-weight:800;color:var(--ink)}
+:root .q-detail-sec>h4 .qi{color:var(--teal)}
+:root .q-text{margin:0;font-size:14px;line-height:1.75;color:var(--ink2)}
+:root .q-muted{margin:0;font-size:13px;line-height:1.6;color:var(--muted)}
+:root .q-note{margin:0;font-size:13px;line-height:1.6;color:var(--amber)}
+:root .q-note.is-ok{color:var(--teal)}
+:root .q-note.is-bad{color:var(--red)}
+:root .q-facts{display:grid;margin:0}
+:root .q-facts>div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+:root .q-facts>div:last-child{border-bottom:0}
+:root .q-facts dt{color:var(--muted)}
+:root .q-facts dd{margin:0;text-align:end;color:var(--ink);font-weight:600}
+:root .q-link-list{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+:root .q-link-list .inline-link{display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:700}
+:root .q-action-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+:root .q-count-line{margin:0;font-size:13px;color:var(--muted)}
+
+/* Disclosure rows: one line with a chevron, opening in place */
+:root .q-disclosure,:root .q-detail-sec .application-guide{margin:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
+:root .q-disclosure>summary,:root .q-detail-sec .application-guide>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 0;color:var(--teal);font-size:14px;font-weight:700;cursor:pointer;list-style:none}
+:root .q-disclosure>summary::-webkit-details-marker,:root .q-detail-sec .application-guide>summary::-webkit-details-marker{display:none}
+:root .q-disclosure>summary::after,:root .q-detail-sec .application-guide>summary::after{content:'';flex:none;width:8px;height:8px;margin-inline-end:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+:root .q-disclosure[open]>summary::after,:root .q-detail-sec .application-guide[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+:root .q-detail-sec .application-guide>summary span{margin-inline-start:auto;font-size:12px;font-weight:500;color:var(--muted)}
+:root .q-detail-sec .application-guide ol{grid-template-columns:1fr;gap:0;margin:0 0 8px}
+:root .q-detail-sec .application-guide li{padding:10px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+:root .q-detail-sec .application-guide li:first-child{border-top:0}
+:root .q-detail-sec .guide-number{background:var(--mint);color:var(--teal)}
+:root .q-detail-sec .opportunity-track{grid-template-columns:1fr 1fr;margin:0 0 12px;padding:0;border:0}
+:root .q-detail-sec .opportunity-track .button{grid-column:1/-1}
+:root .q-detail-sec .opportunity-project-link{grid-template-columns:1fr;margin:0;padding:0;border:0;background:none;gap:8px}
+:root .q-detail-sec .opportunity-project-link .button{justify-self:start}
+:root .q-detail-sec .opportunity-project-link>small{grid-column:auto}
+:root .q-detail-sec .linked-project-snapshot{border:0;background:var(--sand);border-radius:16px;padding:12px 14px}
+:root .q-detail-sec .manual-opportunity-actions{margin:0;padding:0;border:0;display:flex;flex-wrap:wrap}
+:root .q-detail-sec .manual-opportunity-actions .button{width:auto}
+:root .q-detail-sec>.button{justify-self:start}
+
+/* How the radar works: one line, details on demand */
+:root .q-howto{font-size:13px;color:var(--muted)}
+:root .q-howto>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;cursor:pointer;list-style:none;min-height:32px}
+:root .q-howto>summary::-webkit-details-marker{display:none}
+:root .q-howto>summary b{color:var(--teal);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+:root .q-howto ul{margin:8px 0 0;padding:14px 18px 14px 14px;padding-inline-start:30px;border-radius:18px;background:var(--sand);color:var(--ink2);line-height:1.75}
+:root .q-howto li+li{margin-top:4px}
+
+/* ---- Opportunities: case cards with the case detail on demand ---- */
+:root .opp-head-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+:root .page-action .opp-head-actions .button{width:auto}
+:root .opp-head-actions .inline-link{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:700;padding:0 6px}
+:root .opp-list-section{display:grid;gap:12px}
+:root .opp-toolbar{display:flex;gap:8px;align-items:center}
+:root .opp-toolbar .search-box{flex:1;min-width:0}
+:root .opp-filter-toggle{flex:none;display:none}
+:root .opp-filter-toggle .q-count{background:var(--teal-mid);color:#fff}
+:root .opp-filters{display:flex;flex-wrap:wrap;gap:10px}
+:root .opp-filters .filter-select-label{display:grid;gap:4px;flex:1 1 180px;font-size:12px;font-weight:600;color:var(--muted)}
+:root .opp-filters select{width:100%;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);font:inherit;font-size:14px}
+:root .opp-list{display:grid;gap:14px}
+:root .opp-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;padding:18px 20px;border:1px solid var(--line);border-radius:22px;background:var(--white)}
+:root .opp-card.is-open{box-shadow:0 12px 36px rgba(14,31,29,.08)}
+:root .opp-card-main{display:grid;gap:8px;min-width:0}
+:root .opp-source{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--muted);min-width:0}
+:root .opp-source>span:not(.opp-kind){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root .opp-source .qi{color:var(--coral)}
+:root .opp-kind{flex:none;padding:0 8px;border-radius:999px;background:var(--sand);color:#7C5A1C;font-size:11px;font-weight:700;line-height:1.7}
+:root .opp-title{margin:0;font-size:18px;font-weight:800;line-height:1.45;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+:root .opp-chips{display:flex;flex-wrap:wrap;gap:6px}
+:root .opp-next{margin:0;font-size:13px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root .opp-next b{color:var(--ink);font-weight:700}
+:root .opp-card-actions{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:8px;min-width:150px}
+:root .opp-card-actions .button{min-height:44px;border-radius:14px}
+:root .opp-toggle{gap:6px;color:var(--teal)}
+:root .opp-toggle svg{transition:transform .15s}
+:root .opp-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+:root .opp-message{grid-column:1/-1;margin:0;font-size:13px;color:var(--teal)}
+:root .opp-details{grid-column:1/-1;columns:2;column-gap:40px;padding-top:18px;border-top:1px solid var(--line)}
+:root .opp-details>.q-detail-sec{break-inside:avoid;margin-bottom:26px}
+:root .opp-details[hidden]{display:none}
+:root .opp-sources{display:grid;gap:8px}
+:root .opp-sources .source-disclosure{padding:14px 18px;border:1px solid var(--line);border-radius:22px;background:var(--white)}
+
+@media(max-width:840px){
+  :root .q-figures.four{gap:8px}
+  :root .q-figure{padding:12px 4px;border-radius:18px}
+  :root .q-figure b{font-size:21px}
+  :root .q-figure>span{font-size:11.5px}
+  :root .opp-filter-toggle{display:inline-flex}
+  :root .opp-filters{display:none}
+  :root .opp-filters.is-open{display:grid;grid-template-columns:1fr;gap:10px}
+  :root .opp-card{grid-template-columns:1fr;padding:16px;gap:12px}
+  :root .opp-title{font-size:17px}
+  :root .opp-card-actions{flex-direction:row;min-width:0}
+  :root .opp-card-actions>*{flex:1}
+  :root .opp-details{columns:1}
+  :root .q-detail-sec .opportunity-track{grid-template-columns:1fr}
+}
+
+/* ---- Shared page components in the app's style (every page) ---- */
+/* Cards (Theme.swift CardStyle: surface, 1pt line, radius 22, no shadow) */
+:root .card,:root .stat-card,:root .org-card,:root .window-card,:root .application-card,:root .record-card,:root .need-card,:root .requirement-card,:root .task-card,:root .partner-card{border:1px solid var(--line);border-radius:22px;box-shadow:none;background:var(--white)}
+:root .card-header{padding:18px 20px 8px;border-bottom:0;background:none}
+:root .card-header h2{font-size:18px;font-weight:800;color:var(--ink)}
+:root .card-header p{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+:root .card-header+*{margin-top:6px}
+/* Stats as figure tiles (Impact.swift) */
+:root .stats-grid{gap:10px}
+:root .stat-card{min-height:0;padding:16px 10px;align-items:center;justify-content:center;text-align:center;gap:2px}
+:root .stat-card:hover{border-color:var(--line);box-shadow:none}
+:root .stat-card>strong{order:1;font-size:26px;font-weight:800;line-height:1.2;color:var(--teal)}
+:root .stat-heading{order:2;justify-content:center;font-size:13px;color:var(--muted)}
+:root .stat-heading svg{display:none}
+:root .stat-card small{order:3;font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Pills (Components.swift Pill) */
+:root .tag{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--sand);color:var(--ink2)}
+:root .tag.teal,:root .tag.green{background:var(--mint);color:var(--teal)}
+:root .tag.amber{background:var(--amber-bg);color:var(--amber)}
+:root .tag.red{background:var(--coral-bg);color:var(--coral)}
+:root .tag.muted{background:var(--sand);color:var(--muted)}
+:root .tag.blue,:root .tag.olive{background:var(--sand);color:#7C5A1C}
+/* Notices: a quiet tinted line, no side bars */
+:root .notice{border:0;border-radius:16px;box-shadow:none;padding:12px 16px;line-height:1.7;font-size:13px}
+:root .notice.red{border:0}:root .notice.green{border:0}
+/* Buttons (PrimaryButtonStyle / SecondaryButtonStyle) */
+:root .button{min-height:44px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--teal);font-weight:700;box-shadow:none}
+:root .button:hover{border-color:var(--teal-mid);background:var(--white)}
+:root .button.primary{background:var(--teal-mid);border-color:var(--teal-mid);color:#fff;box-shadow:none}
+:root .button.primary:hover{background:var(--teal-mid);filter:brightness(.92)}
+:root .button.danger{color:var(--coral);border-color:var(--coral-bg)}
+/* Fields */
+:root .search-box{min-height:46px;border:1.5px solid var(--line);border-radius:16px;background:var(--white)}
+:root .form-field input,:root .form-field select,:root .form-field textarea,:root .filter-panel select,:root .application-fields input,:root .application-fields select,:root .opportunity-track input,:root .opportunity-track select,:root .inline-form input,:root .inline-form select,:root .manual-opportunity-actions select{min-height:46px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink)}
+:root .form-field input:focus,:root .form-field select:focus,:root .form-field textarea:focus,:root .filter-panel select:focus,:root .opportunity-track input:focus,:root .opportunity-track select:focus,:root .application-fields input:focus,:root .application-fields select:focus{border-color:var(--teal-mid);box-shadow:0 0 0 3px var(--mint)}
+:root .form-field{font-size:13px;color:var(--ink2)}
+:root .filter-panel{padding:0;border:0;background:none;box-shadow:none}
+/* Sheets: modals rise from the bottom on phones, like the app's sheets */
+:root .modal{border:0;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.22);padding:20px}
+:root .modal h2{font-size:19px;font-weight:800}
+@media(max-width:840px){
+  :root .modal-backdrop{place-items:end center;padding:0}
+  :root .modal{width:100%;max-height:92vh;border-radius:28px 28px 0 0;padding:12px 18px calc(18px + env(safe-area-inset-bottom))}
+  :root .modal::before{content:'';display:block;width:40px;height:5px;margin:0 auto 12px;border-radius:99px;background:var(--line)}
+  :root .stat-card{padding:12px 6px;border-radius:18px}
+  :root .stat-card>strong{font-size:22px}
+  :root .stat-heading{font-size:12px}
+}
+:root .q-more{display:flex;align-items:center;justify-content:center;gap:6px;width:calc(100% - 40px);min-height:44px;margin:4px 20px 16px;border:0;border-top:1px solid var(--line);background:none;color:var(--teal);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+:root .q-more[aria-expanded="true"] svg{transform:rotate(180deg)}
+/* List cards (CasesView rows): title, pills, one muted line, small actions */
+:root .record-card{padding:16px 18px}
+:root .record-heading h3{font-size:16px;font-weight:800;line-height:1.45}
+:root .record-meta{margin:8px 0;gap:4px 14px}
+:root .record-actions{margin-top:10px;flex-wrap:wrap}
+:root .record-actions .button{min-height:40px;padding:0 14px;font-size:13px}
+@media(max-width:840px){
+  :root .stats-grid{grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}
+  :root .record-heading,:root .window-card-head,:root .application-head{flex-direction:column;gap:8px}
+  :root .task-status-group{flex-direction:row}
+}
+:root .record-heading>.task-status-group,:root .task-status-group{display:flex;flex-direction:row;flex-wrap:wrap;gap:6px}
+:root .application-card{display:grid;gap:10px;padding:16px 18px}
+:root .application-update .application-fields{margin:4px 0 12px}
+@media(max-width:840px){:root .stat-card>strong{font-size:20px}}
+:root .task-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:end}
+:root .task-card>.record-heading,:root .task-card>.task-notes-block{grid-column:1/-1}
+:root .task-card>.record-meta{grid-column:1;margin:8px 0 0;flex-direction:column;gap:2px}
+:root .task-card>.record-actions{grid-column:2;grid-row:2;margin:0;flex-wrap:nowrap}
+:root .task-card>.task-notes-block{grid-row:3;margin-top:8px}
+:root .answer-list>li{grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:12px 0}
+:root .answer-list>li>div:first-child,:root .answer-list>li>p,:root .answer-list>li>small{grid-column:1}
+:root .answer-list>li>.action-group{grid-column:2;grid-row:1/span 2;margin:0;display:flex;gap:6px}
+:root .answer-list>li>p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink2)}
+:root .answer-list .action-group .button{min-height:38px;padding:0 12px;font-size:13px}
+/* Facts as quiet rows, not boxes inside boxes (CaseDetailView summary rows) */
+:root .org-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px;padding:4px 0;border:0;border-block:1px solid var(--line)}
+:root .org-meta>span{min-height:0;padding:8px 0;border:0;border-radius:0;background:none;gap:2px}
+:root .org-card{padding:18px 20px;gap:10px}
+@media(max-width:840px){
+  :root .org-meta{grid-template-columns:1fr;border-block:0}
+  :root .org-meta>span{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border:0;border-bottom:1px solid var(--line);background:none}
+  :root .org-meta>span:last-child{border-bottom:0}
+  :root .org-meta>span>small{flex:none}
+  :root .org-meta>span>:not(small){text-align:end}
+}
+/* Fact grids as rows (CaseDetailView summary), not boxes inside cards */
+:root .detail-grid>div,:root .summary-list>div{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 0}
+:root .detail-grid{column-gap:24px}

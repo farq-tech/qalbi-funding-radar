@@ -202,4 +202,8 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .pulse-chip{background:hsla(168,20%,10%,0.14)}
 .pulse-dot{background:hsl(13,35%,29%)}
 @media(max-width:840px){.mobile-nav{background:hsla(168,20%,11%,0.94)}}
+:root .q-chip.sand{color:hsl(39,60%,87%)}
+:root .q-filter-chip.is-on .q-count{background:hsla(168,20%,10%,0.22)}
+:root .opp-kind{color:hsl(39,60%,87%)}
+:root .tag.blue,:root .tag.olive{color:hsl(39,60%,87%)}
 }
