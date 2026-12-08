@@ -135,3 +135,4 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
 div.empty-state{display:grid;justify-items:center;gap:10px;padding:30px 16px}
 .empty-heart{color:var(--teal-mid);opacity:.38}
 div.empty-state .button{margin-top:4px}
+.coverage-heart{display:inline-flex;align-items:center;gap:8px}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import './styles.css';
@@ -259,6 +259,16 @@ function CountUp({value}) {
   },[value]);
   if(!isNum) return value;
   return <span className="count-up" aria-label={target.toLocaleString('en-US')}><span aria-hidden="true">{Number(shown).toLocaleString('en-US')}</span></span>;
+}
+// The app's case-card heart on a light card: a teal outline filled with coral liquid to the share covered.
+function MiniHeart({level=0,size=30}) {
+  const id=useId().replace(/:/g,''),fill=Math.max(0,Math.min(1,level)),y=88-80*fill;
+  return <svg className="mini-heart" width={size} height={size} viewBox="0 0 100 96" aria-hidden="true">
+    <defs><clipPath id={`mh${id}`}><path d={HEART_PATH}/></clipPath><linearGradient id={`mg${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#F2977D"/><stop offset="1" stopColor="#C44D33"/></linearGradient></defs>
+    <path d={HEART_PATH} fill="rgba(11,93,87,.07)"/>
+    {fill>0&&<rect x="0" y={y} width="100" height={96-y} fill={`url(#mg${id})`} clipPath={`url(#mh${id})`}/>}
+    <path d={HEART_PATH} fill="none" stroke="var(--teal)" strokeWidth="6" strokeLinejoin="round"/>
+  </svg>;
 }
 function PulseHero({eyebrow,value,unit,line,caption,level}) {
   return <section className="pulse-hero" aria-label={eyebrow}>
@@ -723,7 +733,7 @@ function Needs({workspace,mutate,reloadWorkspace}) {
     const pct=required!==null&&available!==null&&required>0?Math.min(100,Math.round(available/required*100)):required===0&&available!==null?0:null;
     const money=(value,recorded)=>value===null?(recorded?'مسجل · يحتاج مصدرًا وتاريخًا':'غير مسجل'):`${value.toLocaleString('en-US', {numberingSystem:'latn'})} ${r.unit||'ريال'}`;
       const linkedTask=tasks.find(task=>task.relatedType==='احتياج'&&String(task.relatedId)===String(r.id)&&task.status!=='مكتملة'),missingFinance=!requiredVerified||!availableVerified,needsReadiness=isStore||missingFinance||projectBriefScore(r)<projectBriefFields.length;
-    return <article id={`need-${r.id}`} className="need-card" key={r.id}><div className="record-heading"><div><h3>{r.name}</h3><p>{r.category||'احتياج صحي'}</p></div>{isStore?<Tag tone="amber">مشروع متجر · يتطلب تأكيدًا</Tag>:pct===null?<Tag tone="amber">بيانات التمويل غير مكتملة</Tag>:<strong className="coverage">{pct}% مغطى</strong>}</div>
+    return <article id={`need-${r.id}`} className="need-card" key={r.id}><div className="record-heading"><div><h3>{r.name}</h3><p>{r.category||'احتياج صحي'}</p></div>{isStore?<Tag tone="amber">مشروع متجر · يتطلب تأكيدًا</Tag>:pct===null?<Tag tone="amber">بيانات التمويل غير مكتملة</Tag>:<span className="coverage-heart"><MiniHeart level={pct/100}/><strong className="coverage">{pct}% مغطى</strong></span>}</div>
       {isStore?<Notice tone="amber">المبلغ والموعد غير منشورين في سجل الرصد؛ لا تدخل هذه البيانات في الفجوة المالية. تحقق من استمرار المشروع مع الفريق.</Notice>:<><div className="amount-row"><span>المطلوب <strong>{money(required,requiredRecorded)}</strong></span><span>المتوفر المؤكد <strong>{money(available,availableRecorded)}</strong></span><span>الفجوة <strong>{required!==null&&available!==null?money(Math.max(0,required-available),true):'غير محسوبة'}</strong></span></div>{pct!==null&&<div className="progress"><span style={{width:`${pct}%`}}/></div>}{missingFinance&&<small className="funding-data-note">لا تدخل الأرقام في الإجماليات أو فجوة التمويل حتى يسجل مصدر كل مبلغ وتاريخ التحقق.</small>}</>}
       <Tag tone={projectBriefScore(r)===projectBriefFields.length?"green":"amber"}>بيانات المشروع {projectBriefScore(r)}/{projectBriefFields.length} · اكتمال مبدئي</Tag>{!isStore&&r.sourceStatus&&<Notice tone="amber"><strong>سجل يحتاج مراجعة:</strong> {r.sourceStatus}. لا تعتمد بياناته قبل مراجعتها من فريق قلبي.</Notice>}{(projectBriefScore(r)>0||r.availableAmountSource||r.availableAmountCheckedAt)&&<div className="detail-grid need-project-details">{[["ملخص المشروع",r.projectSummary],["المستفيدون",r.targetBeneficiaries],["الأثر المتوقع",r.expectedImpact],["مدة التنفيذ",r.duration],["تفصيل الميزانية الحالي",r.budgetBreakdown],["مصدر تقدير التكلفة الحالي",r.costSource],["تاريخ التحقق من التكلفة",r.costSourceCheckedAt&&formatDate(r.costSourceCheckedAt)],["مصدر المبلغ المتوفر",r.availableAmountSource],["تاريخ التحقق من المتوفر",r.availableAmountCheckedAt&&formatDate(r.availableAmountCheckedAt)],["مزود الخدمة",r.serviceProvider],["الطاقة المتاحة",r.serviceCapacity],["مسؤول التنفيذ",r.projectOwner]].filter(([,value])=>value).map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>}{r.historicalBudgetReference&&<Notice tone="amber"><strong>مرجع تاريخي للمقارنة فقط · {r.historicalBudgetYear||'السنة غير محددة'}</strong><br/>{r.historicalBudgetReference}{r.historicalBudgetSource&&<> · <a href={r.historicalBudgetSource} target="_blank" rel="noopener noreferrer">فتح مصدر الميزانية التاريخية <Icon name="external" size={13}/></a></>}<br/><small>لا يدخل هذا المرجع في المبلغ المطلوب أو المتوفر أو فجوة التمويل الحالية.</small></Notice>}{isStore&&<p className="record-notes">حالة المصدر: {r.sourceStatus} · آخر رصد {formatDate(r.sourceCheckedAt)} · <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer">فتح متجر قلبي <Icon name="external" size={13}/></a></p>}{r.notes&&<p className="record-notes">{r.notes}</p>}<div className="record-actions"><Button onClick={()=>setModal(r)}>تعديل</Button>{needsReadiness&&(linkedTask?<div className="linked-task-action"><a className="button secondary" href={`/tasks.html#task-${encodeURIComponent(linkedTask.id)}`}>فتح مهمة استكمال الملف</a><small>{formatDate(linkedTask.dueDate)} · {linkedTask.owner||'مسؤول غير محدد'}</small></div>:<Button variant="secondary" disabled={taskBusy===String(r.id)} onClick={()=>createReadinessTask(r)}>{taskBusy===String(r.id)?'جارٍ التسجيل…':'إنشاء مهمة لاستكمال الملف'}</Button>)}<Button variant="danger" onClick={()=>remove(r.id)}>حذف</Button></div></article>;
   };
