@@ -144,3 +144,16 @@ test('monitor: directory funders get tiers and a directory run fetches at most t
   assert.equal(status.directory.everyWeek, true);
   assert.ok(!status.sources.some(source => source.id.startsWith('donor-') && tiered.some(item => item.id === source.id)), 'directory sites are summarised, not listed one by one');
 });
+
+test('/api/standing: one standing per funder, the four counts add up to every funder', async () => {
+  await fetch(`${base}/api/directory/import`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent('dir.xlsx') }, body: FILE });
+  const r = await fetch(`${base}/api/standing`);
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.deepEqual(Object.keys(body.counts), ['apply', 'closed', 'contact', 'nosite']);
+  assert.equal(Object.values(body.counts).reduce((a, b) => a + b, 0), body.total);
+  const dir = await (await fetch(`${base}/api/directory`)).json();
+  assert.equal(body.total, Object.keys(dir.funders).length);
+  for (const f of Object.values(dir.funders)) assert.ok(['apply', 'closed', 'contact', 'nosite'].includes(f.standing.key) && f.standing.reason && f.standing.next);
+});
+

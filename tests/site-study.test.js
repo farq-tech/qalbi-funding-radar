@@ -107,7 +107,7 @@ test('monitoring page: team URL wins; the study page replaces the directory home
   assert.deepEqual(study.monitoringUrl({ donor: { 'رابط الموقع الرسمي': 'https://own.example/' }, records, entry: withStudy }), { url: 'https://own.example/', from: 'team' });
   assert.deepEqual(study.monitoringUrl({ donor: {}, records, entry: withStudy }), { url: 'https://alpha.example.org/news', from: 'study' });
   const e = { study: { checkedAt: '2026-12-07' } };
-  assert.equal(study.studyConfirmation({}, e).text, 'من الموقع الرسمي في 2026-12-07 — يحتاج تأكيد الفريق');
+  assert.equal(study.studyConfirmation({}, e).text, 'من الموقع الرسمي في 2026-12-07');
   assert.equal(study.studyConfirmation({ 'آخر تحقق': '2026-12-01', 'آخر تحقق بواسطة الجمعية': 'سارة' }, e).confirmed, false, 'a check before the study does not confirm it');
   assert.equal(study.studyConfirmation({ 'آخر تحقق': '2026-12-08', 'آخر تحقق بواسطة الجمعية': 'سارة' }, e).confirmed, true);
 });
@@ -126,7 +126,7 @@ async function call(method, url, body) {
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
-test('API: study preview then import; card data says «يحتاج تأكيد الفريق» until verified; monitor uses monitor_url; team fields untouched', async () => {
+test('API: study preview then import; card data names the official site and date until the team confirms; monitor uses monitor_url; team fields untouched', async () => {
   const files = [{ name: 'batch-1.jsonl', text: jsonl([entry(), entry({ no: 4, name: 'مؤسسة عبد الله بن إبراهيم السبيعي الخيرية', monitor_url: 'https://asf.org.sa/news', health_support: 'unclear', heart_or_treatment_support: 'no', application_channel: 'email', open_now: 'unclear' })]) }, { name: 'merged.json', text: JSON.stringify([entry({ no: 2, name: 'مؤسسة beta الخيرية', health_support: 'no', heart_or_treatment_support: 'no', monitor_url: null, application_channel: 'غير معلن', open_now: 'no' })]) }];
   const early = await call('POST', '/api/directory/study/preview', { files });
   assert.equal(early.body.summary.skipped, 3, 'before the directory is imported nothing matches');
@@ -149,7 +149,7 @@ test('API: study preview then import; card data says «يحتاج تأكيد ا�
   const alpha = donorsBefore.find(d => d['الجهة'] === 'مؤسسة alpha الخيرية'), subaie = donorsBefore.find(d => d.seedKey === 'asf-subaie');
   const st = view.funders[alpha.id].study;
   assert.equal(st.label, 'دراسة الموقع الرسمي'); assert.equal(st.checkedAt, '2026-12-07');
-  assert.equal(st.confirmation.text, 'من الموقع الرسمي في 2026-12-07 — يحتاج تأكيد الفريق');
+  assert.equal(st.confirmation.text, 'من الموقع الرسمي في 2026-12-07');
   assert.equal(st.health, 'yes'); assert.equal(st.channel, 'portal'); assert.equal(st.openNow, 'yes');
   assert.equal(view.summary.study.funders, 3);
   assert.equal(view.funders[alpha.id].monitor.url, 'https://alpha.example.org/news');

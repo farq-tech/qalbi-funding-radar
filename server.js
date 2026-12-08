@@ -18,6 +18,7 @@ const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
+const standing = require('./lib/standing');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
@@ -302,8 +303,10 @@ async function directoryView(db) {
     const entry=siteStudy.studyForRecords(db,records);
     fundersOut[donor.id]={relevance:donor['ملاءمة قلبي']||'',tags:directory.tagsForRecords(records),monitor:funderMonitorInfo(donor,records,states.bySourceId||{},bySourceUrl,{entry,teamUpdate:db.donorUpdates?.[String(donor.id)]||{}}),directoryKeys:records.map(record=>record.key),
       ...(entry?{study:{...entry.study,importedAt:entry.importedAt,label:siteStudy.STUDY_LABEL,confirmation:siteStudy.studyConfirmation(donor,entry)}}:{})};
+    fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate()});
   }
   const {records,imports}=directory.directoryOf(db);
+  const standingCounts=standing.countStanding(Object.values(fundersOut).map(f=>f.standing));
   const linked=[...byDonor.keys()].filter(id=>fundersOut[id]);
   const count=fn=>linked.filter(id=>fn(fundersOut[id])).length;
   const sites=new Map();for(const id of linked){const m=fundersOut[id].monitor;if(m.status==='monitored'&&m.sourceId)sites.set(m.sourceId,m.tier);}
@@ -311,6 +314,7 @@ async function directoryView(db) {
     monitored:count(f=>f.monitor.status==='monitored'),monitoredSites:sites.size,monitoredByTier:Object.fromEntries([...directory.TIERS,'normal'].map(tier=>[tier,[...sites.values()].filter(value=>value===tier).length])),
     sharedSite:count(f=>f.monitor.sharedWith),needsFix:count(f=>f.monitor.status==='needs-fix'),socialOnly:count(f=>f.monitor.status==='social-only'),noSite:count(f=>f.monitor.status==='no-site'),notScheduled:count(f=>f.monitor.status==='not-scheduled')};
   const studied=linked.filter(id=>fundersOut[id].study),studyCount=fn=>studied.filter(id=>fn(fundersOut[id].study)).length;
+  summary.standing={total:donors.length,counts:standingCounts,labels:standing.LABELS,next:standing.NEXT};
   summary.study={funders:studied.length,health:studyCount(x=>x.health==='yes'),treatment:studyCount(x=>x.treatment==='yes'),portal:studyCount(x=>x.channel==='portal'),openNow:studyCount(x=>x.openNow==='yes'),confirmed:studyCount(x=>x.confirmation?.confirmed),monitorUrl:count(f=>f.monitor.urlFrom==='study')};
   return {provenance:directory.PROVENANCE,typoNote:directory.TYPO_NOTE,unverified:directory.UNVERIFIED,relevant:directory.RELEVANT,batch:monitor.DIRECTORY_BATCH,imports,studyImports:siteStudy.studiesOf(db).studyImports,summary,funders:fundersOut,records:Object.values(records)};
 }
@@ -517,6 +521,7 @@ async function api(req,res,pathName) {
   }
 
   if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
+  if(pathName==='/api/standing'&&req.method==='GET'){const view=await directoryView(await readDb());return json(res,200,view.summary.standing);}
   if(pathName==='/api/directory/preview'&&req.method==='POST'){
     const parsed=directory.parseDirectory(await bodyBuffer(req,DIRECTORY_FILE_LIMIT));
     return json(res,200,await directoryPreview(await readDb(),parsed));

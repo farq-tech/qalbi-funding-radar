@@ -206,4 +206,12 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 :root .q-filter-chip.is-on .q-count{background:hsla(168,20%,10%,0.22)}
 :root .opp-kind{color:hsl(39,60%,87%)}
 :root .tag.blue,:root .tag.olive{color:hsl(39,60%,87%)}
+:root .standing-card{background:var(--q-surface,hsl(168,20%,10%));border:1px solid var(--q-line,hsl(37,20%,25%))}
+:root .standing-head span,:root .standing-note{color:var(--q-muted,hsl(168,7%,68%))}
+:root .standing-bar{background:hsl(36,14%,18%)}
+:root .standing-bar .is-closed,:root .standing-line.standing-closed b{background:hsl(168,20%,40%)}
+:root .standing-bar .is-contact,:root .standing-line.standing-contact b{background:hsl(39,21%,36%)}
+:root .standing-figures .standing-closed{border-top-color:hsl(169,6%,35%)}
+:root .standing-figures .standing-contact{border-top-color:hsl(39,20%,36%)}
+:root .standing-line span{color:var(--q-muted,hsl(168,7%,68%))}
 }
