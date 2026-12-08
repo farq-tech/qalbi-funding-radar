@@ -17,12 +17,12 @@ const mailer = require('./lib/mailer');
 const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const profileLib = require('./lib/profile');
+const { store } = require('./lib/store');
 const sendingNow = new Set();
 
 const ROOT = __dirname;
 const STATIC_ROOT = path.join(ROOT, 'dist');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, '.monitor-data');
-const DB_FILE = path.join(DATA_DIR, 'qalbi-workspace.json');
 const FILES_DIR = path.join(DATA_DIR, 'files');
 const FILE_LIMIT = 15 * 1024 * 1024;
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -77,31 +77,23 @@ async function bodyJson(req, limit=1_000_000) {
   return parsed;
 }
 async function readDb() {
-  let raw;
-  try { raw=await fs.readFile(DB_FILE,'utf8'); }
-  catch (error) { if(error.code==='ENOENT')return ws.emptyWorkspace(); throw error; }
+  const raw=await store().readRaw('workspace');
+  if(raw===null)return ws.emptyWorkspace();
   try { return ws.withDefaults(JSON.parse(raw)); }
   catch {
-    log.error('workspace_unreadable',{file:path.basename(DB_FILE)});
+    log.error('workspace_unreadable',{store:store().kind});
     throw Object.assign(new Error('ملف بيانات العمل غير قابل للقراءة. لم يُعدَّل شيء؛ استعد آخر نسخة احتياطية سليمة.'),{status:503});
   }
 }
-async function writeDb(db) {
-  await fs.mkdir(DATA_DIR,{recursive:true});
-  const temp=`${DB_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  const handle=await fs.open(temp,'w',0o600);
-  try { await handle.writeFile(JSON.stringify(db,null,2)); await handle.sync(); }
-  finally { await handle.close(); }
-  await fs.rename(temp,DB_FILE);
-}
+async function writeDb(db) { await store().writeRaw('workspace',JSON.stringify(db,null,2)); }
 /**
  * Upgrades the stored workspace to the current schema once at start-up.
  * A full backup is taken first; nothing is deleted (invalid values go to _invalid).
  */
 async function migrateStoredWorkspace() {
   let raw;
-  try { raw=JSON.parse(await fs.readFile(DB_FILE,'utf8')); }
-  catch(error) { if(error.code==='ENOENT')return {migrated:false,reason:'no-workspace'}; log.error('workspace_migration_skipped',{reason:'unreadable'}); return {migrated:false,reason:'unreadable'}; }
+  try { const text=await store().readRaw('workspace'); if(text===null)return {migrated:false,reason:'no-workspace'}; raw=JSON.parse(text); }
+  catch(error) { log.error('workspace_migration_skipped',{reason:'unreadable',error}); return {migrated:false,reason:'unreadable'}; }
   const {db,changed,notes}=ws.migrateWorkspace(raw);
   if(!changed)return {migrated:false,reason:'up-to-date'};
   const safety=await createBackup({force:true});
@@ -1076,7 +1068,7 @@ async function main() {
   configurePush();
   registerMonitorHandlers();
   startDeadlineReminders();
-  createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT}));
+  createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
   if(process.env.MONITOR_DISABLED!=='1')monitor.start();
   scheduleBackups();
 }

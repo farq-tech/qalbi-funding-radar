@@ -5,14 +5,16 @@ const { readDonors: loadDonors } = require('./lib/donors');
 const { createFetcher, retryAfterMs, readBody } = require('./lib/fetcher');
 const { canonicalUrl, normalizeName, isRealDate, isPastDeadline, latinDigits, riyadhDate } = require('./lib/core');
 const log = require('./lib/log');
+const { store } = require('./lib/store');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
 const STATE_FILE = path.join(DATA_DIR, 'opportunity-monitor.json');
-const WORKSPACE_FILE = path.join(DATA_DIR, 'qalbi-workspace.json');
 const SOURCE_HISTORY_LIMIT = 20;
 const RETRY_DELAYS_MIN = [30, 120, 360];
 
 function readDonors() { return loadDonors(DATA_DIR); }
+// The team's workspace, read-only here (custom donors, tracked opportunities). An unreadable one counts as empty.
+async function readWorkspace() { const raw=await store().readRaw('workspace'); if(raw===null)return {}; try{return JSON.parse(raw)||{};}catch{return {};} }
 const INTERVAL_MS = Math.max(6, Number(process.env.MONITOR_INTERVAL_HOURS) || 24) * 60 * 60 * 1000;
 const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://qalbi-funding-radar-production.up.railway.app)', accept: 'text/html,application/xhtml+xml' };
 const fetcher = createFetcher({ headers: HEADERS });
@@ -235,7 +237,7 @@ function collapseClosedAsfGrants(items,trackedIds) {
 async function publishedOpportunities(state) {
   const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(withOfficialCalendar).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
   let workspace={};
-  try{workspace=JSON.parse(await fs.readFile(WORKSPACE_FILE,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+  workspace=await readWorkspace();
   const trackedIds=new Set([
     ...Object.keys(workspace.opportunityApplications||{}),
     ...(workspace.tasks||[]).filter(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة').map(task=>String(task.relatedId))
@@ -324,7 +326,7 @@ function makeSource(id, name, url, kind='website') { return {id,name,url,kind}; 
 async function sources() {
   const donors = await readDonors();
   let workspace={};
-  try { workspace=JSON.parse(await fs.readFile(WORKSPACE_FILE,'utf8')); } catch(error) { if(error.code!=='ENOENT') throw error; }
+  workspace=await readWorkspace();
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})}));
   const fixed = [
     makeSource('asf-calendar','صندوق دعم الجمعيات · تقويم المنح','https://asf.gov.sa/ar/grants-calendar','calendar'),
@@ -372,8 +374,8 @@ async function sources() {
 function emptyState() { return { opportunities: {}, sources: {}, aliases: {}, status: { lastRunAt:null, nextRunAt:null, running:false, scanned:0, succeeded:0, failed:0, error:null } }; }
 async function readState() {
   let raw;
-  try { raw = await fs.readFile(STATE_FILE, 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return emptyState(); throw error; }
+  raw = await store().readRaw('monitor');
+  if (raw === null) return emptyState();
   try {
     const state = JSON.parse(raw);
     if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('not an object');
@@ -397,10 +399,7 @@ async function readState() {
 let stateWriteQueue = Promise.resolve();
 function writeState(state) {
   const job = stateWriteQueue.then(async () => {
-    await fs.mkdir(DATA_DIR, {recursive:true});
-    const temp = `${STATE_FILE}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await fs.writeFile(temp, JSON.stringify(state, null, 2), {mode:0o600});
-    await fs.rename(temp, STATE_FILE);
+    await store().writeRaw('monitor', JSON.stringify(state, null, 2));
   });
   stateWriteQueue = job.catch(() => {});
   return job;
