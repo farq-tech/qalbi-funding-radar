@@ -559,14 +559,297 @@ function TodayDashboard({data,workspace}) {
   </>;
 }
 
-function Organizations({data,mutate,reloadDonors}) {
-  const [query,setQuery]=useState(()=>new URLSearchParams(location.search).get('q')||''),[type,setType]=useState(''),[windowState,setWindowState]=useState(''),[verification,setVerification]=useState(''),[newOpen,setNewOpen]=useState(false),[newError,setNewError]=useState(''),[saving,setSaving]=useState(false),[filtersOpen,setFiltersOpen]=useState(false);
-  const types=[...new Set(data.map(d=>d['التصنيف']).filter(Boolean))];
-  const filtered=data.filter(d=>(!query||textSearch(d,query))&&(!type||d['التصنيف']===type)&&(!windowState||donorWindowStatus(d)===windowState)&&(!verification||(verification==='verified'?hasFreshDonorVerification(d):!hasFreshDonorVerification(d))));
+// ---- Funders page: the team's funders and the uploaded funder directory («دليل الجهات المانحة»).
+const TIER_TEXT={health:'كل دورة',weekly:'أسبوعيًا',normal:'الدورة العادية'};
+function useDirectory(){
+  const [dir,setDir]=useState(null),[error,setError]=useState('');
+  const reload=useCallback(async()=>{try{const next=await api('/api/directory');setDir(next);setError('');return next;}catch(e){setError(e.message);return null;}},[]);
+  useEffect(()=>{reload();},[reload]);
+  return [dir,reload,error];
+}
+/** Numbers in a directory phone cell that can be dialled; fax numbers are left as text. */
+function dialableNumbers(value){
+  const out=[];
+  for(const part of String(value||'').split(/\s*[؛;،,]\s*|\s+(?=فاكس)/)){
+    if(/فاكس|fax/i.test(part))continue;
+    for(const token of latinDigits(part).match(/\+?[\d()][\d\s()\/-]{5,}\d/g)||[]){const digits=token.replace(/[^\d+]/g,''),count=digits.replace(/\D/g,'').length;if(count>=7&&count<=14)out.push(digits);}
+  }
+  return [...new Set(out)];
+}
+const emailsIn=value=>[...new Set(String(value||'').replace(/[​-‏]/g,'').match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi)||[])];
+const socialLinks=value=>[...new Set((String(value||'').match(/(?:https?:\/\/|www\.)[^\s،,;؛()<>"']+|(?<![@\w.])(?:facebook|twitter|x|instagram|linkedin|youtube|snapchat|tiktok)\.com\/[^\s،,;؛()<>"']+/gi)||[]).map(item=>/^https?:/i.test(item)?item:`https://${item}`))];
+function monitorChip(m){
+  if(!m)return null;
+  if(m.status==='monitored'){
+    const when=m.lastResult==='success'&&m.lastSuccessAt?`آخر فحص ${formatDate(m.lastSuccessAt)}`:m.lastResult==='never-checked'||!m.lastAttemptAt?'لم يُفحص بعد':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':'تعذر آخر فحص';
+    const tone=m.lastResult==='error'||m.lastResult==='blocked-by-robots'?'warn':'teal';
+    return <Chip tone={tone} qicon="follow" title={`رصد آلي (${TIER_TEXT[m.tier]||TIER_TEXT.normal})${m.sharedWith?` ضمن «${m.sharedWith}»`:''}${m.lastError?` · ${m.lastError}`:''}`}>رصد {TIER_TEXT[m.tier]||''} · {when}</Chip>;
+  }
+  if(m.status==='needs-fix')return <Chip tone="warn" title="رابط الموقع في الدليل لا يُقرأ بلا لبس؛ صححه من «تحديث بيانات الجهة»">رابط يحتاج تصحيحًا</Chip>;
+  if(m.status==='social-only')return <Chip tone="muted" title="لها حساب تواصل فقط؛ حسابات التواصل لا تُفحص آليًا">حساب تواصل فقط · لا يُفحص</Chip>;
+  if(m.status==='manual')return <Chip tone="muted">مراجعة يدوية</Chip>;
+  if(m.status==='no-site')return <Chip tone="muted">بلا موقع · لا يُرصد</Chip>;
+  return <Chip tone="muted">لم يُجدول للرصد بعد</Chip>;
+}
+function DirectoryContacts({record}){
+  const f=record.fields||{},phones=dialableNumbers(f['الهاتف']),emails=emailsIn(f['البريد الإلكتروني']),social=socialLinks(f['حساب التواصل']);
+  const site=record.website||{};
+  return <dl className="q-facts dir-contacts">
+    {f['الهاتف']&&<div><dt>الهاتف</dt><dd><span className="dir-raw" dir="ltr">{f['الهاتف']}</span>{phones.length>0&&<span className="dir-actions">{phones.map(n=><a key={n} className="dir-action" href={`tel:${n}`} aria-label={`اتصال بالرقم ${n}`}>اتصال <bdi dir="ltr">{n}</bdi></a>)}</span>}</dd></div>}
+    {f['البريد الإلكتروني']&&<div><dt>البريد</dt><dd>{emails.length?<span className="dir-actions">{emails.map(e=><a key={e} className="dir-action" href={`mailto:${e}`} dir="ltr">{e}</a>)}</span>:null}{(!emails.length||emails.join(' ; ')!==f['البريد الإلكتروني'])&&<span className="dir-raw">كما ورد: {f['البريد الإلكتروني']}</span>}</dd></div>}
+    {f['الموقع الإلكتروني']&&<div><dt>الموقع</dt><dd>{site.url&&site.status!=='needs-fix'?<a className="dir-action" href={site.url} target="_blank" rel="noopener noreferrer" dir="ltr">{site.url.replace(/^https?:\/\//,'').replace(/\/$/,'')} <Icon name="external" size={13}/></a>:null}{site.status!=='ok'&&<span className="dir-raw">كما ورد: <bdi dir="ltr">{site.raw}</bdi>{site.note&&` — ${site.note}`}</span>}</dd></div>}
+    {f['حساب التواصل']&&<div><dt>التواصل الاجتماعي</dt><dd>{social.length?<span className="dir-actions">{social.map(u=><a key={u} className="dir-action" href={u} target="_blank" rel="noopener noreferrer" dir="ltr">{u.replace(/^https?:\/\/(www\.)?/,'').replace(/\?.*$/,'')}</a>)}</span>:<span className="dir-raw">{f['حساب التواصل']}</span>}</dd></div>}
+    {f['العنوان']&&<div><dt>العنوان</dt><dd>{f['العنوان']}</dd></div>}
+  </dl>;
+}
+function DirectorySection({records,dir,verifiedText=''}){
+  if(!records?.length)return null;
+  return <section className="dir-section" aria-label="من الدليل">
+    <p className="dir-typo" role="note"><QIcon name="about" size={16}/> {dir.typoNote}</p>
+    {records.map(record=>{const f=record.fields||{};return <div className="dir-record" key={record.key}>
+      {records.length>1&&<h5>{f['اسم الجهة']}{f['المدينة']||f['المنطقة']?` · ${f['المدينة']||f['المنطقة']}`:''}</h5>}
+      <DirectoryContacts record={record}/>
+      <dl className="q-facts">
+        <div><dt>مجالات الدعم</dt><dd>{f['مجالات الدعم']||'لا يذكرها الدليل'}</dd></div>
+        {f['تدعم الجمعيات؟']&&<div><dt>تدعم الجمعيات</dt><dd>{f['تدعم الجمعيات؟']}</dd></div>}
+        {f['قيد النطاق الجغرافي']&&<div><dt>قيد النطاق الجغرافي</dt><dd>{f['قيد النطاق الجغرافي']}</dd></div>}
+        {f['منطقة تقريبية من مفتاح الهاتف']&&<div><dt>منطقة تقريبية من مفتاح الهاتف</dt><dd>{f['منطقة تقريبية من مفتاح الهاتف']}</dd></div>}
+        <div><dt>الحالة</dt><dd>{verifiedText||record.status}</dd></div>
+      </dl>
+      <p className="dir-prov">المصدر: {record.provenance}{record.originalSource&&<> — كما ورد: «{record.originalSource}»</>}{record.link==='matched-name'||record.link==='matched-site'?` · أُلحق بجهة مسجلة سابقًا (مطابقة ${record.link==='matched-site'?'بالموقع':'بالاسم'})؛ بيانات الجهة المسجلة لم تتغير`:''}{record.firstImportedAt&&` · استُورد ${formatDate(record.firstImportedAt)}`}</p>
+    </div>;})}
+  </section>;
+}
+const STUDY_YES={yes:'نعم',no:'لا',unclear:'غير واضح'};
+const STUDY_CHANNEL={portal:'بوابة إلكترونية',email:'البريد الإلكتروني',form:'نموذج',letter:'خطاب',['invitation-only']:'بدعوة فقط',closed:'مغلق'};
+const STUDY_SITE={ok:'الموقع يعمل',unreachable:'تعذر الوصول إلى الموقع',parked:'نطاق متوقف (parked)',['redirected-to-other']:'يحوّل إلى جهة أخرى',['not-official']:'ليس الموقع الرسمي',['no-relevant-content']:'لا محتوى عن الدعم'};
+const STUDY_CONF={high:'عالية',medium:'متوسطة',low:'منخفضة'};
+const stated=v=>{const t=String(v??'').trim();return t&&t!=='غير معلن'?t:'';};
+function studyChips(st){
+  if(!st)return null;
+  const title=st.confirmation?.text||'';
+  return <>
+    {st.health==='yes'&&<Chip tone="teal" qicon="clinic" title={`${title}${stated(st.healthEvidence)?` · «${st.healthEvidence}»`:''}`}>يدعم الصحة</Chip>}
+    {st.treatment==='yes'&&<Chip tone="teal" qicon="heart" title={`${title}${stated(st.treatmentEvidence)?` · «${st.treatmentEvidence}»`:''}`}>يدعم العلاج</Chip>}
+    {st.channel==='portal'&&<Chip tone="sand" title={`${title}${st.applicationUrl?` · ${st.applicationUrl}`:''}`}>بوابة تقديم</Chip>}
+    {st.openNow==='yes'&&<Chip tone="ok" title={`${title}${stated(st.deadline)?` · الموعد كما ورد: ${st.deadline}`:''}`}>نافذة مفتوحة</Chip>}
+  </>;
+}
+function StudyLine({st}){
+  if(!st)return null;
+  return <div className="dir-study-line">
+    {stated(st.fundsWhat)&&<p><b>ما يموّلون:</b> {st.fundsWhat}</p>}
+    {stated(st.nextStep)&&<p><b>الخطوة التالية:</b> {st.nextStep}</p>}
+    <p className="dir-prov">{st.confirmation?.text}</p>
+  </div>;
+}
+const ExtLink=({href,children})=>href?<a className="dir-action" href={href} target="_blank" rel="noopener noreferrer" dir="ltr">{children||href.replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'')} <Icon name="external" size={13}/></a>:null;
+function StudyList({items}){return items?.length?<ul className="clean-list dir-study-list">{items.map((x,i)=><li key={i}>{x}</li>)}</ul>:<span>غير معلن</span>;}
+function StudySection({st}){
+  if(!st)return null;
+  const c=st.contacts||{},v=x=>stated(x)||'غير معلن';
+  return <section className="dir-section dir-study" aria-label={st.label}>
+    <h5>{st.label} <small>· {st.checkedAt}</small></h5>
+    <p className={st.confirmation?.confirmed?'dir-prov':'dir-typo'} role="note">{!st.confirmation?.confirmed&&<QIcon name="about" size={16}/>} {st.confirmation?.text}. ما يلي منقول من صفحات الجهة الرسمية كما ورد، ومصادره في آخر القسم.</p>
+    <dl className="q-facts">
+      {st.siteStatus&&st.siteStatus!=='ok'&&<div><dt>حالة الموقع</dt><dd>{STUDY_SITE[st.siteStatus]||st.siteStatusRaw}</dd></div>}
+      {st.officialSite&&<div><dt>الموقع الرسمي</dt><dd><ExtLink href={st.officialSite}/></dd></div>}
+      {stated(st.officialName)&&<div><dt>الاسم في الموقع</dt><dd>{st.officialName}{stated(st.entityType)?` · ${st.entityType}`:''}</dd></div>}
+      <div><dt>ما يموّلون</dt><dd>{v(st.fundsWhat)}</dd></div>
+      <div><dt>دعم الصحة</dt><dd>{STUDY_YES[st.health]}{stated(st.healthEvidence)&&<span className="dir-raw">«{st.healthEvidence}»</span>}</dd></div>
+      <div><dt>دعم العلاج</dt><dd>{STUDY_YES[st.treatment]}{stated(st.treatmentEvidence)&&<span className="dir-raw">«{st.treatmentEvidence}»</span>}</dd></div>
+      <div><dt>تدعم الجمعيات</dt><dd>{STUDY_YES[st.supportsCharities]}</dd></div>
+      <div><dt>النطاق الجغرافي</dt><dd>{v(st.geographicScope)}</dd></div>
+      <div><dt>شروط الأهلية</dt><dd><StudyList items={st.eligibility}/></dd></div>
+      <div><dt>قناة التقديم</dt><dd>{STUDY_CHANNEL[st.channel]||st.channel}{st.applicationUrl&&<span className="dir-actions"><ExtLink href={st.applicationUrl}>رابط التقديم</ExtLink></span>}{stated(st.applicationNotes)&&<span className="dir-raw">{st.applicationNotes}</span>}</dd></div>
+      <div><dt>الدورة / النافذة</dt><dd>{v(st.cycle)} · مفتوحة الآن: {STUDY_YES[st.openNow]}</dd></div>
+      <div><dt>الموعد النهائي</dt><dd>{v(st.deadline)}</dd></div>
+      <div><dt>حجم المنحة</dt><dd>{v(st.grantSize)}</dd></div>
+      <div><dt>المستندات المطلوبة</dt><dd><StudyList items={st.requiredDocuments}/></dd></div>
+      {(stated(c.email)||stated(c.phone)||c.contactPage)&&<div><dt>تواصل رسمي</dt><dd><span className="dir-actions">{emailsIn(c.email).map(e=><a key={e} className="dir-action" href={`mailto:${e}`} dir="ltr">{e}</a>)}{dialableNumbers(c.phone).map(n=><a key={n} className="dir-action" href={`tel:${n}`} aria-label={`اتصال بالرقم ${n}`}>اتصال <bdi dir="ltr">{n}</bdi></a>)}{c.contactPage&&<ExtLink href={c.contactPage}>صفحة التواصل</ExtLink>}</span>{(stated(c.phone)&&!dialableNumbers(c.phone).length)&&<span className="dir-raw">{c.phone}</span>}</dd></div>}
+      {stated(st.latestDatedItem)&&<div><dt>أحدث خبر مؤرخ</dt><dd>{st.latestDatedItem}</dd></div>}
+      <div><dt>الملاءمة لقلبي (حسب الدراسة)</dt><dd>{v(st.fit)}</dd></div>
+      <div><dt>الخطوة التالية</dt><dd>{v(st.nextStep)}</dd></div>
+      {st.monitorUrl&&<div><dt>صفحة الرصد</dt><dd><ExtLink href={st.monitorUrl}/></dd></div>}
+      {st.confidence&&<div><dt>ثقة الدراسة</dt><dd>{STUDY_CONF[st.confidence]}</dd></div>}
+    </dl>
+    {st.evidence?.length>0&&<details className="q-disclosure"><summary>اقتباسات من الموقع ({formatNumber(st.evidence.length)})</summary><StudyList items={st.evidence.map(x=>`«${x}»`)}/></details>}
+    <div className="dir-study-sources"><b>المصادر:</b>{st.sources?.length?<span className="dir-actions">{st.sources.map(u=><ExtLink key={u} href={u}/>)}</span>:' لا مصادر صالحة في الدراسة'}</div>
+  </section>;
+}
+function FunderTracking({d,info,workspace,onSaved}){
+  const rec=workspace?.applications?.[String(d.id)]||{};
+  const [busy,setBusy]=useState(''),[message,setMessage]=useState(null);
+  const run=async(key,fn,ok)=>{setBusy(key);setMessage(null);try{await fn();await onSaved();setMessage({tone:'green',text:ok});}catch(e){setMessage({tone:'red',text:e.message});}finally{setBusy('');}};
+  const verify=e=>{e.preventDefault();const by=new FormData(e.currentTarget).get('by');run('verify',()=>api(`/api/donors/${d.id}/verify`,{method:'POST',body:JSON.stringify({by})}),'سُجّل تحقق الفريق.');};
+  const status=e=>{e.preventDefault();const value=new FormData(e.currentTarget).get('status');run('status',()=>api(`/api/applications/${d.id}`,{method:'PUT',body:JSON.stringify({status:value,date:rec.date||'',owner:rec.owner||'',reference:rec.reference||''})}),'حُفظت حالة المتابعة.');};
+  return <div className="dir-track">
+    <form className="dir-inline" onSubmit={verify}><label>تحقق الفريق<input name="by" required placeholder="اسمك" autoComplete="name"/></label><Button type="submit" disabled={busy==='verify'}>{busy==='verify'?'جارٍ الحفظ…':'تحققت من بيانات الجهة'}</Button></form>
+    <form className="dir-inline" onSubmit={status}><label>حالة المتابعة<select name="status" defaultValue={rec.status||d['حالة التقديم']||'غير موثق في ملف المتابعة'}>{applicationStatuses.map(x=><option key={x}>{x}</option>)}</select></label><Button type="submit" disabled={busy==='status'}>حفظ الحالة</Button></form>
+    <p className="dir-prov">الملاءمة لقلبي: «{d['ملاءمة قلبي']||'غير مسجلة'}» — تُغيَّر من <a href={`/organization.html?id=${d.id}`}>ملف الجهة</a> (تحديث بيانات الجهة).</p>
+    {message&&<p className={message.tone==='red'?'form-error':'save-message'} role={message.tone==='red'?'alert':'status'}>{message.text}</p>}
+  </div>;
+}
+function FunderCard({row,dir,workspace,onSaved}){
+  const {d,info,records}=row,tags=info?.tags||{},m=info?.monitor,first=records[0]?.fields||{},relevance=String(d['ملاءمة قلبي']||'');
+  const place=[first['المدينة'],first['المنطقة']&&first['المنطقة']!==first['المدينة']?first['المنطقة']:''].filter(Boolean).join('، ')||(records.length?'المنطقة غير محددة':d['المدينة']||'');
+  const verified=String(d['آخر تحقق بواسطة الجمعية']||'').trim();
+  return <article className="org-card org-row dir-card">
+    <div className="org-main">
+      <a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>
+      <p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>
+      <div className="q-chip-row">
+        {records.length>0&&relevance&&relevance.length<=24&&<Chip tone="teal" qicon="heart" title="الملاءمة لقلبي (حقل «ملاءمة قلبي»)">{relevance}</Chip>}
+        {records.length>0&&<Chip tone="sand" title={dir?.provenance}>من الدليل</Chip>}
+        {tags.health&&<Chip tone="teal" qicon="clinic" title={tags.health.source}>مجال صحي</Chip>}
+        {tags.supportsCharities&&<Chip tone="muted" title={tags.supportsCharities.source}>تدعم الجمعيات</Chip>}
+        {verified?<Chip tone="ok" qicon="verified" title={`تحقق ${verified}`}>آخر تحقق {formatDate(d['آخر تحقق'])}</Chip>:<Chip tone="warn">غير متحقق</Chip>}
+        {studyChips(info?.study)}
+        {monitorChip(m)}
+      </div>
+      <StudyLine st={info?.study}/>
+    </div>
+    <details className="q-disclosure org-more"><summary>التفاصيل</summary>
+      <StudySection st={info?.study}/>
+      <DirectorySection records={records} dir={dir} verifiedText={verified?`تحقق الفريق · ${formatDate(d['آخر تحقق'])} (${verified})`:''}/>
+      {!records.length&&<dl className="q-facts"><div><dt>مجالات الدعم</dt><dd>{d['مجالات الدعم']||'—'}</dd></div><div><dt>الموعد</dt><dd>{d['الموعد النهائي']||'غير معلن'}</dd></div><div><dt>آلية التقديم</dt><dd>{d['قناة التقديم']||'غير محددة في الملف'}</dd></div></dl>}
+      {m?.status==='monitored'&&<p className="dir-prov">الرصد الآلي{m.urlFrom==='study'?<> (صفحة الرصد من دراسة الموقع: <bdi dir="ltr">{m.url}</bdi>)</>:''}: {m.sharedWith?`يُفحص الموقع ضمن «${m.sharedWith}» · `:''}{m.lastAttemptAt?`آخر محاولة ${formatDateTime(m.lastAttemptAt)} (${m.lastResult==='success'?'نجحت':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':'تعذرت'})`:'لم يُفحص بعد'}{m.nextDueAt?` · الفحص القادم بعد ${formatDate(m.nextDueAt)}`:''}{m.tier&&m.tier!=='normal'?` · يُفحص ${TIER_TEXT[m.tier]||''}`:''}</p>}
+      <details className="q-disclosure"><summary>المتابعة والتحقق</summary><FunderTracking d={d} info={info} workspace={workspace} onSaved={onSaved}/></details>
+      <div className="org-actions">{d['رابط التقديم']&&<a className="inline-link" href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer">الرابط المسجل <Icon name="external" size={14}/></a>}{d['رابط الموقع الرسمي']&&!records.length&&<a className="inline-link" href={d['رابط الموقع الرسمي']} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={14}/></a>}<a className="inline-link" href={`/organization.html?id=${d.id}`}>ملف الجهة <Icon name="arrow" size={14}/></a></div>
+    </details>
+  </article>;
+}
+function DirectoryFileImport({onClose,onImported}){
+  const [file,setFile]=useState(null),[preview,setPreview]=useState(null),[result,setResult]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
+  const send=async url=>{const response=await fetch(url,{method:'POST',body:file,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)}}).catch(()=>{throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');});const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error||'تعذّر إتمام العملية.');return payload;};
+  const doPreview=async e=>{e.preventDefault();if(!file)return;setBusy('preview');setError('');setPreview(null);setResult(null);try{setPreview(await send('/api/directory/preview'));}catch(err){setError(err.message);}finally{setBusy('');}};
+  const doImport=async()=>{setBusy('import');setError('');try{const out=await send('/api/directory/import');setResult(out);await onImported();}catch(err){setError(err.message);}finally{setBusy('');}};
+  const s=preview?.summary;
+  return <>
+    <form className="form-grid dir-import" onSubmit={doPreview}>
+      <p className="dir-prov">ارفع ملف الدليل (xlsx) كما وصل. تُقرأ ورقة «قاعدة البيانات» وتُعرض معاينة قبل أي حفظ. لا تُحذف جهة ولا تُعدّل بيانات جهة مسجلة؛ الصفوف المطابقة تُلحق بها «من الدليل».</p>
+      <label className="form-field">ملف الدليل<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setResult(null);}} required/></label>
+      <Button type="submit" variant={preview?'secondary':'primary'} disabled={!file||busy==='preview'}>{busy==='preview'?'جارٍ قراءة الملف…':'معاينة الاستيراد'}</Button>
+      {error&&<p className="form-error" role="alert">{error}</p>}
+    </form>
+    {s&&!result&&<section className="dir-preview" aria-label="معاينة الاستيراد" aria-live="polite">
+      <div className="q-figures dir-figures">
+        <FigureTile value={s.rows} label="صفًا في الملف"/>
+        <FigureTile value={s.newFunders} label="جهة جديدة"/>
+        <FigureTile value={s.matched} label="مطابقة لجهة مسجلة"/>
+        <FigureTile value={s.skipped} label="متخطاة"/>
+      </div>
+      <dl className="q-facts">
+        <div><dt>صفوف لجهة تكررت في الملف (تُلحق بالجهة نفسها)</dt><dd>{formatNumber(s.sameName)}</dd></div>
+        <div><dt>مستوردة من قبل بلا تغيير</dt><dd>{formatNumber(s.unchanged)}</dd></div>
+        <div><dt>تحديث بيانات الدليل (من ملف أحدث)</dt><dd>{formatNumber(s.updated)}</dd></div>
+        <div><dt>صفوف لها موقع</dt><dd>{formatNumber(s.websites)}</dd></div>
+        <div><dt>روابط قُرئت من نص فيه إضافات</dt><dd>{formatNumber(s.urlExtracted)}</dd></div>
+        <div><dt>رابط يحتاج تصحيحًا</dt><dd>{formatNumber(s.urlNeedsFix)}</dd></div>
+        <div><dt>حساب تواصل فقط (لا يُفحص)</dt><dd>{formatNumber(s.socialOnly)}</dd></div>
+        <div><dt>الجهات بعد الاستيراد</dt><dd>{formatNumber(s.funders)} · كلها «ملائمة»</dd></div>
+        <div><dt>وسم «مجال صحي» (من الدليل)</dt><dd>{formatNumber(s.health)}</dd></div>
+        <div><dt>وسم «تدعم الجمعيات» (من الدليل)</dt><dd>{formatNumber(s.supportsCharities)}</dd></div>
+        <div><dt>مواقع تدخل الرصد الآلي</dt><dd>{formatNumber(s.monitoredSites)} موقعًا — كل دورة {formatNumber(s.monitorTiers.health)} · أسبوعيًا {formatNumber(s.monitorTiers.weekly)}</dd></div>
+      </dl>
+      <p className="dir-prov">كل جهة مستوردة تُسجَّل «ملائمة» لقلبي، ويمكن تغييرها لكل جهة من ملف الجهة. الوسمان «مجال صحي» و«تدعم الجمعيات» معلومة من نص الدليل فقط. كل موقع صالح يُفحص أسبوعيًا على الأقل (جهات المجال الصحي في كل دورة)، ولا يُفحص أكثر من {formatNumber(s.batch)} موقعًا في الجولة الواحدة؛ حسابات التواصل لا تُفحص.</p>
+      <p className="dir-typo" role="note"><QIcon name="about" size={16}/> في الأدلة الأصلية أخطاء طباعية في بعض الأرقام والإيميلات؛ تأكد منها قبل التواصل. كل جهة مستوردة تبدأ «غير متحقق».</p>
+      {preview.matched.length>0&&<details className="q-disclosure"><summary>المطابقة لجهات مسجلة ({formatNumber(preview.matched.length)})</summary><ul className="clean-list">{preview.matched.map(x=><li key={x.row}>{x.name} ← {x.matchedName} <small>(مطابقة {x.matchBy==='site'?'بالموقع':'بالاسم'} · صف {x.row})</small></li>)}</ul></details>}
+      {preview.urlNeedsFix.length>0&&<details className="q-disclosure"><summary>روابط تحتاج تصحيحًا ({formatNumber(preview.urlNeedsFix.length)})</summary><ul className="clean-list">{preview.urlNeedsFix.map(x=><li key={x.row}>{x.name}: <bdi dir="ltr">{x.raw}</bdi> <small>{x.note}</small></li>)}</ul></details>}
+      {preview.urlExtracted.length>0&&<details className="q-disclosure"><summary>روابط قُرئت مع تعديل ({formatNumber(preview.urlExtracted.length)})</summary><ul className="clean-list">{preview.urlExtracted.map(x=><li key={x.row}>{x.name}: <bdi dir="ltr">{x.raw}</bdi> ← <bdi dir="ltr">{x.url}</bdi> <small>{x.note}</small></li>)}</ul></details>}
+      {preview.skipped.length>0&&<details className="q-disclosure" open><summary>صفوف متخطاة ({formatNumber(preview.skipped.length)})</summary><ul className="clean-list">{preview.skipped.map(x=><li key={x.row}>صف {x.row}{x.name?` (${x.name})`:''}: {x.reason}</li>)}</ul></details>}
+      {preview.similar.length>0&&<details className="q-disclosure"><summary>أسماء قريبة من جهات مسجلة ({formatNumber(preview.similar.length)})</summary><ul className="clean-list">{preview.similar.map(x=><li key={x.row}>{x.name} ~ {x.similarTo}</li>)}</ul></details>}
+      <div className="modal-actions"><Button type="button" onClick={onClose}>إلغاء</Button><Button type="button" variant="primary" disabled={busy==='import'||preview.nothingToDo} onClick={doImport}>{busy==='import'?'جارٍ الاستيراد…':preview.nothingToDo?'لا جديد للاستيراد':'تأكيد الاستيراد'}</Button></div>
+    </section>}
+    {result&&<div className="dir-result" role="status"><Notice tone="green">{result.changed?`تم الاستيراد: ${formatNumber(result.counts.created)} جهة جديدة، و${formatNumber(result.counts.attached)} صفًا أُلحق بجهات موجودة، و${formatNumber(result.counts.updated)} تحديثًا. أُخذت نسخة احتياطية قبل الحفظ.`:result.message}</Notice><div className="modal-actions"><Button type="button" variant="primary" onClick={onClose}>عرض الجهات</Button></div></div>}
+  </>;
+}
+function StudyImport({onClose,onImported}){
+  const [files,setFiles]=useState([]),[preview,setPreview]=useState(null),[result,setResult]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
+  const payload=async()=>({files:await Promise.all(files.map(async f=>({name:f.name,text:await f.text()})))});
+  const doPreview=async e=>{e.preventDefault();if(!files.length)return;setBusy('preview');setError('');setPreview(null);setResult(null);try{setPreview(await api('/api/directory/study/preview',{method:'POST',body:JSON.stringify(await payload())}));}catch(err){setError(err.message);}finally{setBusy('');}};
+  const doImport=async()=>{setBusy('import');setError('');try{const out=await api('/api/directory/study/import',{method:'POST',body:JSON.stringify(await payload())});setResult(out);await onImported();}catch(err){setError(err.message);}finally{setBusy('');}};
+  const s=preview?.summary;
+  return <>
+    <form className="form-grid dir-import" onSubmit={doPreview}>
+      <p className="dir-prov">ارفع ملفات «دراسة الموقع الرسمي» (jsonl، ملف أو أكثر، أو ملف json مدمج). تُطابق كل دراسة بجهة الدليل برقمها «م» واسمها، وتُحفظ قسمًا مستقلًا بتاريخها ومصادرها. لا تُغيَّر بيانات الجهة ولا ما أدخله الفريق، وتظهر الحقائق «من الموقع الرسمي في تاريخ الدراسة — يحتاج تأكيد الفريق» حتى يتحقق الفريق.</p>
+      <label className="form-field">ملفات الدراسة<input type="file" multiple accept=".jsonl,.json,application/json,application/x-ndjson,text/plain" onChange={e=>{setFiles([...(e.target.files||[])]);setPreview(null);setResult(null);}} required/></label>
+      <Button type="submit" variant={preview?'secondary':'primary'} disabled={!files.length||busy==='preview'}>{busy==='preview'?'جارٍ قراءة الملفات…':'معاينة الاستيراد'}</Button>
+      {error&&<p className="form-error" role="alert">{error}</p>}
+    </form>
+    {s&&!result&&<section className="dir-preview" aria-label="معاينة استيراد الدراسة" aria-live="polite">
+      <div className="q-figures dir-figures">
+        <FigureTile value={s.entries} label="دراسة في الملفات"/>
+        <FigureTile value={s.newStudies} label="دراسة جديدة"/>
+        <FigureTile value={s.updated} label="تحديث لدراسة"/>
+        <FigureTile value={s.skipped} label="متخطاة"/>
+      </div>
+      <dl className="q-facts">
+        <div><dt>محفوظة من قبل بلا تغيير</dt><dd>{formatNumber(s.unchanged)}</dd></div>
+        <div><dt>أقدم من المحفوظ (لا تُستبدل)</dt><dd>{formatNumber(s.older)}</dd></div>
+        <div><dt>الجهات التي تصلها دراسة</dt><dd>{formatNumber(s.funders)}</dd></div>
+        <div><dt>مطابقة بالاسم وحده / بالرقم واسم قريب</dt><dd>{formatNumber(s.matchedByName)} / {formatNumber(s.matchedSimilarName)}</dd></div>
+        <div><dt>يدعم الصحة / يدعم العلاج (حسب الموقع)</dt><dd>{formatNumber(s.health)} / {formatNumber(s.treatment)}</dd></div>
+        <div><dt>بوابة تقديم / نافذة مفتوحة</dt><dd>{formatNumber(s.portal)} / {formatNumber(s.openNow)}</dd></div>
+        <div><dt>صفحة رصد مقترحة تحل محل الصفحة الرئيسية</dt><dd>{formatNumber(s.monitorUrls)}{s.monitorUrlRejected?` · ${formatNumber(s.monitorUrlRejected)} رابط رصد غير صالح أُهمل`:''}</dd></div>
+        <div><dt>مواقع بها مشكلة (لا تعمل، متوقفة، ليست رسمية…)</dt><dd>{formatNumber(s.siteProblems)}</dd></div>
+      </dl>
+      {preview.skipped.length>0&&<details className="q-disclosure" open><summary>متخطاة ({formatNumber(s.skipped)})</summary><ul className="clean-list">{preview.skipped.map((x,i)=><li key={i}>{x.where}{x.name?` (${x.no?`${x.no} · `:''}${x.name})`:''}: {x.reason}</li>)}</ul></details>}
+      {preview.older.length>0&&<details className="q-disclosure"><summary>أقدم من المحفوظ ({formatNumber(preview.older.length)})</summary><ul className="clean-list">{preview.older.map((x,i)=><li key={i}>{x.name}: {x.reason}</li>)}</ul></details>}
+      {preview.matchedByName.length>0&&<details className="q-disclosure" open><summary>مطابقة تحتاج نظرة ({formatNumber(preview.matchedByName.length)})</summary><ul className="clean-list">{preview.matchedByName.map((x,i)=><li key={i}>{x.name} ← {x.directoryName} <small>({x.matchBy==='name'?`الرقم ${x.no||'—'} غير موجود في الدليل؛ طوبق بالاسم`:`الرقم ${x.no} نفسه والاسم يختلف بحرف أو حرفين`})</small></li>)}</ul></details>}
+      {preview.siteProblems.length>0&&<details className="q-disclosure"><summary>مواقع بها مشكلة ({formatNumber(preview.siteProblems.length)})</summary><ul className="clean-list">{preview.siteProblems.map((x,i)=><li key={i}>{x.name}: {STUDY_SITE[x.status]||x.status}</li>)}</ul></details>}
+      <div className="modal-actions"><Button type="button" onClick={onClose}>إلغاء</Button><Button type="button" variant="primary" disabled={busy==='import'||preview.nothingToDo} onClick={doImport}>{busy==='import'?'جارٍ الاستيراد…':preview.nothingToDo?'لا جديد للاستيراد':'تأكيد استيراد الدراسة'}</Button></div>
+    </section>}
+    {result&&<div className="dir-result" role="status"><Notice tone="green">{result.changed?`تم: ${formatNumber(result.counts.added)} دراسة جديدة، و${formatNumber(result.counts.updated)} تحديثًا. أُخذت نسخة احتياطية قبل الحفظ.`:result.message}</Notice><div className="modal-actions"><Button type="button" variant="primary" onClick={onClose}>عرض الجهات</Button></div></div>}
+  </>;
+}
+function DirectoryImport({onClose,onImported,initial='directory'}){
+  const [mode,setMode]=useState(initial);
+  return <Modal title="استيراد دليل الجهات" onClose={onClose}>
+    <div className="dir-import-mode"><FilterChips label="ما الذي تستورده" value={mode} onChange={setMode} options={[['directory','دليل الجهات (xlsx)'],['study','دراسة الموقع الرسمي (jsonl)']]}/></div>
+    {mode==='directory'?<DirectoryFileImport onClose={onClose} onImported={onImported}/>:<StudyImport onClose={onClose} onImported={onImported}/>}
+  </Modal>;
+}
+function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
+  const params=new URLSearchParams(location.search);
+  const [query,setQuery]=useState(()=>params.get('q')||''),[view,setView]=useState(()=>['directory','health','supports','studied'].includes(params.get('view'))?params.get('view'):''),[type,setType]=useState(''),[region,setRegion]=useState(''),[verification,setVerification]=useState(''),[filtersOpen,setFiltersOpen]=useState(false);
+  const [newOpen,setNewOpen]=useState(false),[newError,setNewError]=useState(''),[saving,setSaving]=useState(false),[importOpen,setImportOpen]=useState(false);
+  const [dir,reloadDirectory,dirError]=useDirectory();
+  const recordsByDonor=useMemo(()=>{const map=new Map();for(const record of dir?.records||[]){const key=String(record.donorId);map.set(key,[...(map.get(key)||[]),record]);}return map;},[dir]);
+  const rows=useMemo(()=>data.map(d=>{const records=recordsByDonor.get(String(d.id))||[],info=dir?.funders?.[d.id];return {d,records,info,region:records.find(r=>r.fields?.['المنطقة'])?.fields['المنطقة']||'',health:Boolean(info?.tags?.health),supports:Boolean(info?.tags?.supportsCharities)};}),[data,dir,recordsByDonor]);
+  const VIEWS={directory:row=>row.records.length>0,health:row=>row.health,supports:row=>row.supports,studied:row=>Boolean(row.info?.study)};
+  const matches=(row,skip)=>(skip==='query'||!query||textSearch([row.d['الجهة'],row.d['التصنيف'],row.d['مجالات الدعم'],...row.records.map(r=>Object.values(r.fields||{}).join(' '))],query))&&(skip==='view'||!view||VIEWS[view](row))&&(skip==='type'||!type||row.d['التصنيف']===type)&&(skip==='region'||!region||(region==='none'?!row.region:row.region===region))&&(!verification||(verification==='verified'?Boolean(String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()):!String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()));
+  const filtered=rows.filter(row=>matches(row));
+  const countBy=(skip,fn)=>rows.filter(row=>matches(row,skip)&&fn(row)).length;
+  const types=[...new Set(rows.map(row=>row.d['التصنيف']).filter(Boolean))].sort((a,b)=>countBy('type',r=>r.d['التصنيف']===b)-countBy('type',r=>r.d['التصنيف']===a));
+  const regions=[...new Set(rows.map(row=>row.region).filter(Boolean))].sort((a,b)=>countBy('region',r=>r.region===b)-countBy('region',r=>r.region===a));
+  const s=dir?.summary;
+  const activeFilters=(type?1:0)+(region?1:0)+(verification?1:0);
   const addDonor=async e=>{e.preventDefault();setNewError('');const body=Object.fromEntries(new FormData(e.currentTarget).entries());if(!body['رابط الموقع الرسمي']&&!body['رابط مصدر الرصد']){setNewError('أدخل رابط الموقع الرسمي أو رابط صفحة الرصد.');return;}setSaving(true);try{const donor=await mutate('/api/donors','POST',body);await reloadDonors();setNewOpen(false);location.href=`/organization.html?id=${donor.id}`;}catch(error){setNewError(error.message);}finally{setSaving(false);}};
-  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<Button variant="primary" onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة دعم</Button>}/><section className="opp-list-section" aria-label="البحث والتصفية"><div className="opp-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="ابحث باسم الجهة أو مجال الدعم"/><button type="button" className="button opp-filter-toggle" aria-expanded={filtersOpen} aria-controls="org-filters" onClick={()=>setFiltersOpen(v=>!v)}><Icon name="filter" size={17}/>تصفية{(type?1:0)+(verification?1:0)>0&&<span className="q-count">{(type?1:0)+(verification?1:0)}</span>}</button></div><FilterChips label="حالة النافذة" value={windowState} onChange={setWindowState} options={[['','كل النوافذ'],...applicationWindowStatuses.map(x=>[x,x,data.filter(d=>donorWindowStatus(d)===x).length])]}/><div id="org-filters" className={`opp-filters${filtersOpen?' is-open':''}`}><label className="filter-select-label">نوع الجهة<select value={type} onChange={e=>setType(e.target.value)}><option value="">كل أنواع الجهات</option>{types.map(x=><option key={x}>{x}</option>)}</select></label><label className="filter-select-label">تحقق الفريق<select value={verification} onChange={e=>setVerification(e.target.value)}><option value="">كل حالات التحقق</option><option value="unverified">يحتاج تحقق الفريق</option><option value="verified">تحقق الفريق</option></select></label></div><p className="q-count-line">{countLabel(filtered.length,'جهة')}</p></section>
-    <ShowMore className="org-list" items={filtered} limit={8}>{d=><article className="org-card org-row" key={d.id}><div className="org-main"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a><p>{[d['نوع الدعم'],d['المدينة']].filter(Boolean).join(' · ')}</p><div className="q-chip-row"><Tag tone={donorRouteKind(d)==="grant"?windowStatusTone(donorWindowStatus(d)):"amber"} title="نافذة التقديم">{donorRouteKind(d)==="grant"?windowStatusLabel(donorWindowStatus(d)):donorRouteLabel(d)}</Tag>{d['الموعد النهائي']&&<Chip tone="muted" icon="calendar" title={`الموعد: ${d['الموعد النهائي']}`}>{compactDisplay(d['الموعد النهائي'],40)}</Chip>}<Tag tone={d['التصنيف']?.includes('حكومية')?'blue':d['التصنيف']?.includes('شركة')?'olive':'teal'}>{d['التصنيف']}</Tag>{hasFreshDonorVerification(d)?<Tag tone="green">تحقق الفريق · {formatDate(d['آخر تحقق'])}</Tag>:<Tag tone="amber">{d['آخر تحقق بواسطة الجمعية']?'انتهت صلاحية التحقق':'يحتاج تحقق الفريق'}</Tag>}</div></div><details className="q-disclosure org-more"><summary>التفاصيل</summary><dl className="q-facts"><div><dt>مجالات الدعم</dt><dd>{d['مجالات الدعم']||'—'}</dd></div><div><dt>الموعد</dt><dd>{d['الموعد النهائي']||'غير معلن'}</dd></div><div><dt>آلية التقديم</dt><dd>{d['قناة التقديم']||'غير محددة في الملف'}</dd></div></dl><div className="org-actions">{d['رابط التقديم']?<a className="inline-link" href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer">الرابط المسجل <Icon name="external" size={14}/></a>:<Tag tone="amber">لا يوجد رابط تقديم مباشر</Tag>}{d['رابط الموقع الرسمي']&&<a className="inline-link" href={d['رابط الموقع الرسمي']} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={14}/></a>}<a className="inline-link" href={`/organization.html?id=${d.id}`}>ملف الجهة <Icon name="arrow" size={14}/></a></div></details></article>}</ShowMore>
+  const onSaved=async()=>{await Promise.all([reloadDonors(),reloadDirectory(),reloadWorkspace?.()]);};
+  const monitoredCount=rows.filter(row=>row.info?.monitor?.status==='monitored').length;
+  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<div className="action-group"><Button variant="primary" onClick={()=>setImportOpen(true)}><Icon name="document" size={17}/> استيراد دليل الجهات</Button><Button onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة دعم</Button></div>}/>
+    {dirError&&<Notice tone="red">تعذر تحميل بيانات الدليل: {dirError}</Notice>}
+    <section className="q-figures four dir-summary" aria-label="ملخص الجهات">
+      <FigureTile value={data.length} label="جهة" title="كل الجهات" pressed={!view} onClick={()=>setView('')}/>
+      <FigureTile value={rows.filter(VIEWS.directory).length} label="من الدليل" title="تصفية: من الدليل" pressed={view==='directory'} onClick={()=>setView(view==='directory'?'':'directory')}/>
+      <FigureTile value={rows.filter(VIEWS.health).length} label="مجال صحي" title="تصفية: مجالات الدعم في الدليل تذكر الصحة" pressed={view==='health'} onClick={()=>setView(view==='health'?'':'health')}/>
+      <FigureTile value={monitoredCount} label="رصد آلي" title="جهات يتابع الرصد الآلي مواقعها"/>
+    </section>
+    {s&&s.records>0&&<p className="q-count-line dir-monitor-line">من الدليل {formatNumber(s.funders)} جهة، كلها «ملائمة» · الرصد الآلي يتابع {formatNumber(s.monitoredSites)} موقعًا ({formatNumber(s.monitoredByTier.health)} كل دورة، {formatNumber(s.monitoredByTier.weekly)} أسبوعيًا، بحد {formatNumber(dir.batch)} موقعًا في الجولة) · بلا موقع {formatNumber(s.noSite+s.socialOnly)}{s.needsFix?` · روابط تحتاج تصحيحًا ${formatNumber(s.needsFix)}`:''}{s.study?.funders?` · دراسة الموقع الرسمي لـ${formatNumber(s.study.funders)} جهة (يدعم الصحة ${formatNumber(s.study.health)}، بوابة تقديم ${formatNumber(s.study.portal)}، نافذة مفتوحة ${formatNumber(s.study.openNow)}؛ تحتاج تأكيد الفريق)`:''}</p>}
+    <section className="opp-list-section" aria-label="البحث والتصفية">
+      <div className="opp-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="ابحث بالاسم أو المجال أو المدينة"/><button type="button" className="button opp-filter-toggle" aria-expanded={filtersOpen} aria-controls="org-filters" onClick={()=>setFiltersOpen(v=>!v)}><Icon name="filter" size={17}/>تصفية{activeFilters>0&&<span className="q-count">{activeFilters}</span>}</button></div>
+      <FilterChips label="عرض" value={view} onChange={v=>setView(v===view?'':v)} options={[['','الكل',countBy('view',()=>true)],['directory','من الدليل',countBy('view',VIEWS.directory)],['health','مجال صحي',countBy('view',VIEWS.health)],['supports','تدعم الجمعيات',countBy('view',VIEWS.supports)],...(s?.study?.funders?[['studied','دُرس موقعها',countBy('view',VIEWS.studied)]]:[])]}/>
+      <div id="org-filters" className={`opp-filters dir-filters${filtersOpen?' is-open':''}`}>
+        <div className="dir-filter-group"><span>النوع</span><FilterChips label="نوع الجهة" value={type} onChange={v=>setType(v===type?'':v)} options={[['','كل الأنواع'],...types.map(x=>[x,x,countBy('type',r=>r.d['التصنيف']===x)])]}/></div>
+        <div className="dir-filter-group"><span>المنطقة</span><FilterChips label="المنطقة" value={region} onChange={v=>setRegion(v===region?'':v)} options={[['','كل المناطق'],...regions.map(x=>[x,x,countBy('region',r=>r.region===x)]),['none','غير محددة',countBy('region',r=>!r.region)]]}/></div>
+        <label className="filter-select-label">تحقق الفريق<select value={verification} onChange={e=>setVerification(e.target.value)}><option value="">كل الحالات</option><option value="unverified">غير متحقق</option><option value="verified">تحقق الفريق</option></select></label>
+      </div>
+      <p className="q-count-line">{countLabel(filtered.length,'جهة')}{activeFilters||view||query?<> · <button type="button" className="dir-clear" onClick={()=>{setQuery('');setView('');setType('');setRegion('');setVerification('');}}>مسح التصفية</button></>:null}</p>
+    </section>
+    <ShowMore className="org-list" items={filtered} limit={12}>{row=><FunderCard key={row.d.id} row={row} dir={dir} workspace={workspace} onSaved={onSaved}/>}</ShowMore>
     {!filtered.length&&<Empty>لا توجد جهات تطابق البحث.</Empty>}
+    {importOpen&&<DirectoryImport onClose={()=>setImportOpen(false)} onImported={async()=>{await Promise.all([reloadDonors(),reloadDirectory()]);}}/>}
     {newOpen&&<Modal title="إضافة جهة دعم" onClose={()=>setNewOpen(false)}><form className="form-grid" onSubmit={addDonor}><Notice>أضف الرابط الرسمي ومصدر الرصد؛ ستدخل الجهة في الفحص الآلي القادم وتظهر بحاجة إلى تحقق الفريق.</Notice><FormField label="اسم الجهة" name="الجهة" required/><FormField label="تصنيف الجهة" name="التصنيف" placeholder="حكومية / مؤسسة مانحة / شركة CSR / وقف"/><FormField label="المدينة أو النطاق" name="المدينة" placeholder="المملكة / الرياض / جميع المناطق"/><FormField label="مجالات الدعم" name="مجالات الدعم" placeholder="الصحة، دعم الجمعيات…"/><FormField label="نوع الدعم" name="نوع الدعم" placeholder="منح مشاريع / عيني / شراكة"/><FormField label="طبيعة المسار" name="طبيعة المسار"><select name="طبيعة المسار" defaultValue={donorRouteOptions[0]}>{donorRouteOptions.map(option=><option key={option}>{option}</option>)}</select></FormField><FormField label="الموقع الرسمي" name="رابط الموقع الرسمي" type="url" placeholder="https://…"/><FormField label="صفحة الرصد الآلي" name="رابط مصدر الرصد" type="url" placeholder="اتركه فارغًا لاستخدام الموقع الرسمي"/><FormField label="طريقة متابعة المصدر" name="طريقة الرصد"><select name="طريقة الرصد" defaultValue="آلي"><option>آلي</option><option>يدوي</option></select></FormField><FormField label="رابط التقديم المسجل" name="رابط التقديم" type="text" placeholder="https://… أو mailto:البريد الرسمي"/><FormField label="آلية التقديم" name="قناة التقديم" placeholder="بوابة إلكترونية، نموذج، بريد، أو تواصل مباشر"/><FormField label="متطلبات الجهة" name="أبرز المتطلبات" placeholder="كما وردت في المصدر الرسمي"/><FormField label="حالة نافذة التقديم" name="نافذة مفتوحة الآن؟"><select name="نافذة مفتوحة الآن؟" defaultValue="غير محدد">{['غير محدد','نعم','موسمي','لا'].map(x=><option key={x}>{x}</option>)}</select></FormField><FormField label="مصدر التحقق أو الإعلان" name="المصدر/التحقق" placeholder="رابط المصدر أو وصف الإعلان"/><FormField label="مسؤول المتابعة" name="المسؤول" placeholder="اختياري"/>{newError&&<p className="form-error" role="alert">{newError}</p>}<div className="modal-actions"><Button type="button" onClick={()=>setNewOpen(false)}>إلغاء</Button><Button type="submit" variant="primary" disabled={saving}>{saving?'جارٍ الحفظ…':'حفظ وإضافة للمراقبة'}</Button></div></form></Modal>}
   </>;
 }
@@ -578,7 +861,7 @@ function PathwayCard({d}) {
 
 function Windows({data,workspace}) {
   const [query,setQuery]=useState(''),[status,setStatus]=useState('');
-  const grantRecords=data.filter(d=>donorRouteKind(d)==='grant'),persistentPaths=data.filter(d=>donorRouteKind(d)!=='grant');
+  const grantRecords=data.filter(d=>donorRouteKind(d)==='grant'),persistentPaths=data.filter(d=>donorRouteKind(d)!=='grant'&&!(d.directoryKey&&donorRouteKind(d)==='unclassified'));
   const rows=[...grantRecords].sort((a,b)=>(a['الموعد النهائي']||'9999').localeCompare(b['الموعد النهائي']||'9999')).filter(d=>(!query||textSearch(d,query))&&(!status||donorWindowStatus(d)===status));
   const counts={'مفتوح':grantRecords.filter(d=>donorWindowStatus(d)==='مفتوح').length,'مغلق':grantRecords.filter(d=>donorWindowStatus(d)==='مغلق').length,'موسمي':grantRecords.filter(d=>donorWindowStatus(d)==='موسمي').length,'يحتاج تحقق':grantRecords.filter(d=>donorWindowStatus(d)==='يحتاج تحقق').length};
   return <><PageTitle title="نوافذ الجهات" description="مواعيد وحالات التقديم المسجلة للجهات." action={<LinkButton href="/opportunities.html">العودة إلى الفرص المرصودة</LinkButton>}/><section className="q-figures four window-status-summary" aria-label="ملخص نوافذ المنح من دليل الجهات">{[['مفتوح','مفتوحة','منح مفتوحة بحسب السجل'],['مغلق','مغلقة','منح مغلقة'],['موسمي','موسمية','منح موسمية'],['يحتاج تحقق','تحتاج تحققًا','منح تحتاج تحققًا']].map(([key,label,title])=><FigureTile key={key} value={counts[key]} label={label} title={`${title} · من دليل الجهات`} pressed={status===key} onClick={()=>setStatus(status===key?'':key)}/>)}</section>{persistentPaths.length>0&&<Card title="مسارات دعم أخرى" description="هذه المسارات مستمرة أو شراكات، وليست نوافذ منحة محددة."><div className="pathway-list">{persistentPaths.map(d=><PathwayCard d={d} key={d.id}/>)}</div></Card>}<div className="q-list-tools"><SearchBox value={query} onChange={setQuery} placeholder="ابحث عن جهة أو دورة"/><FilterChips label="فلترة حسب حالة النافذة" value={status} onChange={setStatus} options={[['','كل الحالات'],...applicationWindowStatuses.map(s=>[s,s])]}/><span className="q-count-line">{countLabel(rows.length,'نافذة')}</span></div><ShowMore className="window-list" items={rows} limit={6}>{d=><article className="window-card window-row" key={d.id}><div className="window-card-head"><div><a href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a><small>{d['نوع الدعم']}</small></div></div><div className="q-chip-row"><Tag tone={windowStatusTone(donorWindowStatus(d))}>{windowStatusLabel(donorWindowStatus(d))}</Tag><Chip tone="muted" icon="calendar" title="الموعد النهائي">{compactDisplay(d['الموعد النهائي']||'غير معلن',40)}</Chip><Tag tone={hasFreshDonorVerification(d)?'green':'amber'}>{hasFreshDonorVerification(d)?`تحقق الفريق · ${formatDate(d['آخر تحقق'])}`:d['آخر تحقق بواسطة الجمعية']?'انتهت صلاحية التحقق':'من ملف المتابعة — يحتاج تحققًا'}</Tag></div><details className="q-disclosure"><summary>التفاصيل</summary><p className="q-text">{d['دورة التقديم']||'لا توجد دورة مسجلة'}</p><dl className="q-facts"><div><dt>الموعد النهائي</dt><dd>{d['الموعد النهائي']||'غير معلن'}</dd></div><div><dt>المتابعة القادمة</dt><dd>{formatDate(d['المتابعة القادمة'])}</dd></div><div><dt>آلية التقديم المسجلة</dt><dd>{d['قناة التقديم']||'غير محددة؛ راجع المصدر الرسمي قبل التقديم.'}</dd></div></dl></details><ApplicationGuide windowStatus={donorWindowStatus(d)} deadline={d['الموعد النهائي']} method={d['قناة التقديم']} applicationUrl={d['رابط التقديم']} registrationUrl={d['رابط التسجيل']} sourceUrl={d['رابط مصدر التحقق']||d['رابط الموقع الرسمي']} requirements={d['أبرز المتطلبات']} documents={workspace.documents||[]} windowNote={hasFreshDonorVerification(d)?`تحقق ${d['آخر تحقق بواسطة الجمعية']} · ${formatDate(d['آخر تحقق'])}`:d['آخر تحقق بواسطة الجمعية']?'انتهت صلاحية التحقق؛ راجع المصدر الرسمي':'الحالة من ملف الجهات؛ تحقق الفريق غير مسجل'} trackingHref={`/organization.html?id=${d.id}`} showApplicationLink={false}/><div className="window-actions">{d['رابط التقديم']?<a href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer" className="inline-link">فتح الرابط المسجل <Icon name="external" size={14}/></a>:<Tag tone="amber">رابط التقديم غير مسجل</Tag>}<a href={`/organization.html?id=${d.id}`} className="inline-link">المتطلبات والتفاصيل <Icon name="arrow" size={14}/></a></div></article>}</ShowMore>{!rows.length&&<Empty>لا توجد نوافذ تطابق البحث والتصفية.</Empty>}</>;
@@ -1208,7 +1491,7 @@ function AnswerBankCard({profile,reload}) {
 function Requirements({data,workspace,reloadWorkspace,mutate}) {
   const [profile,reloadProfile]=useProfile();
   const [query,setQuery]=useState(''),[modal,setModal]=useState(null),[error,setError]=useState(''),[saving,setSaving]=useState(false),[message,setMessage]=useState('');
-  const filtered=data.filter(d=>!query||textSearch([d['الجهة'],d['أبرز المتطلبات'],d['التصنيف']],query)),documents=workspace.documents||[];
+  const filtered=data.filter(d=>!(d.directoryKey&&!d['أبرز المتطلبات'])&&(!query||textSearch([d['الجهة'],d['أبرز المتطلبات'],d['التصنيف']],query))),documents=workspace.documents||[];
   const latestByType=Object.fromEntries(qalbiDocumentTypes.map(type=>[type,documents.filter(doc=>documentCategoryOf(doc)===type).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0]]));
   const expired=doc=>doc?.expiresAt&&doc.expiresAt<today(),expiring=doc=>doc?.expiresAt&&doc.expiresAt>=today()&&doc.expiresAt<=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(Date.now()+30*86400000));
   const readyCount=qalbiDocumentTypes.filter(type=>isCurrentReadyDocument(latestByType[type])).length,expiringCount=qalbiDocumentTypes.filter(type=>expiring(latestByType[type])&&!expired(latestByType[type])).length;

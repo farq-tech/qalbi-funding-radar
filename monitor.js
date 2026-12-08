@@ -6,6 +6,8 @@ const { createFetcher, retryAfterMs, readBody } = require('./lib/fetcher');
 const { canonicalUrl, normalizeName, isRealDate, isPastDeadline, latinDigits, riyadhDate } = require('./lib/core');
 const log = require('./lib/log');
 const { store } = require('./lib/store');
+const directory = require('./lib/directory');
+const siteStudy = require('./lib/site-study');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
 const STATE_FILE = path.join(DATA_DIR, 'opportunity-monitor.json');
@@ -16,6 +18,10 @@ function readDonors() { return loadDonors(DATA_DIR); }
 // The team's workspace, read-only here (custom donors, tracked opportunities). An unreadable one counts as empty.
 async function readWorkspace() { const raw=await store().readRaw('workspace'); if(raw===null)return {}; try{return JSON.parse(raw)||{};}catch{return {};} }
 const INTERVAL_MS = Math.max(6, Number(process.env.MONITOR_INTERVAL_HOURS) || 24) * 60 * 60 * 1000;
+// Funders from the team's directory are rotated: every site at least weekly («مجال صحي» ones every cycle),
+// at most DIRECTORY_BATCH sites per run, with a directory-only run every DIRECTORY_TICK_HOURS to spread them out.
+const DIRECTORY_BATCH = Math.min(100, Math.max(1, Number(process.env.MONITOR_DIRECTORY_BATCH) || directory.DEFAULT_BATCH));
+const DIRECTORY_TICK_MS = Math.max(1, Number(process.env.MONITOR_DIRECTORY_TICK_HOURS) || 3) * 60 * 60 * 1000;
 const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://rased.farq.sa)', accept: 'text/html,application/xhtml+xml' };
 const fetcher = createFetcher({ headers: HEADERS });
 const SUPPORT = /منح|دعم|تمويل|رعاية|فرص|فرصة|جائزة|مبادرة|إغاث|صحي/;
@@ -323,10 +329,9 @@ function windowStatusFromText(text) {
   return closed&&!open?'مغلق':open&&!closed?'مفتوح':'يحتاج تحقق';
 }
 function makeSource(id, name, url, kind='website') { return {id,name,url,kind}; }
-async function sources() {
-  const donors = await readDonors();
-  let workspace={};
-  workspace=await readWorkspace();
+async function sources() { return buildSources(await readDonors(), await readWorkspace()); }
+/** The monitor's source list for the given donors file and workspace (no I/O). */
+function buildSources(donors, workspace={}) {
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})}));
   const fixed = [
     makeSource('asf-calendar','صندوق دعم الجمعيات · تقويم المنح','https://asf.gov.sa/ar/grants-calendar','calendar'),
@@ -358,15 +363,22 @@ async function sources() {
     return url.href;
   };
   const known = new Set(fixed.map(x => sourceKey(x.url)));
+  const directoryRecords = directory.recordsByDonor(workspace);
   for (const donor of allDonors) {
-    const url = donor['رابط مصدر الرصد'] || donor['رابط الموقع الرسمي'];
+    const linked = directoryRecords.get(String(donor.id)) || [];
+    const study = siteStudy.studyForRecords(workspace, linked);
+    // A URL the team entered wins; a funder the team already had keeps its own page and the normal cycle. The study's
+    // monitor_url replaces the directory home page; the directory site is used only when there is nothing better.
+    const { url, from } = siteStudy.monitoringUrl({ donor, records: linked, entry: study, teamUpdate: workspace.donorUpdates?.[String(donor.id)] || {} });
     if (!url) continue;
+    const tiered = Boolean(donor.directoryKey || from === 'study' || from === 'directory');
     let key; try { key = sourceKey(url); } catch { continue; }
     if (known.has(key)) continue;
     known.add(key);
     const source=makeSource(`donor-${donor.id}`, donor['الجهة'], url, 'website');
     source.manualOnly=donor['طريقة الرصد']==='يدوي';
     source.manualReason=donor['ملاحظة الرصد']||'';
+    if (tiered) { source.tier = siteStudy.isHealth(linked, study) ? 'health' : 'weekly'; source.donorId = donor.id; source.urlFrom = from; }
     fixed.push(source);
   }
   return fixed;
@@ -660,12 +672,12 @@ let retryTimer = null;
  * Runs a scan. Returns { started:false, reason } when a scan or restore is
  * already in progress so callers can tell the team instead of failing silently.
  */
-async function runMonitor(sourceIds=null) {
+async function runMonitor(sourceIds=null, options={}) {
   if (running) return {started:false, reason:'running'};
   if (restoring) return {started:false, reason:'restoring'};
   running = true;
   const startedAt = Date.now();
-  try { await scan(sourceIds); }
+  try { await scan(sourceIds, options); }
   catch (error) {
     log.error('monitor_run_failed', {error});
     try { const state = await readState(); state.status = {...state.status, running:false, lastRunAt:new Date().toISOString(), error:errorMessage(error)}; await writeState(state); } catch {}
@@ -686,6 +698,8 @@ async function scheduleRetries(now = Date.now()) {
   let changed = false;
   for (const [id, prior] of Object.entries(state.sources || {})) {
     const failures = Number(prior.consecutiveFailures) || 0;
+    // Directory sites wait for their tier's next slot instead of extra retries (keeps every run bounded).
+    if (prior.tier) { if (prior.nextRetryAt) { prior.nextRetryAt = null; changed = true; } continue; }
     if (prior.lastResult !== 'error' || failures < 1 || failures > RETRY_DELAYS_MIN.length) { if (prior.nextRetryAt) { prior.nextRetryAt = null; changed = true; } continue; }
     const at = Date.parse(prior.lastAttemptAt || '') + RETRY_DELAYS_MIN[failures - 1] * 60000;
     const next = new Date(Math.max(at, now + 60000)).toISOString();
@@ -700,9 +714,15 @@ async function scheduleRetries(now = Date.now()) {
   retryTimer.unref?.();
   return due;
 }
-async function scan(sourceIds=null) {
+async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
   const selectedOnly=Array.isArray(sourceIds)&&sourceIds.length>0;
+  const scope=selectedOnly?'selected':directoryOnly?'directory':'all';
   const state = await readState();
+  // A directory-only run reports under status.directoryRun, so the last full scan's figures stay visible.
+  const put=(patch,replace=false)=>{
+    if(directoryOnly)state.status={...state.status,directoryRun:{...(replace?{}:state.status?.directoryRun||{}),...patch}};
+    else state.status=replace?{...patch,...(state.status?.directoryRun?{directoryRun:state.status.directoryRun}:{})}:{...state.status,...patch};
+  };
   if (state.ruleVersion !== RULE_VERSION) {
     state.opportunities = state.opportunities || {};
     for (const item of Object.values(state.opportunities)) {
@@ -718,7 +738,7 @@ async function scan(sourceIds=null) {
     for (const value of Object.values(state.sources||{})) { value.known=[]; delete value.etag; delete value.lastModified; delete value.directoryPages; delete value.directoryMaxPage; delete value.pagesChecked; value.grants={}; }
     state.ruleVersion=RULE_VERSION;
   }
-  state.status = {...state.status, running:true, error:null, scanned:0, succeeded:0, failed:0, discovered:0, scanScope:selectedOnly?'selected':'all'};
+  put({running:true, error:null, scanned:0, succeeded:0, failed:0, discovered:0, scanScope:scope});
   await writeState(state);
   let allSources,totalSources;
   try {
@@ -726,22 +746,26 @@ async function scan(sourceIds=null) {
     const automaticSources=availableSources.filter(source=>!source.manualOnly);
     totalSources=automaticSources.length;
     if(selectedOnly&&availableSources.some(source=>sourceIds.includes(source.id)&&source.manualOnly))throw new Error('هذا المصدر مضبوط للمراجعة اليدوية ولا يقبل الفحص الآلي.');
-    allSources=selectedOnly?automaticSources.filter(source=>sourceIds.includes(source.id)):automaticSources;
+    // Directory funders: only the bounded batch that is due (see selectDirectoryBatch).
+    const due=new Set(directory.selectDirectoryBatch(automaticSources.filter(source=>source.tier),state.sources,{now,cycleMs:INTERVAL_MS,batch:DIRECTORY_BATCH}));
+    allSources=selectedOnly?automaticSources.filter(source=>sourceIds.includes(source.id)):automaticSources.filter(source=>source.tier?due.has(source.id):!directoryOnly);
+    if(directoryOnly&&!allSources.length){put({running:false,lastRunAt:new Date().toISOString(),scanned:0,succeeded:0,failed:0,discovered:0,error:null});await writeState(state);running=false;return;}
     if(!allSources.length)throw new Error('لم يتم تحديد مصدر مراقبة آلي صالح لإعادة الفحص.');
-    state.status={...state.status,scanned:allSources.length,totalSources,succeeded:0,failed:0,discovered:0};
+    put({scanned:allSources.length,totalSources,succeeded:0,failed:0,discovered:0});
     await writeState(state);
   }
   catch (error) {
-    state.status = {...state.status,running:false,lastRunAt:new Date().toISOString(),error:String(error.message||error)};
+    put({running:false,lastRunAt:new Date().toISOString(),error:String(error.message||error)});
     await writeState(state); running=false; return;
   }
   let succeeded=0, failed=0, discovered=0, cursor=0;
   let progressWrite=Promise.resolve();
-  const saveProgress=()=>{state.status={...state.status,running:true,scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:selectedOnly?'selected':'all'};progressWrite=progressWrite.then(()=>writeState(state));return progressWrite;};
+  const saveProgress=()=>{put({running:true,scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:scope});progressWrite=progressWrite.then(()=>writeState(state));return progressWrite;};
   const workers = Array.from({length:3}, async () => {
     while (cursor < allSources.length) {
       const source = allSources[cursor++];
       const prior = state.sources[source.id] || {known:[]};
+      if(source.tier){prior.tier=source.tier;prior.donorId=source.donorId;}else{delete prior.tier;delete prior.donorId;}
       const startedAt = Date.now();
       prior.grantErrors = [];
       if (prior.url && prior.url !== source.url) {
@@ -848,10 +872,11 @@ async function scan(sourceIds=null) {
   try {
     await Promise.all(workers);
     const now = new Date();
-    state.status={running:false,lastRunAt:now.toISOString(),nextRunAt:selectedOnly&&state.status.nextRunAt?state.status.nextRunAt:new Date(now.getTime()+INTERVAL_MS).toISOString(),scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:selectedOnly?'selected':'all',error:null};
+    if(directoryOnly)put({running:false,lastRunAt:now.toISOString(),scanned:allSources.length,succeeded,failed,discovered,error:null});
+    else put({running:false,lastRunAt:now.toISOString(),nextRunAt:selectedOnly&&state.status.nextRunAt?state.status.nextRunAt:new Date(now.getTime()+INTERVAL_MS).toISOString(),scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:scope,error:null},true);
     await writeState(state);
   } catch (error) {
-    state.status={...state.status,running:false,lastRunAt:new Date().toISOString(),nextRunAt:new Date(Date.now()+INTERVAL_MS).toISOString(),error:errorMessage(error)};
+    put(directoryOnly?{running:false,lastRunAt:new Date().toISOString(),error:errorMessage(error)}:{running:false,lastRunAt:new Date().toISOString(),nextRunAt:new Date(Date.now()+INTERVAL_MS).toISOString(),error:errorMessage(error)});
     await writeState(state);
   } finally { running=false; }
 }
@@ -859,11 +884,13 @@ async function resetStaleRunningFlag() {
   // A process restart during a scan would otherwise leave "running" set forever.
   const state = await readState();
   if (state.status?.running && !running) { state.status = {...state.status, running:false, error:state.status.error||'توقف الفحص السابق قبل اكتماله (إعادة تشغيل الخادم)؛ سيُعاد الفحص.'}; await writeState(state); }
+  if (state.status?.directoryRun?.running && !running) { state.status = {...state.status, directoryRun:{...state.status.directoryRun, running:false}}; await writeState(state); }
 }
 function start() {
   resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
   setTimeout(() => { runMonitor().catch(error=>log.error('monitor_run_failed',{error})); }, 1500).unref();
   setInterval(() => { runMonitor().catch(error=>log.error('monitor_run_failed',{error})); }, INTERVAL_MS).unref();
+  setInterval(() => { runMonitor(null,{directoryOnly:true}).catch(error=>log.error('monitor_directory_run_failed',{error})); }, DIRECTORY_TICK_MS).unref();
 }
 async function getOpportunities() {
   const state = await readState();
@@ -899,7 +926,7 @@ async function getSourceStates() {
   const [state,list]=await Promise.all([readState(),sources()]);
   const byName=new Map(list.map(source=>[source.name,source.id]));
   const out={};
-  for(const source of list){const prior=state.sources?.[source.id]||{};out[source.id]={id:source.id,name:source.name,manualOnly:!!source.manualOnly,lastAttemptAt:prior.lastAttemptAt||prior.lastCheckedAt||null,lastSuccessAt:prior.lastSuccessAt||(prior.lastError?null:prior.lastCheckedAt||null),lastError:prior.lastError||null,consecutiveFailures:Number(prior.consecutiveFailures)||0};}
+  for(const source of list){const prior=state.sources?.[source.id]||{};out[source.id]={id:source.id,name:source.name,url:source.url,tier:source.tier||null,donorId:source.donorId??null,lastResult:prior.lastResult||null,nextDueAt:source.tier?directory.nextDueAt(source.tier,prior.lastAttemptAt,INTERVAL_MS):null,manualOnly:!!source.manualOnly,lastAttemptAt:prior.lastAttemptAt||prior.lastCheckedAt||null,lastSuccessAt:prior.lastSuccessAt||(prior.lastError?null:prior.lastCheckedAt||null),lastError:prior.lastError||null,consecutiveFailures:Number(prior.consecutiveFailures)||0};}
   return {bySourceId:out,idForName:name=>byName.get(name)||null,intervalHours:INTERVAL_MS/3600000};
 }
 function isRunning() { return running; }
@@ -928,12 +955,17 @@ async function getStatus() {
   const currentOpportunities=await publishedOpportunities(state);
   const fundingOpportunities=currentOpportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع'));
   const serviceOffers=currentOpportunities.filter(item=>String(item.confidence||'').includes('دليل خدمات ممكني القطاع'));
-  const automatic=sourceList.filter(source=>!source.manualOnly);
+  // Directory funders are reported separately (tiered, checked in batches); the health figures cover the core sources.
+  const directorySources=sourceList.filter(source=>source.tier&&!source.manualOnly);
+  const automatic=sourceList.filter(source=>!source.manualOnly&&!source.tier);
+  const directoryHealth={total:directorySources.length,batch:DIRECTORY_BATCH,tickHours:DIRECTORY_TICK_MS/3600000,byTier:Object.fromEntries(directory.TIERS.map(tier=>[tier,directorySources.filter(source=>source.tier===tier).length])),weeklyCapacity:directory.weeklyCapacity({batch:DIRECTORY_BATCH,cycleMs:INTERVAL_MS,tickMs:DIRECTORY_TICK_MS}),checked:directorySources.filter(source=>sourceState[source.id]?.lastAttemptAt).length,failed:directorySources.filter(source=>sourceState[source.id]?.lastResult&&sourceState[source.id].lastResult!=='success').length,lastRun:state.status?.directoryRun||null};
+  directoryHealth.everyWeek=directoryHealth.total<=directoryHealth.weeklyCapacity;
   const health={automaticSourceCount:automatic.length,manualSourceCount:sourceList.length-automatic.length,failedSourceCount:automatic.filter(source=>sourceState[source.id]?.lastError).length,staleSourceCount:automatic.filter(source=>isSourceStale(sourceState[source.id])).length,neverCheckedSourceCount:automatic.filter(source=>!sourceState[source.id]?.lastCheckedAt).length};
   health.complete=health.failedSourceCount===0&&health.neverCheckedSourceCount===0;
   health.note=health.complete?'':'بعض المصادر لم تُفحص بنجاح؛ غياب فرص منها لا يعني عدم وجود فرص.';
   return { ...state.status, ...health, intervalHours:INTERVAL_MS/3600000, opportunityCount:fundingOpportunities.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length, serviceOfferCount:serviceOffers.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length,
-    sources:sourceList.map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
+    directory:directoryHealth,
+    sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
-  _test:{candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE}};
+module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
+  _test:{candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

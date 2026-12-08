@@ -16,6 +16,8 @@ const { buildSubmissionPackage, classifyChannel, funderBudget, proposalLetter } 
 const mailer = require('./lib/mailer');
 const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
+const directory = require('./lib/directory');
+const siteStudy = require('./lib/site-study');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
@@ -264,6 +266,96 @@ function donorInput(body) {
 function buildDonor(body,id,{name,website,monitorUrl,application,registration,status}) {
   return {id,'الجهة':name,'التصنيف':text(body['التصنيف'],100)||'جهة دعم جديدة','المدينة':text(body['المدينة'],100)||'غير محدد','مجالات الدعم':text(body['مجالات الدعم'],700),'ملاءمة قلبي':text(body['ملاءمة قلبي'],40)||'يحتاج تقييم','نوع الدعم':text(body['نوع الدعم'],300)||'غير محدد','طبيعة المسار':text(body['طبيعة المسار'],120)||'يحتاج تصنيف من المصدر الرسمي','طريقة الرصد':text(body['طريقة الرصد'],20)||'آلي','ملاحظة الرصد':text(body['ملاحظة الرصد'],500),'قناة التقديم':text(body['قناة التقديم'],200)||'حسب إعلان الجهة','دورة التقديم':text(body['دورة التقديم'],500)||'تحتاج تحققًا','الموعد النهائي':text(body['الموعد النهائي'],100)||'غير معلن','أبرز المتطلبات':text(body['أبرز المتطلبات'],2500)||'تحتاج تحققًا من المصدر الرسمي','الأولوية':text(body['الأولوية'],10)||'ج','الحالة':'بحث وتحقق','نافذة مفتوحة الآن؟':status,'المتابعة القادمة':text(body['المتابعة القادمة'],10),'المسؤول':text(body['المسؤول'],100),'الخطوة التالية':text(body['الخطوة التالية'],500)||'تحقق من أهلية الجمعية والنافذة والمتطلبات','المصدر/التحقق':text(body['المصدر/التحقق'],500)||'أضيفت إلى المرصد؛ تحتاج تحققًا من الفريق','رابط التقديم':application,'رابط التسجيل':registration,'رابط الموقع الرسمي':website,'رابط التقديم كما ورد':'','حالة التقديم':'غير موثق في ملف المتابعة','آخر تحقق':'','رابط مصدر الرصد':monitorUrl,'createdAt':new Date().toISOString()};
 }
+// ---- Funder directory («دليل الجهات المانحة») uploaded by the team as .xlsx.
+const DIRECTORY_FILE_LIMIT = 10 * 1024 * 1024;
+async function bodyBuffer(req, limit) {
+  if(Number(req.headers['content-length'])>limit)throw Object.assign(new Error('الملف أكبر من المسموح (10 ميغابايت).'),{status:413});
+  let size=0;const chunks=[];
+  for await (const chunk of req) { size+=chunk.length; if(size>limit) throw Object.assign(new Error('الملف أكبر من المسموح (10 ميغابايت).'),{status:413}); chunks.push(Buffer.from(chunk)); }
+  const buffer=Buffer.concat(chunks);
+  if(buffer.length<4||buffer.readUInt32LE(0)!==0x04034b50)throw Object.assign(new Error('الملف ليس ملف Excel (xlsx). صدّر الدليل بصيغة xlsx ثم ارفعه.'),{status:400});
+  return buffer;
+}
+function uploadName(req) { try { return text(decodeURIComponent(String(req.headers['x-file-name']||'')),160); } catch { return ''; } }
+/** How each funder is (or is not) monitored, from the monitor's per-source state. */
+function funderMonitorInfo(donor,records,sourceStates,bySourceUrl,{entry=null,teamUpdate={}}={}) {
+  const {url,from}=siteStudy.monitoringUrl({donor,records:records||[],entry,teamUpdate});
+  if(!url){
+    const status=(records||[]).find(record=>record.website?.status==='needs-fix')?'needs-fix':(records||[]).some(record=>record.fields?.['حساب التواصل']||record.website?.status==='social')?'social-only':'no-site';
+    return {status,url:''};
+  }
+  let source=sourceStates[`donor-${donor.id}`];
+  let sharedWith='';
+  if(!source){const key=core.canonicalUrl(url);source=bySourceUrl.get(key)||null;if(source)sharedWith=source.name;}
+  if(!source)return {status:'not-scheduled',url};
+  return {status:source.manualOnly?'manual':'monitored',url,urlFrom:from,sourceId:source.id,tier:source.tier||'normal',sharedWith,lastAttemptAt:source.lastAttemptAt,lastSuccessAt:source.lastSuccessAt,lastResult:source.lastResult||(source.lastAttemptAt?(source.lastError?'error':'success'):'never-checked'),lastError:source.lastError,nextDueAt:source.nextDueAt};
+}
+/** Directory records, each funder's tags and monitoring, and figures for the funders page. */
+async function directoryView(db) {
+  const donors=await allDonorsWithUpdates(db);
+  const byDonor=directory.recordsByDonor(db);
+  const states=await monitor.getSourceStates().catch(()=>({bySourceId:{}}));
+  const bySourceUrl=new Map(Object.values(states.bySourceId||{}).filter(item=>item.url).map(item=>[core.canonicalUrl(item.url),item]));
+  const fundersOut={};
+  for(const donor of donors){
+    const records=byDonor.get(String(donor.id))||[];
+    const entry=siteStudy.studyForRecords(db,records);
+    fundersOut[donor.id]={relevance:donor['ملاءمة قلبي']||'',tags:directory.tagsForRecords(records),monitor:funderMonitorInfo(donor,records,states.bySourceId||{},bySourceUrl,{entry,teamUpdate:db.donorUpdates?.[String(donor.id)]||{}}),directoryKeys:records.map(record=>record.key),
+      ...(entry?{study:{...entry.study,importedAt:entry.importedAt,label:siteStudy.STUDY_LABEL,confirmation:siteStudy.studyConfirmation(donor,entry)}}:{})};
+  }
+  const {records,imports}=directory.directoryOf(db);
+  const linked=[...byDonor.keys()].filter(id=>fundersOut[id]);
+  const count=fn=>linked.filter(id=>fn(fundersOut[id])).length;
+  const sites=new Map();for(const id of linked){const m=fundersOut[id].monitor;if(m.status==='monitored'&&m.sourceId)sites.set(m.sourceId,m.tier);}
+  const summary={records:Object.keys(records).length,funders:linked.length,health:count(f=>f.tags.health),supportsCharities:count(f=>f.tags.supportsCharities),
+    monitored:count(f=>f.monitor.status==='monitored'),monitoredSites:sites.size,monitoredByTier:Object.fromEntries([...directory.TIERS,'normal'].map(tier=>[tier,[...sites.values()].filter(value=>value===tier).length])),
+    sharedSite:count(f=>f.monitor.sharedWith),needsFix:count(f=>f.monitor.status==='needs-fix'),socialOnly:count(f=>f.monitor.status==='social-only'),noSite:count(f=>f.monitor.status==='no-site'),notScheduled:count(f=>f.monitor.status==='not-scheduled')};
+  const studied=linked.filter(id=>fundersOut[id].study),studyCount=fn=>studied.filter(id=>fn(fundersOut[id].study)).length;
+  summary.study={funders:studied.length,health:studyCount(x=>x.health==='yes'),treatment:studyCount(x=>x.treatment==='yes'),portal:studyCount(x=>x.channel==='portal'),openNow:studyCount(x=>x.openNow==='yes'),confirmed:studyCount(x=>x.confirmation?.confirmed),monitorUrl:count(f=>f.monitor.urlFrom==='study')};
+  return {provenance:directory.PROVENANCE,typoNote:directory.TYPO_NOTE,unverified:directory.UNVERIFIED,relevant:directory.RELEVANT,batch:monitor.DIRECTORY_BATCH,imports,studyImports:siteStudy.studiesOf(db).studyImports,summary,funders:fundersOut,records:Object.values(records)};
+}
+/** What an import of this file would do: the plan, and figures from applying it to a copy of the workspace. */
+async function directoryPreview(db,parsed) {
+  const fixed=await readDonors();
+  const plan=directory.planImport(db,{fixedDonors:fixed,parsed});
+  const copy=JSON.parse(JSON.stringify(db));
+  directory.applyImport(copy,plan,{fixedDonors:fixed});
+  const byDonor=directory.recordsByDonor(copy);
+  const funderIds=[...new Set(plan.items.filter(item=>item.action!=='skipped').map(item=>directory.directoryOf(copy).records[item.key]?.donorId).filter(id=>id!==undefined).map(String))];
+  const tags=funderIds.map(id=>directory.tagsForRecords(byDonor.get(id)||[]));
+  // Monitoring figures from the monitor's own source list for the imported workspace (one source per site).
+  const ids=new Set(funderIds),sourceList=monitor.buildSources(fixed,copy).filter(source=>source.donorId!==undefined&&ids.has(String(source.donorId))&&!source.manualOnly);
+  const tiers=Object.fromEntries(directory.TIERS.map(tier=>[tier,sourceList.filter(source=>source.tier===tier).length]));
+  const pick=(action,map,limit=60)=>plan.items.filter(item=>item.action===action).slice(0,limit).map(map);
+  return {
+    fileHash:plan.fileHash,summary:{...plan.summary,funders:funderIds.length,health:tags.filter(tag=>tag.health).length,supportsCharities:tags.filter(tag=>tag.supportsCharities).length,monitorTiers:tiers,monitoredSites:sourceList.length,batch:monitor.DIRECTORY_BATCH},
+    nothingToDo:!plan.items.some(item=>['new','same-name','matched','updated'].includes(item.action)),
+    matched:pick('matched',item=>({row:item.rowNumber,name:item.name,matchedName:item.matchedName,matchBy:item.matchBy})),
+    sameName:pick('same-name',item=>({row:item.rowNumber,name:item.name,city:item.fields['المدينة']})),
+    updated:pick('updated',item=>({row:item.rowNumber,name:item.name,changed:item.changed})),
+    skipped:pick('skipped',item=>({row:item.rowNumber,name:item.name,reason:item.reason})),
+    urlNeedsFix:plan.items.filter(item=>item.website.status==='needs-fix').map(item=>({row:item.rowNumber,name:item.name,raw:item.website.raw,note:item.website.note})),
+    urlExtracted:plan.items.filter(item=>item.website.status==='extracted').map(item=>({row:item.rowNumber,name:item.name,raw:item.website.raw,url:item.website.url,note:item.website.note})),
+    similar:plan.items.filter(item=>item.similarTo).map(item=>({row:item.rowNumber,name:item.name,similarTo:item.similarTo.name})),
+    sampleNew:pick('new',item=>item.name,8),
+  };
+}
+const STUDY_BODY_LIMIT=25*1024*1024;
+/** What importing these study files would do (nothing is saved). */
+function studyPreview(db,parsed) {
+  const plan=siteStudy.planStudyImport(db,parsed);
+  const pick=(action,map,limit=80)=>plan.items.filter(item=>item.action===action).slice(0,limit).map(map);
+  const where=item=>item.line?`${item.file} · ${item.line}`:item.file;
+  return {
+    summary:plan.summary,nothingToDo:!plan.items.some(item=>['new','updated'].includes(item.action)),
+    matchedByName:plan.items.filter(item=>['name','number-similar-name'].includes(item.matchBy)&&['new','updated','unchanged'].includes(item.action)).map(item=>({where:where(item),no:item.no,name:item.name,directoryName:item.directoryName,matchBy:item.matchBy})),
+    updated:pick('updated',item=>({where:where(item),name:item.name,checkedAt:item.study.checkedAt})),
+    older:pick('older',item=>({where:where(item),name:item.name,reason:item.reason})),
+    skipped:pick('skipped',item=>({where:where(item),no:item.no||'',name:item.name||'',reason:item.reason}),200),
+    siteProblems:plan.items.filter(item=>['new','updated','unchanged'].includes(item.action)&&item.study.siteStatus&&item.study.siteStatus!=='ok').slice(0,80).map(item=>({name:item.name,status:item.study.siteStatusRaw})),
+    sampleNew:pick('new',item=>item.name,8),
+  };
+}
 async function allDonorsWithUpdates(db) {
   return [...await readDonors(),...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})}));
 }
@@ -424,6 +516,64 @@ async function api(req,res,pathName) {
     return json(res,200,{removed:true,subscriptionCount:count});
   }
 
+  if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
+  if(pathName==='/api/directory/preview'&&req.method==='POST'){
+    const parsed=directory.parseDirectory(await bodyBuffer(req,DIRECTORY_FILE_LIMIT));
+    return json(res,200,await directoryPreview(await readDb(),parsed));
+  }
+  // The team's import: the same file again, after the preview. A safety backup is taken first; existing funders
+  // are never changed (rows that match them are attached as «من الدليل»); re-importing the same file changes nothing.
+  if(pathName==='/api/directory/import'&&req.method==='POST'){
+    const parsed=directory.parseDirectory(await bodyBuffer(req,DIRECTORY_FILE_LIMIT)),fileName=uploadName(req),fixed=await readDonors();
+    const dryPlan=directory.planImport(await readDb(),{fixedDonors:fixed,parsed});
+    if(!dryPlan.items.some(item=>['new','same-name','matched','updated'].includes(item.action)))return json(res,200,{changed:false,counts:{unchanged:dryPlan.summary.unchanged,skipped:dryPlan.summary.skipped},message:'لا جديد في الملف: كل صفوفه مستوردة من قبل بالقيم نفسها.'});
+    const safety=await createBackup({force:true});
+    const result=await mutateDb(db=>{
+      const plan=directory.planImport(db,{fixedDonors:fixed,parsed});
+      const applied=directory.applyImport(db,plan,{fileName,fixedDonors:fixed});
+      if(applied.changed)ws.addActivity(db,{type:'funder-directory',id:plan.fileHash.slice(0,12),action:'import',summary:`استيراد دليل الجهات: ${applied.counts.created} جهة جديدة، ${applied.counts.attached} صفًا أُلحق بجهات موجودة، ${applied.counts.updated} تحديثًا`});
+      return applied;
+    });
+    log.info('funder_directory_imported',{...result.counts,safetyBackup:safety.name});
+    return json(res,200,{...result,safetyBackup:safety.name});
+  }
+  // «دراسة الموقع الرسمي»: the website study files (JSON Lines or a JSON array), sent as {files:[{name,text}]}.
+  // Preview first; the import attaches each study to its directory record and never changes the funder's own fields.
+  if(pathName==='/api/directory/study/preview'&&req.method==='POST'){
+    const parsed=siteStudy.parseStudyFiles((await bodyJson(req,STUDY_BODY_LIMIT)).files);
+    return json(res,200,studyPreview(await readDb(),parsed));
+  }
+  if(pathName==='/api/directory/study/import'&&req.method==='POST'){
+    const body=await bodyJson(req,STUDY_BODY_LIMIT),parsed=siteStudy.parseStudyFiles(body.files),fileNames=(body.files||[]).map(file=>text(file?.name,160));
+    const dry=siteStudy.planStudyImport(await readDb(),parsed);
+    if(!dry.items.some(item=>['new','updated'].includes(item.action)))return json(res,200,{changed:false,counts:{unchanged:dry.summary.unchanged,older:dry.summary.older,skipped:dry.summary.skipped},message:'لا جديد: كل الدراسات في الملفات محفوظة من قبل بالقيم نفسها، أو لم تطابق جهة في الدليل.'});
+    const safety=await createBackup({force:true});
+    const result=await mutateDb(db=>{
+      const plan=siteStudy.planStudyImport(db,parsed);
+      const applied=siteStudy.applyStudyImport(db,plan,{fileNames});
+      if(applied.changed)ws.addActivity(db,{type:'funder-directory',id:`study-${Date.now()}`,action:'import-study',summary:`استيراد دراسة المواقع الرسمية: ${applied.counts.added} دراسة جديدة، ${applied.counts.updated} تحديثًا`});
+      return applied;
+    });
+    log.info('funder_study_imported',{...result.counts,safetyBackup:safety.name});
+    return json(res,200,{...result,safetyBackup:safety.name});
+  }
+  // A team member confirms a funder's details: sets «آخر تحقق» (the same fields the full update form uses).
+  const verifyMatch=pathName.match(/^\/api\/donors\/(\d+)\/verify$/);
+  if(verifyMatch&&req.method==='POST'){
+    const donorId=idOf(verifyMatch[1]),body=await bodyJson(req),by=text(body.by,100),note=text(body.note,2000);
+    if(!donorId)return json(res,404,{error:'الجهة غير موجودة.'});
+    if(!by)return json(res,400,{error:'اكتب اسم من تحقق من بيانات الجهة.'});
+    const saved=await mutateDb(async db=>{
+      const donor=(await allDonorsWithUpdates(db)).find(item=>Number(item.id)===donorId);if(!donor)return null;
+      const checkedOn=core.riyadhDate();
+      db.donorUpdates=db.donorUpdates||{};
+      const updates={'آخر تحقق':checkedOn,'آخر تحقق بواسطة الجمعية':by,'آخر مراجعة مصدر':checkedOn,'مراجعة المصدر بواسطة':'تحقق فريق الجمعية',...(note?{'ملاحظة التحقق':note}:{}),updatedAt:new Date().toISOString()};
+      db.donorUpdates[String(donorId)]={...(db.donorUpdates[String(donorId)]||{}),...updates};
+      ws.addActivity(db,{type:'donor',id:String(donorId),action:'verify',summary:text(donor['الجهة'],160)});
+      return updates;
+    });
+    return saved?json(res,200,saved):json(res,404,{error:'الجهة غير موجودة.'});
+  }
   if(pathName==='/api/donors'&&req.method==='GET') {
     const db=await readDb();
     const records=[...await readDonors(),...(db.customDonors||[])];
