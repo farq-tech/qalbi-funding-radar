@@ -18,6 +18,7 @@ const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
+const qalbiLink = require('./lib/qalbi-link');
 const sendingNow = new Set();
 
 const ROOT = __dirname;
@@ -186,6 +187,15 @@ function mutateDb(fn) {
   dbQueue=job.catch(()=>{});
   return job;
 }
+// Qalbi ⇄ Radar link (lib/qalbi-link.js). Off unless QALBI_RADAR_SECRET and QALBI_URL are set.
+const qalbiSync=qalbiLink.createSync({readDb,mutateDb});
+const ssoNonces=qalbiLink.createNonceStore();
+/** Inside a gift write: an approved grant never changes from here; with the link on, queue what Qalbi should hear. */
+function qalbiAfterGiftChange(db) {
+  qalbiLink.assertDecidedUnchanged(db);
+  if(qalbiLink.config().on)qalbiLink.reconcile(db);
+}
+function kickQalbiFlush() { if(qalbiLink.config().on)qalbiSync.flush().catch(error=>log.error('qalbi_flush_failed',{error})); }
 const { text, validDate, validWebUrl, validApplicationUrl, pickFields, canonicalUrl, normalizeName, riyadhDate } = core;
 function isRecentManualVerification(value,maxDays=7) { return core.isRecentVerification(value,maxDays); }
 function idOf(value) { return /^[1-9]\d{0,4}$/.test(String(value))?Number(value):null; }
@@ -370,7 +380,13 @@ async function restoreFromParsed(res,parsed,confirmed) {
 }
 async function api(req,res,pathName) {
   // Open access by the association's decision (7 Dec 2026): no login. Same-origin checks still apply to writes.
-  if(pathName==='/api/auth/status'&&req.method==='GET')return json(res,200,{authenticated:true,configured:true,open:true});
+  // With the Qalbi link on, the radar is entered with the Qalbi admin login (SSO); ADMIN_PASSWORD stays as a fallback.
+  if(pathName==='/api/auth/status'&&req.method==='GET'){
+    const link=qalbiLink.config();
+    if(!link.on)return json(res,200,{authenticated:true,configured:true,open:true});
+    const session=sessionFor(req);
+    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:Boolean(process.env.ADMIN_PASSWORD)});
+  }
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);
     if(limited(ip))return json(res,429,{error:'محاولات كثيرة. انتظر ١٥ دقيقة ثم أعد المحاولة.'});
@@ -379,7 +395,7 @@ async function api(req,res,pathName) {
     if(!passwordMatches(body.password))return json(res,401,{error:'كلمة المرور غير صحيحة.'});
     loginAttempts.delete(ip);
     const token=crypto.randomBytes(32).toString('base64url');
-    sessions.set(token,{role:'admin',expiresAt:Date.now()+SESSION_TTL_MS});
+    sessions.set(token,{role:'admin',name:'حساب الفريق',via:'password',expiresAt:Date.now()+SESSION_TTL_MS});
     const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
     return json(res,200,{authenticated:true},{'Set-Cookie':`${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS/1000}${secure?'; Secure':''}`});
   }
@@ -523,7 +539,7 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/workspace'&&req.method==='GET'){
     // Push subscription keys and delivery bookkeeping stay on the server.
-    const {pushSubscriptions,pushEvents,...workspace}=await readDb();
+    const {pushSubscriptions,pushEvents,qalbiGrants,qalbiLink:qalbiLinkState,...workspace}=await readDb();
     return json(res,200,{...workspace,pushSubscriptionCount:(pushSubscriptions||[]).length});
   }
   const sourceReviewMatch=pathName.match(/^\/api\/source-reviews\/([a-z\d-]{1,80})$/i);
@@ -713,27 +729,45 @@ async function api(req,res,pathName) {
       const r=giftsLib.normalizeGift({...b,needId:created?created.id:b.needId},{needs:db.needs});
       if(r.error){if(created)db.needs.shift();throw Object.assign(new Error(r.error),{status:400});}
       db.gifts.unshift(r.value);ws.addActivity(db,{type:'gift',id:r.value.id,action:'create',summary:`${r.value.amount} ريال · ${r.value.restriction}`});
+      qalbiAfterGiftChange(db);
       return r.value;
     });
     log.info('gift_recorded',{id:record.id,restriction:record.restriction,status:record.status});
+    kickQalbiFlush();
     return json(res,201,record);
   }
   const giftMatch=pathName.match(/^\/api\/gifts\/([\da-f-]{36})$/i);
   if(giftMatch&&req.method==='PUT'){
     const b=await bodyJson(req);
-    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===giftMatch[1]);if(i<0)return null;const r=giftsLib.normalizeGift(b,{needs:db.needs,previous:db.gifts[i]});if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.value;ws.addActivity(db,{type:'gift',id:r.value.id,action:'update',summary:`${r.value.amount} ريال`});return r.value;});
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===giftMatch[1]);if(i<0)return null;const r=giftsLib.normalizeGift(b,{needs:db.needs,previous:db.gifts[i]});if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.value;ws.addActivity(db,{type:'gift',id:r.value.id,action:'update',summary:`${r.value.amount} ريال`});qalbiAfterGiftChange(db);return r.value;});
+    kickQalbiFlush();
     return result?json(res,200,result):json(res,404,{error:'التبرع غير موجود.'});
   }
-  if(giftMatch&&req.method==='DELETE'){const ok=await mutateDb(db=>{const n=(db.gifts||[]).length;db.gifts=(db.gifts||[]).filter(x=>x.id!==giftMatch[1]);if(n!==db.gifts.length)ws.addActivity(db,{type:'gift',id:giftMatch[1],action:'delete',summary:'حذف تبرع'});return n!==db.gifts.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'التبرع غير موجود.'});}
+  if(giftMatch&&req.method==='DELETE'){const ok=await mutateDb(db=>{const n=(db.gifts||[]).length;db.gifts=(db.gifts||[]).filter(x=>x.id!==giftMatch[1]);if(n!==db.gifts.length)ws.addActivity(db,{type:'gift',id:giftMatch[1],action:'delete',summary:'حذف تبرع'});qalbiAfterGiftChange(db);return n!==db.gifts.length;});kickQalbiFlush();return ok?json(res,200,{deleted:true}):json(res,404,{error:'التبرع غير موجود.'});}
   const allocMatch=pathName.match(/^\/api\/gifts\/([\da-f-]{36})\/allocations(?:\/([\da-f-]{36}))?$/i);
   if(allocMatch&&!allocMatch[2]&&req.method==='POST'){
     const b=await bodyJson(req);
-    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.allocate(db.gifts[i],{needId:b.needId,amount:b.amount,purposeConfirmed:b.purposeConfirmed===true},db.needs);if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.gift;const a=r.gift.allocations.at(-1);ws.addActivity(db,{type:'gift',id:r.gift.id,action:'allocate',summary:`${a.amount} ريال ← ${(db.needs.find(n=>String(n.id)===a.needId)||{}).name||''}`});return r.gift;});
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.allocate(db.gifts[i],{needId:b.needId,amount:b.amount,purposeConfirmed:b.purposeConfirmed===true},db.needs);if(r.error)throw Object.assign(new Error(r.error),{status:400});db.gifts[i]=r.gift;const a=r.gift.allocations.at(-1);ws.addActivity(db,{type:'gift',id:r.gift.id,action:'allocate',summary:`${a.amount} ريال ← ${(db.needs.find(n=>String(n.id)===a.needId)||{}).name||''}`});qalbiAfterGiftChange(db);return r.gift;});
+    kickQalbiFlush();
     return result?json(res,201,result):json(res,404,{error:'التبرع غير موجود.'});
   }
   if(allocMatch&&allocMatch[2]&&req.method==='DELETE'){
-    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.unallocate(db.gifts[i],allocMatch[2]);if(r.error)throw Object.assign(new Error(r.error),{status:404});db.gifts[i]=r.gift;ws.addActivity(db,{type:'gift',id:r.gift.id,action:'unallocate',summary:'إلغاء تخصيص'});return r.gift;});
+    const result=await mutateDb(db=>{const i=(db.gifts||[]).findIndex(x=>x.id===allocMatch[1]);if(i<0)return null;const r=giftsLib.unallocate(db.gifts[i],allocMatch[2]);if(r.error)throw Object.assign(new Error(r.error),{status:404});db.gifts[i]=r.gift;ws.addActivity(db,{type:'gift',id:r.gift.id,action:'unallocate',summary:'إلغاء تخصيص'});qalbiAfterGiftChange(db);return r.gift;});
+    kickQalbiFlush();
     return result?json(res,200,result):json(res,404,{error:'التبرع غير موجود.'});
+  }
+  // Qalbi link: status for the needs and gifts pages, «تحديث من قلبي», and a deliberate retry of one grant.
+  if(pathName==='/api/qalbi'&&req.method==='GET')return json(res,200,qalbiLink.statusView(await readDb()));
+  if(pathName==='/api/qalbi/refresh'&&req.method==='POST'){
+    if(!qalbiLink.config().on)return json(res,404,{error:'الربط مع قلبي غير مفعّل.'});
+    const result=await qalbiSync.syncAll({force:true});
+    return json(res,200,{...qalbiLink.statusView(await readDb()),pull:result.pull});
+  }
+  const qalbiRetryMatch=pathName.match(/^\/api\/qalbi\/grants\/([A-Za-z0-9_-]{1,80})\/retry$/);
+  if(qalbiRetryMatch&&req.method==='POST'){
+    if(!qalbiLink.config().on)return json(res,404,{error:'الربط مع قلبي غير مفعّل.'});
+    const ok=await qalbiSync.retry(qalbiRetryMatch[1]);
+    return ok?json(res,200,qalbiLink.statusView(await readDb())):json(res,409,{error:'لا تحتاج هذه المنحة إعادة إرسال.'});
   }
   if(pathName==='/api/needs'&&req.method==='GET')return json(res,200,(await readDb()).needs);
   if(pathName==='/api/needs/import-qalbi-store'&&req.method==='POST') {
@@ -771,13 +805,18 @@ async function api(req,res,pathName) {
   }
   const needMatch=pathName.match(/^\/api\/needs\/([\da-f-]{36})$/i);
   if(needMatch&&req.method==='PUT') {
-    const b=await bodyJson(req),required=validAmount(b.requiredAmount),available=validAmount(b.availableAmount);
+    const b=await bodyJson(req);
+    // A need linked to a Qalbi case: title, amounts, stage and their sources come from Qalbi; only team fields change.
+    const linked=(await readDb()).needs.find(x=>x.id===needMatch[1]&&x.qalbi);
+    if(linked)for(const key of ['name','category','unit','requiredAmount','availableAmount','costSource','costSourceCheckedAt','availableAmountSource','availableAmountCheckedAt','sourceUrl','sourceStatus','sourceCheckedAt'])b[key]=linked[key]??'';
+    const required=validAmount(b.requiredAmount),available=validAmount(b.availableAmount);
     const requiredEvidence=required===null||Boolean(text(b.costSource,500)&&validDate(b.costSourceCheckedAt)&&text(b.costSourceCheckedAt,10)),availableEvidence=available===null||Boolean(text(b.availableAmountSource,500)&&validDate(b.availableAmountCheckedAt)&&text(b.availableAmountCheckedAt,10));
     if(!text(b.name,180)||Number.isNaN(required)||Number.isNaN(available)||!requiredEvidence||!availableEvidence||!validWebUrl(b.sourceUrl)||!validWebUrl(b.historicalBudgetSource))return json(res,400,{error:'لإدخال مبلغ حالي، سجّل مصدره وتاريخ التحقق معه. المبلغ المطلوب يحتاج مصدر التكلفة، والمتوفر يحتاج مصدرًا ماليًا مستقلًا.'});
     const perCase=caseFields(b);if(perCase.error)return json(res,400,{error:perCase.error});
-    const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];Object.assign(old,perCase.values);if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
+    const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];Object.assign(old,perCase.values);if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};qalbiLink.keepLockedFields(db.needs[i],old);ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
     return result?json(res,200,result):json(res,404,{error:'الاحتياج غير موجود.'});
   }
+  if(needMatch&&req.method==='DELETE'&&(await readDb()).needs.some(x=>x.id===needMatch[1]&&x.qalbi))return json(res,409,{error:'هذا الاحتياج حالة منشورة في قلبي؛ يبقى في المرصد ما دامت الحالة موجودة.'});
   if(needMatch&&req.method==='DELETE') {const held=giftsLib.giftsForNeed((await readDb()).gifts,needMatch[1]);if(held.length)return json(res,409,{error:`على هذا الاحتياج ${held.length===2?'تبرعان مقيدان':`${held.length} ${held.length===1?'تبرع مقيد':held.length<=10?'تبرعات مقيدة':'تبرعًا مقيدًا'}`}؛ ألغِ تخصيصاتها أو انقلها قبل حذفه، حفاظًا على شرط المتبرع.`});const ok=await mutateDb(db=>{if(giftsLib.giftsForNeed(db.gifts,needMatch[1]).length)throw conflict('على هذا الاحتياج تبرعات مقيدة.');const removed=db.needs.find(x=>x.id===needMatch[1]);if(!removed)return false;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);ws.addActivity(db,{type:'need',id:removed.id,action:'delete',summary:removed.name});return true;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
 
   const documentFields={category:120,displayName:180,periodLabel:40,url:1000,issuedDate:10,expiresAt:10,status:30,notes:1500,donationReportsStatus:30};
@@ -981,10 +1020,46 @@ async function staticContent(target,gzip) {
   }
   return {body,gzip:true};
 }
+// What stays reachable without a session while the Qalbi link is on: sign-in, health, the bundle and fonts the
+// sign-in page needs, and the PWA manifest, icons and service worker.
+const OPEN_PATHS=new Set(['/sso','/healthz','/login.html','/manifest.webmanifest','/sw.js','/apple-touch-icon.png','/logo.jpg','/favicon.ico','/api/auth/status','/api/auth/login','/api/auth/logout']);
+function openWithoutSession(pathname) { return OPEN_PATHS.has(pathname)||/^\/(?:assets|fonts)\/[\w.-]+$/.test(pathname); }
+function ssoPage(res,status,title,message,link) {
+  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const body=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escape(title)} | مرصد فرص قلبي</title><style>:root{--ink:#0E1F1D;--muted:#5E6E6B;--teal:#0B5D57;--canvas:#FBF9F6;--card:#fff;--line:#ECE6DC}@media (prefers-color-scheme:dark){:root{--ink:#EAF2F0;--muted:#93A6A2;--teal:#5CC2B6;--canvas:#0C1513;--card:#14201E;--line:#24332F}}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}main{max-width:420px;margin:24px;padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--card);text-align:center}h1{font-size:20px;margin:0 0 8px}p{color:var(--muted);line-height:1.8;margin:0 0 20px}a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:999px;background:var(--teal);color:#fff;font-weight:700;text-decoration:none}@media (prefers-color-scheme:dark){a{color:#0C1513}}</style></head><body><main><h1>${escape(title)}</h1><p>${escape(message)}</p><a href="${escape(link)}">العودة إلى لوحة قلبي</a></main></body></html>`;
+  res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+  res.end(body);
+}
+/** /sso?t=<token>[&next=/path]: the Qalbi admin panel's signed hand-off (HMAC, expiry, single-use nonce). */
+function ssoLogin(req,res,link) {
+  if(req.method!=='GET'&&req.method!=='HEAD')return send(res,405,'Method not allowed',{'Allow':'GET','Content-Type':'text/plain; charset=utf-8'});
+  const url=new URL(req.url,'http://radar.invalid');
+  const result=qalbiLink.verifySsoToken(url.searchParams.get('t'),link.secret,ssoNonces);
+  if(!result.ok) {
+    log.warn('sso_rejected',{reason:result.reason});
+    const message=result.reason==='expired'?'انتهت صلاحية رابط الدخول. ادخل من جديد من لوحة قلبي.':result.reason==='replay'?'استُخدم رابط الدخول هذا من قبل. ادخل من جديد من لوحة قلبي.':'رابط الدخول غير صالح. ادخل من لوحة قلبي.';
+    return ssoPage(res,403,'تعذّر الدخول إلى المرصد',message,`${link.url}/admin/radar`);
+  }
+  const token=crypto.randomBytes(32).toString('base64url');
+  sessions.set(token,{role:'admin',name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
+  log.info('sso_login',{via:'qalbi'});
+  const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
+  // Lax (not Strict): the hand-off arrives as a top-level navigation from the Qalbi admin panel.
+  res.writeHead(302,{'Location':qalbiLink.safeNext(url.searchParams.get('next')),'Set-Cookie':`${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS/1000}${secure?'; Secure':''}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+  res.end();
+}
 async function handler(req,res) {
   const pathname=requestPath(req);
   if(!pathname)return send(res,400,'Bad request',{'Content-Type':'text/plain; charset=utf-8'});
   if(pathname==='/healthz'&&req.method==='GET')return json(res,200,{ok:true});
+  const link=qalbiLink.config();
+  if(pathname==='/sso')return link.on?ssoLogin(req,res,link):send(res,404,'Not found',{'Content-Type':'text/plain; charset=utf-8'});
+  // Link on: every page and API needs a session, except what the sign-in itself needs.
+  if(link.on&&!openWithoutSession(pathname)&&!sessionFor(req)) {
+    if(pathname.startsWith('/api/'))return json(res,401,{error:'سجّل الدخول إلى المرصد من لوحة إدارة قلبي.',loginUrl:qalbiLink.loginUrl(link,'/')});
+    const url=new URL(req.url,'http://radar.invalid');
+    return send(res,302,'',{'Location':qalbiLink.loginUrl(link,`${url.pathname}${url.search}`)});
+  }
   if(pathname.startsWith('/api/')) {
     const started=Date.now();
     try { await api(req,res,pathname); }
@@ -1000,7 +1075,7 @@ async function handler(req,res) {
   const routeFile=isHtmlRoute?'index.html':requested;
   const target=path.resolve(STATIC_ROOT,routeFile);
   if(!target.startsWith(STATIC_ROOT+path.sep)&&target!==path.join(STATIC_ROOT,'index.html'))return send(res,403,'Forbidden',{'Content-Type':'text/plain; charset=utf-8'});
-  if(path.basename(requested)==='login.html')return send(res,302,'',{'Location':'/'});
+  if(path.basename(requested)==='login.html'&&!link.on)return send(res,302,'',{'Location':'/'});
   if(req.method!=='GET'&&req.method!=='HEAD')return send(res,405,'Method not allowed',{'Allow':'GET, HEAD','Content-Type':'text/plain; charset=utf-8'});
   try {
     const ext=path.extname(target).toLowerCase(),type=staticTypes[ext]||'application/octet-stream';
@@ -1113,9 +1188,10 @@ async function main() {
   configurePush();
   registerMonitorHandlers();
   startDeadlineReminders();
+  if(qalbiSync.start())log.info('qalbi_link',{on:true});
   createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
   if(process.env.MONITOR_DISABLED!=='1')monitor.start();
   scheduleBackups();
 }
 if(require.main===module)main().catch(error=>{log.error('startup_failed',{error});process.exit(1);});
-module.exports={handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
+module.exports={qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};

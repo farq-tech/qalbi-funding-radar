@@ -1,0 +1,467 @@
+'use strict';
+// The radar side of the Qalbi ⇄ Radar link, against a fake Qalbi server on a random port.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qalbi-link-'));
+Object.assign(process.env, { DATA_DIR, ADMIN_PASSWORD: 'fallback-password-123', LOG_SILENT: '1', MONITOR_DISABLED: '1', SEED_DISABLED: '1' });
+delete process.env.QALBI_RADAR_SECRET;
+delete process.env.QALBI_URL;
+delete process.env.DONORS_FILE;
+
+const link = require('../lib/qalbi-link');
+const app = require('../server');
+
+const SECRET = crypto.randomBytes(32).toString('base64url');
+
+// ---------- fake Qalbi ----------
+const fake = {
+  calls: [], cases: [], grants: {}, failNext: 0, authFailures: 0,
+  reset() { this.calls = []; },
+  count(method, prefix) { return this.calls.filter(c => c.method === method && c.path.startsWith(prefix)).length; },
+};
+function caseItem(code, extra = {}) {
+  return { code, title: `حالة ${code}`, category: 'surgery', category_label: 'جراحة القلب', group: 'children', group_label: 'الأطفال', goal_halalas: 5_000_000, raised_halalas: 1_000_000, remaining_halalas: 4_000_000, approved_grants_halalas: 0, pending_grants_halalas: 0, stage: 'raising', stage_label: 'قيد الجمع', urgent: false, deadline: '2027-01-31', url: `https://qalbi.example/cases/${code}`, ...extra };
+}
+const fakeServer = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  const url = new URL(req.url, 'http://x');
+  fake.calls.push({ method: req.method, path: url.pathname + url.search, body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization });
+  const reply = (status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  if (req.headers.authorization !== `Bearer ${SECRET}`) { fake.authFailures++; return reply(401, { error: 'unauthorized' }); }
+  if (req.method === 'GET' && url.pathname === '/api/radar/cases') return reply(200, { generated_at: new Date().toISOString(), cases: fake.cases });
+  const m = url.pathname.match(/^\/api\/radar\/grants\/([A-Za-z0-9_-]{1,80})$/);
+  if (m && req.method === 'PUT') {
+    if (fake.failNext > 0) { fake.failNext--; return reply(503, { error: 'unavailable' }); }
+    if (fake.forceNext) { const [status, body] = fake.forceNext; fake.forceNext = null; return reply(status, body); }
+    const body = JSON.parse(raw), existing = fake.grants[m[1]];
+    if (!fake.cases.some(c => c.code === body.case_code)) return reply(422, { error: 'case_not_found' });
+    if (existing && ['approved', 'rejected'].includes(existing.status)) {
+      return JSON.stringify(existing.body) === JSON.stringify(body) ? reply(200, { radar_id: m[1], status: existing.status }) : reply(409, { error: 'decided', status: existing.status });
+    }
+    fake.grants[m[1]] = { status: 'pending', body };
+    return reply(existing ? 200 : 201, { radar_id: m[1], status: 'pending' });
+  }
+  if (m && req.method === 'DELETE') {
+    const existing = fake.grants[m[1]];
+    if (!existing) return reply(404, { error: 'not_found' });
+    if (existing.status === 'approved') return reply(409, { error: 'decided', status: 'approved' });
+    existing.status = 'withdrawn';
+    return reply(200, { radar_id: m[1], status: 'withdrawn' });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/radar/grants') {
+    const ids = (url.searchParams.get('ids') || '').split(',').filter(Boolean);
+    return reply(200, { grants: ids.filter(id => fake.grants[id]).map(id => ({ radar_id: id, status: fake.grants[id].status, case_code: fake.grants[id].body.case_code, amount_halalas: fake.grants[id].body.amount_halalas, decided_at: fake.grants[id].decidedAt || null, decided_by_name: fake.grants[id].decidedBy || null })) });
+  }
+  reply(404, { error: 'not_found' });
+});
+
+let base, qalbiUrl, server, cookie = '';
+test.before(async () => {
+  await new Promise(r => fakeServer.listen(0, '127.0.0.1', r));
+  qalbiUrl = `http://127.0.0.1:${fakeServer.address().port}`;
+  server = app.createAppServer();
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+test.after(() => { server?.close(); fakeServer.close(); });
+
+function linkOn() { Object.assign(process.env, { QALBI_RADAR_SECRET: SECRET, QALBI_URL: qalbiUrl }); }
+function linkOff() { delete process.env.QALBI_RADAR_SECRET; delete process.env.QALBI_URL; }
+async function call(method, url, body, { withCookie = true } = {}) {
+  const response = await fetch(base + url, { method, redirect: 'manual', headers: { 'content-type': 'application/json', ...(withCookie && cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const payload = await response.json().catch(() => ({}));
+  return { status: response.status, body: payload, headers: response.headers };
+}
+function token(claims = {}, secret = SECRET) {
+  return link.signSsoToken({ sub: 'staff-7', name: 'سارة المالكي', role: 'admin', exp: Math.floor(Date.now() / 1000) + 60, nonce: crypto.randomBytes(16).toString('base64url'), ...claims }, secret);
+}
+const needByCode = async code => (await app.readDb()).needs.find(n => n.qalbi?.code === code);
+const grantsView = async () => (await call('GET', '/api/qalbi')).body.grants;
+
+// ---------- off ----------
+
+test('off: open access exactly as today, no /sso, no calls to Qalbi', async () => {
+  linkOff();
+  fake.reset();
+  const status = await call('GET', '/api/auth/status');
+  assert.deepEqual(status.body, { authenticated: true, configured: true, open: true });
+  assert.equal((await call('GET', '/api/workspace')).status, 200);
+  assert.equal((await fetch(base + '/', { redirect: 'manual' })).status, 200);
+  assert.equal((await fetch(base + '/login.html', { redirect: 'manual' })).headers.get('location'), '/');
+  assert.equal((await fetch(base + `/sso?t=${token()}`, { redirect: 'manual' })).status, 404);
+  assert.deepEqual((await call('GET', '/api/qalbi')).body, { on: false });
+  assert.equal((await call('POST', '/api/qalbi/refresh')).status, 404);
+  const need = await call('POST', '/api/needs', { name: 'احتياج فريق عادي' });
+  const gift = await call('POST', '/api/gifts', { amount: '500', status: 'مستلم', receivedAt: '2025-03-01', restriction: 'عام', donorName: 'متبرع' });
+  assert.equal((await call('POST', `/api/gifts/${gift.body.id}/allocations`, { needId: need.body.id, amount: '100' })).status, 201);
+  await app.qalbiSync.idle();
+  assert.equal(fake.calls.length, 0, 'nothing is sent while the link is off');
+  assert.equal((await app.readDb()).qalbiGrants, undefined, 'no link data is written while off');
+});
+
+// ---------- on: access ----------
+
+test('on: pages redirect to the Qalbi admin panel, API is 401, /sso, health and PWA files stay open', async () => {
+  linkOn();
+  const page = await fetch(base + '/needs.html?x=1', { redirect: 'manual' });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('location'), `${qalbiUrl}/admin/radar?next=${encodeURIComponent('/needs.html?x=1')}`);
+  const home = await fetch(base + '/', { redirect: 'manual' });
+  assert.equal(home.headers.get('location'), `${qalbiUrl}/admin/radar`);
+  const apiCall = await call('GET', '/api/workspace', undefined, { withCookie: false });
+  assert.equal(apiCall.status, 401);
+  assert.equal(apiCall.body.loginUrl, `${qalbiUrl}/admin/radar`);
+  assert.equal((await call('POST', '/api/tasks', {}, { withCookie: false })).status, 401);
+  assert.equal((await fetch(base + '/healthz')).status, 200);
+  for (const file of ['/manifest.webmanifest', '/sw.js', '/apple-touch-icon.png']) assert.notEqual((await fetch(base + file, { redirect: 'manual' })).status, 302, file);
+  assert.equal((await fetch(base + '/login.html', { redirect: 'manual' })).status, 200, 'the fallback sign-in page is served');
+  const status = await call('GET', '/api/auth/status', undefined, { withCookie: false });
+  assert.equal(status.body.authenticated, false);
+  assert.equal(status.body.open, false);
+  assert.equal(status.body.passwordLogin, true);
+  assert.equal((await fetch(base + '/sso', { redirect: 'manual' })).status, 403);
+});
+
+test('SSO: valid token opens a session; expired, bad HMAC, replayed and malformed tokens are refused', async () => {
+  linkOn();
+  const good = token();
+  const ok = await fetch(base + `/sso?t=${good}&next=${encodeURIComponent('/needs.html#qalbi-cases')}`, { redirect: 'manual' });
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.get('location'), '/needs.html#qalbi-cases');
+  const setCookie = ok.headers.get('set-cookie');
+  assert.match(setCookie, /^qalbi_session=[\w-]+; Path=\/; HttpOnly; SameSite=Lax/);
+  cookie = setCookie.split(';')[0];
+  const status = await call('GET', '/api/auth/status');
+  assert.equal(status.body.authenticated, true);
+  assert.equal(status.body.name, 'سارة المالكي');
+  assert.equal(status.body.via, 'qalbi');
+  assert.equal((await call('GET', '/api/workspace')).status, 200);
+  assert.equal((await fetch(base + '/needs.html', { redirect: 'manual', headers: { cookie } })).status, 200);
+
+  const replay = await fetch(base + `/sso?t=${good}`, { redirect: 'manual' });
+  assert.equal(replay.status, 403, 'a nonce is single-use');
+  assert.match(await replay.text(), /استُخدم رابط الدخول/);
+  const expired = await fetch(base + `/sso?t=${token({ exp: Math.floor(Date.now() / 1000) - 120 })}`, { redirect: 'manual' });
+  assert.equal(expired.status, 403);
+  assert.match(await expired.text(), new RegExp(`${qalbiUrl}/admin/radar`));
+  assert.equal((await fetch(base + `/sso?t=${token({}, 'another-secret-of-enough-length-000')}`, { redirect: 'manual' })).status, 403);
+  const [head] = token().split('.');
+  assert.equal((await fetch(base + `/sso?t=${head}.${'A'.repeat(43)}`, { redirect: 'manual' })).status, 403);
+  assert.equal((await fetch(base + '/sso?t=not-a-token', { redirect: 'manual' })).status, 403);
+  // Within the 30 s skew an exp just passed is still accepted; an unsafe next falls back to '/'.
+  const skew = await fetch(base + `/sso?t=${token({ exp: Math.floor(Date.now() / 1000) - 10 })}&next=//evil.example/x`, { redirect: 'manual' });
+  assert.equal(skew.status, 302);
+  assert.equal(skew.headers.get('location'), '/');
+});
+
+test('SSO verification unit: lifetime cap, missing fields, nonce store', () => {
+  const nonces = link.createNonceStore();
+  const now = Date.now();
+  assert.equal(link.verifySsoToken(token({ exp: Math.floor(now / 1000) + 3600 }), SECRET, nonces, now).reason, 'lifetime');
+  assert.equal(link.verifySsoToken(token({ sub: '' }), SECRET, nonces, now).reason, 'malformed');
+  assert.equal(link.verifySsoToken(token({ nonce: 'short' }), SECRET, nonces, now).reason, 'malformed');
+  const t = token();
+  assert.equal(link.verifySsoToken(t, SECRET, nonces, now).ok, true);
+  assert.equal(link.verifySsoToken(t, SECRET, nonces, now).reason, 'replay');
+  assert.equal(link.safeNext('https://evil.example'), '/');
+  assert.equal(link.safeNext('/\\evil.example'), '/');
+  assert.equal(link.safeNext('/gifts.html?q=1'), '/gifts.html?q=1');
+});
+
+test('password login stays a fallback while the link is on; logout ends the session', async () => {
+  linkOn();
+  const login = await call('POST', '/api/auth/login', { password: 'fallback-password-123' }, { withCookie: false });
+  assert.equal(login.status, 200);
+  const passwordCookie = login.headers.get('set-cookie').split(';')[0];
+  const status = await (await fetch(base + '/api/auth/status', { headers: { cookie: passwordCookie } })).json();
+  assert.equal(status.authenticated, true);
+  assert.equal(status.via, 'password');
+  await fetch(base + '/api/auth/logout', { method: 'POST', headers: { cookie: passwordCookie } });
+  assert.equal((await fetch(base + '/api/workspace', { headers: { cookie: passwordCookie } })).status, 401);
+});
+
+// ---------- cases → needs ----------
+
+test('cases pull creates needs, updates them without overwriting team fields, reflects stage changes, never deletes', async () => {
+  linkOn();
+  fake.reset();
+  fake.cases = [caseItem('QC-101'), caseItem('QC-102', { urgent: true }), { code: '', title: 'بلا رمز' }];
+  const first = await call('POST', '/api/qalbi/refresh');
+  assert.equal(first.status, 200);
+  assert.equal(first.body.lastError, '');
+  assert.ok(fake.calls.every(c => c.auth === `Bearer ${SECRET}`));
+  let need = await needByCode('QC-101');
+  assert.equal(need.name, 'حالة QC-101');
+  assert.equal(need.requiredAmount, 50000);
+  assert.equal(need.availableAmount, 10000);
+  assert.equal(need.qalbi.remaining, 40000);
+  assert.equal(need.qalbi.state, 'active');
+  assert.equal(need.qalbi.url, 'https://qalbi.example/cases/QC-101');
+  assert.equal((await app.readDb()).needs.filter(n => n.qalbi).length, 2, 'a case without a code is skipped');
+
+  // The team writes its own fields and tries to change a Qalbi field: only the team field changes.
+  const put = await call('PUT', `/api/needs/${need.id}`, { name: 'اسم آخر', requiredAmount: '1', notes: 'نتابع مع مستشفى الملك فهد', projectOwner: 'نورة' });
+  assert.equal(put.status, 200);
+  assert.equal(put.body.name, 'حالة QC-101');
+  assert.equal(put.body.requiredAmount, 50000);
+  assert.equal(put.body.notes, 'نتابع مع مستشفى الملك فهد');
+
+  fake.cases = [caseItem('QC-101', { raised_halalas: 5_000_000, remaining_halalas: 0, stage: 'funded', stage_label: 'اكتمل التمويل' }), caseItem('QC-102', { stage: 'completed', stage_label: 'تمت العملية' })];
+  await call('POST', '/api/qalbi/refresh');
+  need = await needByCode('QC-101');
+  assert.equal(need.qalbi.state, 'funded');
+  assert.equal(need.qalbi.stageLabel, 'اكتمل التمويل');
+  assert.equal(need.availableAmount, 50000);
+  assert.equal(need.notes, 'نتابع مع مستشفى الملك فهد', 'team notes survive a refresh');
+  assert.equal(need.projectOwner, 'نورة');
+  assert.equal((await needByCode('QC-102')).qalbi.state, 'closed');
+  const activity = (await app.readDb()).activity.filter(a => a.action === 'qalbi-stage');
+  assert.equal(activity.length, 2);
+
+  fake.cases = [caseItem('QC-101', { stage: 'funded' }), caseItem('QC-103')];
+  await call('POST', '/api/qalbi/refresh');
+  const gone = await needByCode('QC-102');
+  assert.ok(gone, 'a case missing from the feed is kept');
+  assert.equal(gone.qalbi.missing, true);
+  assert.equal((await call('DELETE', `/api/needs/${gone.id}`)).status, 409, 'a case need is not deleted by hand');
+  fake.cases = [caseItem('QC-101'), caseItem('QC-102'), caseItem('QC-103')];
+  await call('POST', '/api/qalbi/refresh');
+  assert.equal((await needByCode('QC-102')).qalbi.missing, false);
+});
+
+test('a team need with the same title keeps its own name; the case gets its code beside the title', () => {
+  const db = { needs: [{ id: 'x', name: 'حالة QC-900' }] };
+  link.applyCases(db, { cases: [caseItem('QC-900')] });
+  assert.equal(db.needs.find(n => n.qalbi).name, 'حالة QC-900 (QC-900)');
+  assert.equal(db.needs.find(n => n.id === 'x').name, 'حالة QC-900');
+  assert.throws(() => link.applyCases(db, { nope: true }));
+});
+
+// ---------- grants ----------
+
+async function newGift(extra = {}) {
+  const r = await call('POST', '/api/gifts', { amount: '10000', status: 'مستلم', receivedAt: '2025-06-01', restriction: 'عام', donorName: 'مؤسسة الخير', reference: 'TR-1', ...extra });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return r.body;
+}
+
+test('grants: PUT on allocation to a case, DELETE when removed while pending, status for display', async () => {
+  linkOn();
+  fake.reset();
+  const need = await needByCode('QC-103');
+  const gift = await newGift();
+  const allocated = await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '2500' });
+  assert.equal(allocated.status, 201);
+  const allocation = allocated.body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const puts = fake.calls.filter(c => c.method === 'PUT');
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].path, `/api/radar/grants/a-${allocation.id}`);
+  assert.deepEqual(puts[0].body, { case_code: 'QC-103', amount_halalas: 250000, funder_name: 'مؤسسة الخير', received_on: '2025-06-01', note: 'تخصيص من تبرع مسجل في مرصد قلبي · مرجع TR-1' });
+  let view = (await grantsView()).find(g => g.radar_id === `a-${allocation.id}`);
+  assert.equal(view.label, 'بانتظار اعتماد قلبي');
+  assert.equal(view.amount, 2500);
+  assert.equal(view.needId, need.id);
+
+  // A second flush does not send the same body again.
+  await app.qalbiSync.flush({ force: true });
+  assert.equal(fake.count('PUT', '/api/radar/grants/'), 1);
+
+  // Removed while pending: withdrawn in Qalbi and gone from the outbox.
+  assert.equal((await call('DELETE', `/api/gifts/${gift.id}/allocations/${allocation.id}`)).status, 200);
+  await app.qalbiSync.idle();
+  assert.equal(fake.count('DELETE', `/api/radar/grants/a-${allocation.id}`), 1);
+  assert.equal(fake.grants[`a-${allocation.id}`].status, 'withdrawn');
+  assert.equal((await grantsView()).some(g => g.radar_id === `a-${allocation.id}`), false);
+
+  // Allocations to ordinary needs are never sent.
+  const teamNeed = (await app.readDb()).needs.find(n => !n.qalbi);
+  fake.reset();
+  await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: teamNeed.id, amount: '100' });
+  await app.qalbiSync.idle();
+  assert.equal(fake.calls.length, 0);
+});
+
+test('pledges are never sent; a whole-gift restriction is sent once it is received', async () => {
+  linkOn();
+  fake.reset();
+  const need = await needByCode('QC-101');
+  const pledge = await newGift({ status: 'متعهد به', receivedAt: '', restriction: 'احتياج', needId: need.id, amount: '3000' });
+  await app.qalbiSync.idle();
+  await app.qalbiSync.flush({ force: true });
+  assert.equal(fake.count('PUT', '/api/radar/grants/'), 0, 'a pledge is not sent');
+  assert.equal((await grantsView()).some(g => g.giftId === pledge.id), false);
+  const received = await call('PUT', `/api/gifts/${pledge.id}`, { ...pledge, status: 'مستلم', receivedAt: '2025-07-01' });
+  assert.equal(received.status, 200);
+  await app.qalbiSync.idle();
+  const put = fake.calls.find(c => c.method === 'PUT');
+  assert.equal(put.path, `/api/radar/grants/g-${pledge.id}`);
+  assert.equal(put.body.amount_halalas, 300000);
+});
+
+test('an approved grant cannot be changed or removed from the radar; decisions are read back', async () => {
+  linkOn();
+  fake.reset();
+  const need = await needByCode('QC-101');
+  const gift = await newGift({ donorName: 'شركة الأمل', reference: '' });
+  const allocation = (await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '4000' })).body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const id = `a-${allocation.id}`;
+  Object.assign(fake.grants[id], { status: 'approved', decidedAt: '2026-12-01T10:00:00Z', decidedBy: 'مدير قلبي' });
+  await call('POST', '/api/qalbi/refresh');
+  const view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.label, 'معتمدة في قلبي');
+  assert.equal(view.decidedByName, 'مدير قلبي');
+  const removal = await call('DELETE', `/api/gifts/${gift.id}/allocations/${allocation.id}`);
+  assert.equal(removal.status, 409);
+  assert.match(removal.body.error, /اعتمدت قلبي/);
+  assert.equal((await call('PUT', `/api/gifts/${gift.id}`, { ...gift, donorName: 'اسم جديد' })).status, 409);
+  assert.equal((await call('DELETE', `/api/gifts/${gift.id}`)).status, 409);
+  assert.ok((await app.readDb()).gifts.find(g => g.id === gift.id).allocations.some(a => a.id === allocation.id), 'nothing was changed');
+  assert.equal(fake.count('DELETE', '/api/radar/grants/'), 0);
+});
+
+test('409 from Qalbi (already decided) is shown and never retried blindly', async () => {
+  linkOn();
+  fake.reset();
+  const need = await needByCode('QC-103');
+  const gift = await newGift({ donorName: 'جمعية البر' });
+  const allocation = (await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '700' })).body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const id = `a-${allocation.id}`;
+  Object.assign(fake.grants[id], { status: 'rejected', decidedAt: '2026-12-02T09:00:00Z', decidedBy: 'مدير قلبي' });
+  await call('POST', '/api/qalbi/refresh');
+  assert.equal((await grantsView()).find(g => g.radar_id === id).label, 'مرفوضة');
+  // An edit after the decision reaches Qalbi as a different body: 409.
+  assert.equal((await call('PUT', `/api/gifts/${gift.id}`, { ...gift, donorName: 'جمعية البر الخيرية' })).status, 200);
+  await app.qalbiSync.idle();
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 2);
+  const view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.sync, 'conflict');
+  assert.equal(view.label, 'مرفوضة');
+  assert.match(view.error, /قرار قلبي قائم/);
+  assert.equal(view.retryable, false);
+  await app.qalbiSync.flush({ force: true });
+  await call('POST', '/api/qalbi/refresh');
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 2, 'not retried');
+  assert.equal((await call('POST', `/api/qalbi/grants/${id}/retry`)).status, 409, 'a decided grant is not offered for retry');
+  // A rejected grant may still be removed in the radar; nothing is sent for it.
+  assert.equal((await call('DELETE', `/api/gifts/${gift.id}/allocations/${allocation.id}`)).status, 200);
+  await app.qalbiSync.idle();
+  assert.equal(fake.count('DELETE', `/api/radar/grants/${id}`), 0);
+});
+
+test('failures are queued and retried with backoff, visible in the status, and nothing is lost', async () => {
+  linkOn();
+  fake.reset();
+  fake.failNext = 2;
+  const need = await needByCode('QC-103');
+  const gift = await newGift({ donorName: 'مانح' });
+  const allocation = (await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '900' })).body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const id = `a-${allocation.id}`;
+  let view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.sync, 'failed');
+  assert.equal(view.label, 'لم تُرسل بعد');
+  assert.ok(Date.parse(view.nextAttemptAt) > Date.now(), 'next attempt is in the future');
+  assert.equal((await call('GET', '/api/qalbi')).body.queue.failed, 1);
+  await app.qalbiSync.flush();
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 1, 'not retried before its time');
+  const first = Date.parse(view.nextAttemptAt);
+  await app.qalbiSync.flush({ now: () => new Date(first + 1000) });
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 2);
+  const db = await app.readDb();
+  assert.equal(db.qalbiGrants[id].attempts, 2);
+  assert.ok(link.backoff(2) > link.backoff(1));
+  const retried = await call('POST', `/api/qalbi/grants/${id}/retry`);
+  assert.equal(retried.status, 200);
+  view = retried.body.grants.find(g => g.radar_id === id);
+  assert.equal(view.label, 'بانتظار اعتماد قلبي');
+  assert.equal(fake.grants[id].body.amount_halalas, 90000);
+});
+
+test('a case Qalbi no longer accepts (422) is shown and waits for a deliberate retry', async () => {
+  linkOn();
+  const db = await app.readDb();
+  const need = db.needs.find(n => n.qalbi?.code === 'QC-102');
+  fake.cases = fake.cases.filter(c => c.code !== 'QC-102');
+  fake.reset();
+  const gift = await newGift({ donorName: 'مانح ٢' });
+  const allocation = (await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '50' })).body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const view = (await grantsView()).find(g => g.radar_id === `a-${allocation.id}`);
+  assert.equal(view.sync, 'blocked');
+  assert.match(view.error, /غير منشورة/);
+  assert.equal(view.retryable, true);
+  await app.qalbiSync.flush({ force: true });
+  assert.equal(fake.count('PUT', '/api/radar/grants/'), 1);
+});
+
+test('link is off with a secret shorter than 32 characters, or a non-https remote URL', () => {
+  assert.equal(link.config({ QALBI_RADAR_SECRET: 'x'.repeat(31), QALBI_URL: 'https://qalbi.example' }).on, false);
+  assert.equal(link.config({ QALBI_RADAR_SECRET: 'x'.repeat(32), QALBI_URL: 'https://qalbi.example/' }).url, 'https://qalbi.example');
+  assert.equal(link.config({ QALBI_RADAR_SECRET: 'x'.repeat(32), QALBI_URL: 'http://qalbi.example' }).on, false);
+  assert.equal(link.config({ QALBI_RADAR_SECRET: 'x'.repeat(32), QALBI_URL: 'not a url' }).on, false);
+});
+
+test('400 and 413 are permanent (shown, not retried); a grant withdrawn in Qalbi but still allocated is reopened', async () => {
+  linkOn();
+  fake.reset();
+  const need = await needByCode('QC-103');
+  fake.forceNext = [400, { error: 'bad_request' }];
+  const gift = await newGift({ donorName: 'مانح ٣' });
+  const allocation = (await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '60' })).body.allocations.at(-1);
+  await app.qalbiSync.idle();
+  const id = `a-${allocation.id}`;
+  let view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.sync, 'blocked');
+  assert.equal(view.label, 'لم تقبلها قلبي');
+  await app.qalbiSync.flush({ force: true });
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 1, 'not retried on its own');
+  const retried = await call('POST', `/api/qalbi/grants/${id}/retry`);
+  assert.equal(retried.body.grants.find(g => g.radar_id === id).label, 'بانتظار اعتماد قلبي');
+  fake.grants[id].status = 'withdrawn';
+  await call('POST', '/api/qalbi/refresh');
+  assert.equal(fake.count('PUT', `/api/radar/grants/${id}`), 3, 'reopened with a PUT');
+  assert.equal(fake.grants[id].status, 'pending');
+  fake.forceNext = [413, { error: 'too_large' }];
+  await call('PUT', `/api/gifts/${gift.id}`, { ...gift, donorName: 'مانح ٣ المعدل' });
+  await app.qalbiSync.idle();
+  view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.sync, 'blocked');
+  assert.match(view.error, /أكبر من المسموح/);
+});
+
+test('the secret and grant data stay on the server: not in client responses, not in logs', async () => {
+  linkOn();
+  const status = await call('GET', '/api/qalbi');
+  assert.ok(!JSON.stringify(status.body).includes(SECRET));
+  const ws = (await call('GET', '/api/workspace')).body;
+  assert.equal(ws.qalbiGrants, undefined);
+  const lines = [], { log, error } = console;
+  console.log = (...a) => lines.push(a.join(' '));
+  console.error = (...a) => lines.push(a.join(' '));
+  process.env.LOG_SILENT = '0';
+  try {
+    fake.failNext = 1;
+    const need = await needByCode('QC-101');
+    const gift = await newGift({ donorName: 'متبرع لا يظهر في السجل' });
+    await call('POST', `/api/gifts/${gift.id}/allocations`, { needId: need.id, amount: '10' });
+    await app.qalbiSync.idle();
+    await call('POST', '/api/qalbi/refresh');
+    await fetch(base + `/sso?t=${token()}`, { redirect: 'manual' });
+  } finally { console.log = log; console.error = error; process.env.LOG_SILENT = '1'; }
+  const all = lines.join('\n');
+  assert.ok(lines.some(l => l.includes('qalbi_grants_flushed')));
+  assert.ok(!all.includes(SECRET), 'secret never logged');
+  assert.ok(!all.includes('متبرع لا يظهر في السجل'), 'donor names never logged');
+  assert.ok(!/t=[\w-]+\.[\w-]+/.test(all), 'tokens never logged');
+});

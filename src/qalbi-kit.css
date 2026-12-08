@@ -416,3 +416,33 @@
   :root .q-howto>summary,:root .q-about-inline>summary,:root .today-notification-details>summary{min-height:44px;display:flex;align-items:center}
   :root .answer-list .action-group .button{min-height:44px}
 }
+
+/* Qalbi ⇄ Radar link: cases from the Qalbi platform, grant decisions, sign-in and the signed-in account. */
+.q-figures.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 12px}
+.qalbi-sync-line{margin:-4px 0 10px;font-size:13px;color:var(--muted)}
+.qalbi-cases .need-list{display:grid;gap:10px}
+.qalbi-case.is-done{background:var(--sand)}
+.qalbi-case .q-chip-row{margin-top:-2px}
+.qalbi-grants{display:grid;gap:6px;padding:10px 12px;border-radius:16px;background:var(--mint)}
+.qalbi-grants h4{margin:0;font-size:13px;font-weight:800;color:var(--teal)}
+.qalbi-grant-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding-top:6px;border-top:1px solid var(--line)}
+.qalbi-grants h4+.qalbi-grant-row{padding-top:0;border-top:0}
+.qalbi-grant-what{display:grid;line-height:1.5;min-width:0}
+.qalbi-grant-what strong{font-size:14px;color:var(--ink)}
+.qalbi-grant-what small,.qalbi-grant-note{font-size:12px;color:var(--muted)}
+.qalbi-grant-note{flex-basis:100%}
+.qalbi-retry{padding:0}
+.qalbi-done{margin-top:10px}
+.sign-out-link{min-height:44px;min-width:44px;padding:0 10px;border:0;border-radius:12px;background:none;color:var(--coral);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.sign-out-link:hover,.sign-out-link:focus-visible{background:var(--coral-bg)}
+.sheet-account{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.sheet-account span{display:grid;line-height:1.4}
+.sheet-account small{font-size:12px;color:var(--muted)}
+:root .loading-page.sign-in-page a.sign-in-qalbi{min-height:48px;padding:0 26px;margin-top:12px;border-radius:999px;background:#fff;color:#0B5D57;font-weight:800}
+.sign-in-password{margin-top:10px;color:#fff}
+.sign-in-password summary{min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:rgba(255,255,255,.85);font-size:14px}
+.sign-in-password form{display:grid;gap:10px;width:min(320px,80vw);margin:6px auto 0;text-align:start}
+.sign-in-password .form-field{color:#fff}
+.sign-in-password input{min-height:44px}
+@media (max-width:560px){.q-figures.three{gap:6px}.qalbi-grant-row{align-items:flex-start}}
+:root .card.qalbi-cases>.need-list,:root .qalbi-cases .qalbi-done .need-list{padding:0}
