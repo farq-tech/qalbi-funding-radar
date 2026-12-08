@@ -77,3 +77,19 @@ test('giftsForNeed finds direct and allocated gifts', () => {
   assert.equal(g.giftsForNeed([a, b], 'n1').length, 2);
   assert.equal(g.giftsForNeed([a, b], 'n2').length, 0);
 });
+
+test('an edit never drops allocations: no switch to a need restriction, no return to pledge while allocated', () => {
+  let gift = ok({ amount: 1000, receivedAt: '2026-12-01' });
+  gift = g.allocate(gift, { needId: 'n2', amount: 300 }, needs).gift;
+  assert.match(g.normalizeGift({ restriction: 'احتياج', needId: 'n1' }, { needs, previous: gift }).error, /قيد/);
+  assert.match(g.normalizeGift({ status: 'متعهد به' }, { needs, previous: gift }).error, /متعهد/);
+  assert.equal(ok({ notes: 'تعديل' }, { previous: gift }).allocations.length, 1);
+});
+
+test('a received gift cannot be dated in the future (Riyadh day); a pledge with a planned date can', () => {
+  const now = new Date('2026-12-07T22:30:00Z'); // already 8 December in Riyadh
+  assert.ok(g.normalizeGift({ amount: 10, receivedAt: '2026-12-08' }, { needs, now }).value);
+  assert.match(g.normalizeGift({ amount: 10, receivedAt: '2026-12-09' }, { needs, now }).error, /المستقبل/);
+  assert.ok(g.normalizeGift({ amount: 10, status: 'متعهد به', receivedAt: '2027-01-01' }, { needs, now }).value);
+  assert.equal(g.parseAmount('۱۲۰۰'), 1200);
+});

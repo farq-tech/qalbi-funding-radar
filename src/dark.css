@@ -9,15 +9,12 @@
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid hsl(171,20%,34%)}
 .sidebar{background:hsl(168,20%,10%)}
 .brand img{background:hsl(168,20%,10%)}
-.workspace-label{color:hsl(168,6%,63%)}
 .side-nav a{color:hsl(168,10%,71%)}
 .side-nav a:hover{background:hsl(168,20%,13%)}
 .topbar{background:hsla(168,20%,10%,0.92)}
-.breadcrumbs{color:hsl(168,6%,63%)}
-.search-box{background:hsl(168,20%,10%);color:hsl(168,6%,63%)}
+.search-box{background:hsl(168,20%,10%)}
 .search-box:focus-within{border-color:hsl(170,20%,33%)}
 .search-box input::placeholder{color:hsl(168,6%,59%)}
-.search-box button,.icon-button{color:hsl(168,7%,67%)}
 .logout-desktop{color:hsl(168,8%,70%)}
 .page-title h1{color:hsl(178,42%,93%)}
 .button{background:hsl(168,20%,10%)}
@@ -27,16 +24,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .notice.red{border-color:hsl(5,20%,25%)}
 .notice.green{border-color:hsl(145,20%,25%)}
 .stat-card{background:hsl(168,20%,10%)}
-.stat-heading{color:hsl(168,7%,67%)}
 .stat-card>strong{color:hsl(180,31%,93%)}
-.stat-card small{color:hsl(168,6%,66%)}
 .card{background:hsl(168,20%,10%)}
 .card-header{border-bottom:1px solid hsl(165,12%,23%)}
 .card-header h2{color:hsl(178,32%,92%)}
-.card-header p{color:hsl(168,6%,64%)}
 .priority-row,.deadline-row,.open-orgs>a{border-bottom:1px solid hsl(165,12%,23%)}
 .priority-row strong,.deadline-row strong,.open-orgs strong{color:hsl(178,30%,91%)}
-.priority-row small,.deadline-row small,.open-orgs small{color:hsl(168,6%,65%)}
 .tag{background:hsl(168,20%,14%);color:hsl(168,7%,69%)}
 .tag.amber{background:hsl(42,35%,17%)}
 .tag.blue{background:hsl(168,20%,14%);color:hsl(210,41%,82%)}
@@ -44,46 +37,32 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .deadline-date{background:hsl(168,20%,13%)}
 .deadline-row>svg{color:hsl(168,6%,62%)}
 .compact-row{border-bottom:1px solid hsl(165,12%,23%)}
-.compact-row small{color:hsl(168,6%,65%)}
 .status-dot{background:hsl(42,35%,36%)}
 .readiness-alert{background:hsl(168,20%,12%);border:1px solid hsl(160,15%,23%)}
 .alert-mark{background:hsl(42,35%,17%)}
 .readiness-alert p{color:hsl(168,8%,69%)}
-.empty-state{color:hsl(168,6%,67%)}
-.page-footer{color:hsl(168,6%,62%)}
-.page-footer span[lang="en"]{color:hsl(168,7%,67%)}
 .filter-panel{background:hsl(168,20%,10%)}
 .filter-panel select,.filter-panel>select{background:hsl(168,20%,10%);color:hsl(168,12%,74%)}
-.filter-count{color:hsl(168,7%,67%)}
 .org-card,.window-card,.application-card,.opportunity-card,.record-card,.need-card,.requirement-card{background:hsl(168,20%,10%)}
 .org-title-line>a,.window-card-head a,.application-head a{color:hsl(177,59%,90%)}
 .org-main p{color:hsl(168,12%,73%)}
-.org-main>small{color:hsl(168,6%,65%)}
-.org-meta small,.window-details small{color:hsl(168,6%,64%)}
-.window-card-head small,.application-head small,.record-heading p{color:hsl(168,6%,66%)}
 .window-card>p{color:hsl(168,8%,70%)}
 .window-details{border-top:1px solid hsl(165,12%,23%);border-bottom:1px solid hsl(165,12%,23%)}
 .application-fields label,.opportunity-track label,.inline-form label{color:hsl(168,8%,70%)}
 .application-fields input,.application-fields select,.opportunity-track input,.opportunity-track select,.inline-form input,.inline-form select,.form-field input,.form-field select,.form-field textarea,.login-panel input{background:hsl(168,20%,10%)}
 .opportunity-heading h3{color:hsl(178,35%,91%)}
 .opportunity-excerpt{color:hsl(168,8%,70%)}
-.opportunity-meta{color:hsl(168,6%,65%)}
 .opportunity-track{border-top:1px solid hsl(165,12%,23%)}
 .source-disclosure summary{color:hsl(168,12%,78%)}
 .source-row{border-top:1px solid hsl(165,12%,23%)}
-.source-row small{color:hsl(168,6%,65%)}
 .record-card h3,.need-card h3{color:hsl(178,29%,91%)}
-.record-meta{color:hsl(168,7%,67%)}
 .record-notes{color:hsl(168,8%,70%)}
-.amount-row{color:hsl(168,6%,66%)}
 .amount-row strong{color:hsl(168,12%,80%)}
 .progress{background:hsl(160,8%,16%)}
 .form-field{color:hsl(168,9%,70%)}
 .modal{background:hsl(168,20%,10%)}
-.requirement-card summary small{color:hsl(168,6%,65%)}
 .requirement-card ul,.clean-list{color:hsl(168,11%,73%)}
 .detail-grid>div,.summary-list>div{background:hsl(168,20%,12%);border:1px solid hsl(165,12%,23%)}
-.detail-grid small,.summary-list dt{color:hsl(168,6%,65%)}
 .detail-grid strong,.summary-list dd{color:hsl(178,26%,90%)}
 .login-panel{background:hsl(168,20%,10%)}
 .login-panel>img{background:hsl(168,20%,10%)}
@@ -93,7 +72,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(max-width:840px){.org-meta{border-block:1px solid hsl(165,12%,23%)}}
 @media(max-width:840px){.modal-actions{background:hsl(168,20%,10%)}}
 @media(max-width:840px){.mobile-nav{background:hsla(168,20%,10%,0.97)}}
-@media(max-width:840px){.mobile-nav>a,.mobile-nav>button{color:hsl(168,6%,66%)}}
 @media(max-width:840px){.more-sheet{background:hsl(168,20%,10%)}}
 @media(max-width:840px){.sheet-handle{background:hsl(160,6%,20%)}}
 @media(max-width:840px){.sheet-links a{background:hsl(168,20%,12%);color:hsl(168,12%,76%)}}
@@ -114,7 +92,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .setup-step:hover{border-color:hsl(169,20%,29%);background:hsl(168,20%,11%)}
 .setup-step-marker{background:hsl(168,20%,15%);color:hsl(168,10%,70%)}
 .setup-step-copy strong{color:hsl(168,12%,80%)}
-.setup-step-copy small{color:hsl(168,6%,66%)}
 .window-method{border-top:1px solid hsl(165,12%,23%)}
 .filter-select-label{color:hsl(168,12%,73%)}
 .application-guide{border:1px solid hsl(162,20%,24%);background:linear-gradient(135deg,hsl(168,20%,12%),hsl(168,20%,10%))}
@@ -133,16 +110,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pathway-card{border:1px solid hsl(158,17%,24%);background:hsl(168,20%,11%)}
 .pathway-heading strong{color:hsl(175,35%,91%)}
 .pathway-card p{color:hsl(168,12%,73%)}
-.pathway-card>small{color:hsl(168,6%,66%)}
 .application-guide .guide-requirements>li{border:1px solid hsl(163,18%,23%);background:hsl(168,20%,11%)}
 .guide-requirements>li>span{color:hsl(168,12%,76%)}
-.guide-requirements>li>small{color:hsl(168,6%,66%)}
 .queue-status-summary{border-bottom:1px solid hsl(165,12%,23%)}
 .queue-status-summary>small{color:hsl(168,8%,69%)}
 .pathway-card{border:1px solid hsl(158,17%,24%);background:hsl(168,20%,11%)}
 .pathway-heading strong{color:hsl(175,35%,91%)}
 .pathway-card p{color:hsl(168,12%,73%)}
-.pathway-card>small{color:hsl(168,6%,66%)}
 .opportunity-fit{background:hsl(168,20%,13%);color:hsl(168,12%,76%)}
 .opportunity-fit strong{color:hsl(174,60%,89%)}
 .opportunity-fit small{color:hsl(168,9%,69%)}
@@ -154,13 +128,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .document-archive-row strong{color:hsl(168,12%,78%)}
 .org-meta>span{border:1px solid hsl(165,20%,23%);background:hsl(168,20%,12%)}
 .org-actions{border-top:1px solid hsl(165,12%,23%)}
-.page-footer{color:hsl(168,7%,66%)}
 .page-footer span[lang="en"]{color:hsl(168,9%,70%)}
 .opportunity-project-link{border:1px solid hsl(163,20%,25%);background:hsl(168,20%,12%)}
 .opportunity-project-link label{color:hsl(174,30%,88%)}
 .opportunity-project-link select{border:1px solid hsl(164,20%,27%);background:hsl(168,20%,10%);color:hsl(174,27%,90%)}
 .opportunity-project-link>span{color:hsl(168,12%,73%)}
-.opportunity-project-link>small{color:hsl(168,7%,65%)}
 .linked-project-snapshot{background:hsl(168,20%,10%);border:1px solid hsl(158,20%,24%)}
 .linked-project-snapshot strong{color:hsl(174,36%,90%)}
 .linked-project-snapshot span,.linked-project-snapshot small{color:hsl(168,8%,69%)}
@@ -194,23 +166,18 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 @media(max-width:840px){.card-header{background:linear-gradient(110deg,hsl(168,20%,10%),hsl(168,20%,12%))}}
 .today-action-row{border-bottom:1px solid hsl(165,12%,23%)}
 .today-action-copy>strong{color:hsl(178,30%,91%)}
-.today-action-copy>small{color:hsl(168,6%,66%)}
 .today-deadline{border-bottom:1px solid hsl(165,12%,23%)}
 .today-deadline time{color:hsl(168,8%,69%)}
-.today-deadline small{color:hsl(168,7%,67%)}
 .today-deadline strong{color:hsl(176,26%,90%)}
 .today-deadline svg{color:hsl(168,6%,63%)}
 .today-readiness>div{border:1px solid hsl(163,18%,23%);background:hsl(168,20%,11%)}
 .today-readiness strong{color:hsl(175,35%,91%)}
-.today-readiness small{color:hsl(168,7%,67%)}
 .today-monitor>span{border-inline-end:1px solid hsl(160,16%,23%)}
 .today-monitor strong{color:hsl(175,31%,91%)}
-.today-monitor small{color:hsl(168,6%,66%)}
 .today-notification-row{border-bottom:1px solid hsl(165,12%,23%)}
 .today-notification-icon{background:hsl(168,20%,13%)}
 .today-notification-icon.is-attention{background:hsl(168,20%,14%)}
 .today-notification-copy>strong{color:hsl(176,26%,90%)}
-.today-notification-copy>small{color:hsl(168,7%,67%)}
 .today-notification-details{color:hsl(168,8%,70%)}
 .today-notification-details>summary{color:hsl(168,10%,69%)}
 .opportunity-tracking{border:1px solid hsl(157,17%,24%);background:hsl(168,20%,11%)}

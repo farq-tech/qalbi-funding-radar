@@ -49,3 +49,14 @@ test('postgres store imports the volume file once and never overwrites newer dat
     fs.rmSync(dir, { recursive: true });
   }
 });
+
+test('an unreachable database gives the team a plain Arabic 503, never the driver message', async () => {
+  const dir = tempDir();
+  process.env.LOG_SILENT = '1';
+  const s = createStore({ dataDir: dir, databaseUrl: 'postgres://radar:unused@127.0.0.1:1/radar' });
+  for (const call of [() => s.readRaw('workspace'), () => s.writeRaw('workspace', '{}')]) {
+    await assert.rejects(call, error => error.status === 503 && /قاعدة البيانات/.test(error.message) && !/127\.0\.0\.1|ECONNREFUSED/.test(error.message));
+  }
+  await s.close();
+  fs.rmSync(dir, { recursive: true });
+});

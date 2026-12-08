@@ -44,9 +44,19 @@ let backupRunning = false;
 
 function readDonors() { return loadDonors(DATA_DIR); }
 
+// Text larger than this is gzipped when the browser accepts it (the opportunities list and the bundle are large).
+const COMPRESS_MIN_BYTES=1024;
+function acceptsGzip(req) { return /\bgzip\b/i.test(String(req?.headers?.['accept-encoding']||'')); }
+function maybeGzip(req,body,headers) {
+  if(!acceptsGzip(req)||body==null)return {body,headers};
+  const buffer=Buffer.isBuffer(body)?body:Buffer.from(String(body));
+  if(buffer.length<COMPRESS_MIN_BYTES)return {body,headers};
+  return {body:zlib.gzipSync(buffer,{level:6}),headers:{...headers,'Content-Encoding':'gzip','Vary':'Accept-Encoding'}};
+}
 function send(res, status, body, headers={}) {
-  res.writeHead(status, {'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store',...headers});
-  res.end(body);
+  const out=/^(?:application\/json|text\/)/.test(String(headers['Content-Type']||''))?maybeGzip(res.req,body,headers):{body,headers};
+  res.writeHead(status, {'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store',...out.headers});
+  res.end(out.body);
 }
 function json(res,status,data,headers={}) { send(res,status,JSON.stringify(data),{'Content-Type':'application/json; charset=utf-8',...headers}); }
 function cookieOptions(req,maxAge) {
@@ -151,7 +161,8 @@ async function createBackup({force=false}={}) {
   try {
     await fs.mkdir(BACKUP_DIR,{recursive:true,mode:0o700});
     const date=new Date(), name=backupName(date), existing=await listBackups();
-    if(!force&&existing.some(item=>item.createdAt.slice(0,10)===date.toISOString().slice(0,10)))return {created:false,...existing.find(item=>item.createdAt.slice(0,10)===date.toISOString().slice(0,10))};
+    const sameDay=item=>riyadhDate(new Date(item.createdAt))===riyadhDate(date);
+    if(!force&&existing.some(sameDay))return {created:false,...existing.find(sameDay)};
     await dbQueue;
     const [workspace,opportunityMonitor,donors]=await Promise.all([
       readDb(),monitor.getBackupData(),readDonors()
@@ -186,7 +197,18 @@ function canonicalTaskTarget(type,id) {
   if(type==='فرصة مرصودة'&&/^[a-f\d]{20}$/i.test(value))return `monitored-opportunity-${value.toLowerCase()}`;
   return '';
 }
-function validAmount(value) { return value===''||value===null||value===undefined?null:(Number.isFinite(Number(value))&&Number(value)>=0?Number(value):NaN); }
+/**
+ * A non-negative amount: null when empty, NaN when not a plain number. Arabic digits and thousands
+ * separators are accepted; money is kept to halalas (2 decimals) so totals never drift.
+ */
+function validAmount(value,{money=true}={}) {
+  if(value===null||value===undefined)return null;
+  if(typeof value==='number')return Number.isFinite(value)&&value>=0&&value<=1e12?(money?Math.round(value*100)/100:value):NaN;
+  const raw=core.latinDigits(String(value)).replace(/[,٬\s]/g,'').replace('٫','.');
+  if(!raw)return null;
+  if(!/^\d+(?:\.\d+)?$/.test(raw)||Number(raw)>1e12)return NaN;
+  return money?Math.round(Number(raw)*100)/100:Number(raw);
+}
 function conflict(message,extra={}) { return Object.assign(new Error(message),{status:409,extra}); }
 function newRecord(body, fields) { const item={id:crypto.randomUUID(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}; for(const [key,max] of Object.entries(fields))item[key]=text(body[key],max); return item; }
 function requestPath(req) { try{return decodeURIComponent(new URL(req.url,'http://localhost').pathname)}catch{return null} }
@@ -260,7 +282,7 @@ function donorWindow(donor) {
 function caseFields(b) {
   const values={};
   if(Object.hasOwn(b,'costPerCase')){const v=validAmount(b.costPerCase);if(Number.isNaN(v))return {error:'تكلفة الحالة يجب أن تكون رقمًا.'};if(v!==null&&!(text(b.costSource,500)&&validDate(b.costSourceCheckedAt)&&text(b.costSourceCheckedAt,10)))return {error:'تكلفة الحالة تحتاج مصدر التكلفة وتاريخ التحقق.'};values.costPerCase=v;}
-  if(Object.hasOwn(b,'caseCount')){const v=validAmount(b.caseCount);if(Number.isNaN(v)||(v!==null&&!Number.isInteger(v)))return {error:'عدد الحالات يجب أن يكون عددًا صحيحًا.'};values.caseCount=v;}
+  if(Object.hasOwn(b,'caseCount')){const v=validAmount(b.caseCount,{money:false});if(Number.isNaN(v)||(v!==null&&!Number.isInteger(v)))return {error:'عدد الحالات يجب أن يكون عددًا صحيحًا.'};values.caseCount=v;}
   return {values};
 }
 /** Platform target and raised amounts: numbers; a raised amount needs its check date. */
@@ -636,7 +658,7 @@ async function api(req,res,pathName) {
     const result=await mutateDb(db=>{const i=db.partners.findIndex(x=>x.id===partnerMatch[1]);if(i<0)return null;const old=db.partners[i];if(db.partners.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد شريك آخر بالاسم نفسه.');const amounts=partnerAmounts(b);if(amounts.error)throw Object.assign(new Error(amounts.error),{status:400});db.partners[i]={...old,...pickFields(b,{name:160,contactName:120,contactRole:100,channel:80,lastContact:10,provided:500,nextFollowup:10,need:160,status:80,notes:2000,kind:60,listingUrl:500,raisedCheckedAt:10},old),...amounts.values,id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString()};ws.addActivity(db,{type:'partner',id:old.id,action:'update',summary:db.partners[i].name});return db.partners[i];});
     return result?json(res,200,result):json(res,404,{error:'السجل غير موجود.'});
   }
-  if(partnerMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const n=db.partners.length;db.partners=db.partners.filter(x=>x.id!==partnerMatch[1]);return n!==db.partners.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'السجل غير موجود.'});}
+  if(partnerMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const removed=db.partners.find(x=>x.id===partnerMatch[1]);if(!removed)return false;db.partners=db.partners.filter(x=>x.id!==partnerMatch[1]);ws.addActivity(db,{type:'partner',id:removed.id,action:'delete',summary:removed.name});return true;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'السجل غير موجود.'});}
 
   if(pathName==='/api/tasks'&&req.method==='GET')return json(res,200,(await readDb()).tasks);
   if(pathName==='/api/tasks'&&req.method==='POST') {
@@ -670,7 +692,7 @@ async function api(req,res,pathName) {
     const result=await mutateDb(db=>{const i=db.tasks.findIndex(x=>x.id===taskMatch[1]);if(i<0)return null;const old=db.tasks[i],now=new Date().toISOString();const next={...old,...pickFields(b,{title:180,relatedType:30,relatedId:80,dueDate:10,owner:100,status:50,notes:2000},old),id:old.id,createdAt:old.createdAt,updatedAt:now};if(!next.status)next.status='جديدة';next.completedAt=next.status==='مكتملة'?(old.status==='مكتملة'&&old.completedAt?old.completedAt:now):'';next.history=ws.trackHistory(old,next,['status','owner','dueDate']);db.tasks[i]=next;ws.addActivity(db,{type:'task',id:old.id,action:'update',summary:`${next.title} · ${next.status}`});return next;});
     return result?json(res,200,result):json(res,404,{error:'المهمة غير موجودة.'});
   }
-  if(taskMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const n=db.tasks.length;db.tasks=db.tasks.filter(x=>x.id!==taskMatch[1]);return n!==db.tasks.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'المهمة غير موجودة.'});}
+  if(taskMatch&&req.method==='DELETE') {const ok=await mutateDb(db=>{const removed=db.tasks.find(x=>x.id===taskMatch[1]);if(!removed)return false;db.tasks=db.tasks.filter(x=>x.id!==taskMatch[1]);ws.addActivity(db,{type:'task',id:removed.id,action:'delete',summary:removed.title});return true;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'المهمة غير موجودة.'});}
 
 
   // Restricted donations (lib/gifts.js): each gift keeps the donor's condition and where its money went.
@@ -715,7 +737,7 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/needs'&&req.method==='GET')return json(res,200,(await readDb()).needs);
   if(pathName==='/api/needs/import-qalbi-store'&&req.method==='POST') {
-    const sourceUrl='https://qalbi-store.sa/latest-products',checkedAt=new Date().toISOString().slice(0,10);
+    const sourceUrl='https://qalbi-store.sa/latest-products',checkedAt=riyadhDate();
     const catalog=[
       ['مشروع عمليات جراحة القلب','مشروع صحي · المتجر الإلكتروني','مشروع تبرع منشور في متجر جمعية قلبي لدعم عمليات جراحة القلب. نطاق التنفيذ، الفجوة الحالية، ومؤشرات المشروع تحتاج تأكيدًا من الفريق.','ظاهر في المتجر عند الرصد؛ تأكيد الاستمرار مطلوب'],
       ['مشروع عيادة القلب الاستشارية','مشروع صحي · المتجر الإلكتروني','مشروع تبرع منشور في متجر جمعية قلبي لدعم عيادة القلب الاستشارية. نطاق التنفيذ، الفجوة الحالية، ومؤشرات المشروع تحتاج تأكيدًا من الفريق.','ظاهر في المتجر عند الرصد؛ تأكيد الاستمرار مطلوب'],
@@ -756,7 +778,7 @@ async function api(req,res,pathName) {
     const result=await mutateDb(db=>{const i=db.needs.findIndex(x=>x.id===needMatch[1]);if(i<0)return null;const old=db.needs[i];Object.assign(old,perCase.values);if(db.needs.some((x,index)=>index!==i&&normalizeName(x.name)===normalizeName(b.name)))throw conflict('يوجد مشروع آخر بالاسم نفسه.');db.needs[i]={...old,...pickFields(b,{name:180,category:100,unit:40,projectSummary:2000,targetBeneficiaries:500,expectedImpact:1000,duration:120,budgetBreakdown:2000,costSource:500,costSourceCheckedAt:10,availableAmountSource:500,availableAmountCheckedAt:10,serviceProvider:240,serviceCapacity:240,projectOwner:180,historicalBudgetYear:10,historicalBudgetReference:1600,historicalBudgetSource:1000,notes:2000,sourceUrl:1000,sourceStatus:100,sourceCheckedAt:40},old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString(),requiredAmount:Object.hasOwn(b,'requiredAmount')?required:old.requiredAmount??null,availableAmount:Object.hasOwn(b,'availableAmount')?available:old.availableAmount??null};ws.addActivity(db,{type:'need',id:old.id,action:'update',summary:db.needs[i].name});return db.needs[i];});
     return result?json(res,200,result):json(res,404,{error:'الاحتياج غير موجود.'});
   }
-  if(needMatch&&req.method==='DELETE') {const held=giftsLib.giftsForNeed((await readDb()).gifts,needMatch[1]);if(held.length)return json(res,409,{error:`على هذا الاحتياج ${held.length} تبرع مقيد؛ ألغِ تخصيصاتها أو انقلها قبل حذفه، حفاظًا على شرط المتبرع.`});const ok=await mutateDb(db=>{if(giftsLib.giftsForNeed(db.gifts,needMatch[1]).length)throw conflict('على هذا الاحتياج تبرعات مقيدة.');const n=db.needs.length;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);return n!==db.needs.length;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
+  if(needMatch&&req.method==='DELETE') {const held=giftsLib.giftsForNeed((await readDb()).gifts,needMatch[1]);if(held.length)return json(res,409,{error:`على هذا الاحتياج ${held.length===2?'تبرعان مقيدان':`${held.length} ${held.length===1?'تبرع مقيد':held.length<=10?'تبرعات مقيدة':'تبرعًا مقيدًا'}`}؛ ألغِ تخصيصاتها أو انقلها قبل حذفه، حفاظًا على شرط المتبرع.`});const ok=await mutateDb(db=>{if(giftsLib.giftsForNeed(db.gifts,needMatch[1]).length)throw conflict('على هذا الاحتياج تبرعات مقيدة.');const removed=db.needs.find(x=>x.id===needMatch[1]);if(!removed)return false;db.needs=db.needs.filter(x=>x.id!==needMatch[1]);ws.addActivity(db,{type:'need',id:removed.id,action:'delete',summary:removed.name});return true;});return ok?json(res,200,{deleted:true}):json(res,404,{error:'الاحتياج غير موجود.'});}
 
   const documentFields={category:120,displayName:180,periodLabel:40,url:1000,issuedDate:10,expiresAt:10,status:30,notes:1500,donationReportsStatus:30};
   const documentKey=doc=>`${normalizeName(doc.category)}|${normalizeName(doc.displayName)}|${normalizeName(doc.periodLabel)}`;
@@ -808,7 +830,7 @@ async function api(req,res,pathName) {
     const saved=await mutateDb(db=>{db.documents=db.documents||[];const i=db.documents.findIndex(x=>x.id===documentMatch[1]);if(i<0)return null;const old=db.documents[i];const next={...old,...pickFields(b,documentFields,old),id:old.id,createdAt:old.createdAt,updatedAt:new Date().toISOString()};if(db.documents.some((x,index)=>index!==i&&documentKey(x)===documentKey(next)))throw conflict('توجد وثيقة أخرى بالاسم والفترة نفسيهما.');db.documents[i]=next;ws.addActivity(db,{type:'document',id:old.id,action:'update',summary:next.displayName});return next;});
     return saved?json(res,200,saved):json(res,404,{error:'الوثيقة غير موجودة.'});
   }
-  if(documentMatch&&req.method==='DELETE') {const removed=await mutateDb(db=>{db.documents=db.documents||[];const doc=db.documents.find(x=>x.id===documentMatch[1]);db.documents=db.documents.filter(x=>x.id!==documentMatch[1]);return doc||null;});if(removed?.file?.stored)await retireFile(removed.file.stored);const ok=Boolean(removed);return ok?json(res,200,{deleted:true}):json(res,404,{error:'الوثيقة غير موجودة.'});}
+  if(documentMatch&&req.method==='DELETE') {const removed=await mutateDb(db=>{db.documents=db.documents||[];const doc=db.documents.find(x=>x.id===documentMatch[1]);db.documents=db.documents.filter(x=>x.id!==documentMatch[1]);if(doc)ws.addActivity(db,{type:'document',id:doc.id,action:'delete',summary:doc.displayName});return doc||null;});if(removed?.file?.stored)await retireFile(removed.file.stored);const ok=Boolean(removed);return ok?json(res,200,{deleted:true}):json(res,404,{error:'الوثيقة غير موجودة.'});}
 
   if(pathName==='/api/monitor/refresh'&&req.method==='POST') {
     const body=await bodyJson(req);let sourceIds=null;
@@ -826,7 +848,8 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/opportunities'&&req.method==='GET') {
     const [opportunities,db,sourceStates]=await Promise.all([monitor.getOpportunities(),readDb(),monitor.getSourceStates()]);
-    return json(res,200,opportunities.map(item=>{
+    // previousVersions (title/URL history) and summaryOf are kept in the monitor state and backups; the page does not use them.
+    return json(res,200,opportunities.map(({previousVersions,summaryOf,...item})=>{
       const record=db.opportunityApplications?.[item.id];
       const view=record?.windowStatus?{...item,windowStatus:record.windowStatus,windowVerifiedBy:record.windowVerifiedBy,windowVerifiedAt:record.windowVerifiedAt}:item;
       return {...view,detectedWindowStatus:item.windowStatus||'يحتاج تحقق',verification:monitoredVerification(item,record,sourceStates)};
@@ -943,6 +966,21 @@ async function api(req,res,pathName) {
   return json(res,404,{error:'المسار غير موجود.'});
 }
 
+// Built files do not change while the server runs; their gzipped form is made once per file.
+const gzippedStatic=new Map();
+async function staticContent(target,gzip) {
+  if(!gzip)return {body:await fs.readFile(target),gzip:false};
+  const info=await fs.stat(target),key=`${target}|${info.mtimeMs}|${info.size}`;
+  let body=gzippedStatic.get(key);
+  if(!body){
+    const raw=await fs.readFile(target);
+    if(raw.length<COMPRESS_MIN_BYTES)return {body:raw,gzip:false};
+    body=zlib.gzipSync(raw,{level:9});
+    if(gzippedStatic.size>200)gzippedStatic.clear();
+    gzippedStatic.set(key,body);
+  }
+  return {body,gzip:true};
+}
 async function handler(req,res) {
   const pathname=requestPath(req);
   if(!pathname)return send(res,400,'Bad request',{'Content-Type':'text/plain; charset=utf-8'});
@@ -965,10 +1003,17 @@ async function handler(req,res) {
   if(path.basename(requested)==='login.html')return send(res,302,'',{'Location':'/'});
   if(req.method!=='GET'&&req.method!=='HEAD')return send(res,405,'Method not allowed',{'Allow':'GET, HEAD','Content-Type':'text/plain; charset=utf-8'});
   try {
-    const content=await fs.readFile(target);
-    res.writeHead(200,{'Content-Type':staticTypes[path.extname(target).toLowerCase()]||'application/octet-stream','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",'Cache-Control':path.extname(target)==='.html'?'no-store':'public, max-age=3600'});
+    const ext=path.extname(target).toLowerCase(),type=staticTypes[ext]||'application/octet-stream';
+    // Vite names files under /assets/ by content hash, so they never change under the same name.
+    const cache=ext==='.html'?'no-store':routeFile.startsWith('assets/')?'public, max-age=31536000, immutable':'public, max-age=3600';
+    const headers={'Content-Type':type,'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",'Cache-Control':cache};
+    let content=await staticContent(target,/^(?:text\/|application\/(?:json|manifest))|svg/.test(type)&&acceptsGzip(req));
+    if(content.gzip)Object.assign(headers,{'Content-Encoding':'gzip','Vary':'Accept-Encoding'});
+    else if(/^(?:text\/|application\/(?:json|manifest))|svg/.test(type))headers.Vary='Accept-Encoding';
+    headers['Content-Length']=content.body.length;
+    res.writeHead(200,headers);
     if(req.method==='HEAD')return res.end();
-    res.end(content);
+    res.end(content.body);
   } catch(error) { send(res,error.code==='ENOENT'?404:500,error.code==='ENOENT'?'Not found':'Server error',{'Content-Type':'text/plain; charset=utf-8'}); }
 }
 

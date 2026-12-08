@@ -352,3 +352,35 @@ test('restricted gifts: a need gift (with a new need in the same write), a purpo
   assert.equal((await call('DELETE', `/api/gifts/${purpose.body.id}/allocations/${alloc.body.allocations[0].id}`)).status, 200);
   assert.equal((await call('GET', '/api/gifts')).body.summary.totals.restrictedLeft, 3000);
 });
+
+test('large JSON is gzipped when the browser accepts it; amounts are kept to halalas; deletions are recorded in the activity log', async () => {
+  const http = require('node:http');
+  for (let i = 0; i < 12; i++) await call('POST', '/api/tasks', { title: `مهمة ضغط ${i} ${'نص '.repeat(20)}`, dueDate: '2026-12-20' });
+  const raw = await new Promise((resolve, reject) => http.get(`${base}/api/tasks`, { headers: { 'accept-encoding': 'gzip' } }, res => {
+    const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(chunks) }));
+  }).on('error', reject));
+  assert.equal(raw.headers['content-encoding'], 'gzip');
+  assert.ok(Array.isArray(JSON.parse(zlib.gunzipSync(raw.body).toString('utf8'))));
+
+  const need = await call('POST', '/api/needs', { name: 'احتياج تقريب المبالغ', requiredAmount: '١٢٬٣٤٥٫٦٧٨', costSource: 'عرض سعر', costSourceCheckedAt: '2026-12-01' });
+  assert.equal(need.status, 201, JSON.stringify(need.body));
+  assert.equal(need.body.requiredAmount, 12345.68);
+  assert.equal((await call('POST', '/api/needs', { name: 'احتياج مبلغ غير صالح', requiredAmount: '12abc', costSource: 'x', costSourceCheckedAt: '2026-12-01' })).status, 400);
+  assert.equal((await call('DELETE', `/api/needs/${need.body.id}`)).status, 200);
+  const activity = (await call('GET', '/api/activity?limit=5')).body;
+  assert.ok(activity.some(entry => entry.type === 'need' && entry.action === 'delete' && entry.id === need.body.id));
+});
+
+test('gifts: a received gift dated in the future is refused, and an allocated gift cannot be switched to a need restriction', async () => {
+  const future = await call('POST', '/api/gifts', { amount: 100, status: 'مستلم', receivedAt: '2099-01-01' });
+  assert.equal(future.status, 400);
+  assert.match(future.body.error, /المستقبل/);
+  const need = (await call('GET', '/api/needs')).body[0];
+  const gift = await call('POST', '/api/gifts', { amount: 500, receivedAt: '2026-12-01' });
+  assert.equal((await call('POST', `/api/gifts/${gift.body.id}/allocations`, { needId: need.id, amount: 200 })).status, 201);
+  const moved = await call('PUT', `/api/gifts/${gift.body.id}`, { restriction: 'احتياج', needId: need.id });
+  assert.equal(moved.status, 400);
+  const kept = (await call('GET', '/api/gifts')).body.gifts.find(g => g.id === gift.body.id);
+  assert.equal(kept.allocations.length, 1);
+  assert.equal(kept.restriction, 'عام');
+});
