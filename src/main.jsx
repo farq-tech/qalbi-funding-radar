@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import './styles.css';
 import './today.css';
 import './brand.css';
+import './dark.css';
 
 const routes = [
   ['home','/index.html','اليوم','home'],

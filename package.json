@@ -5,6 +5,7 @@
   "description": "Arabic multi-page funding opportunity tracker for Qalbi",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/dark-css.mjs",
     "build": "vite build",
     "start": "node --use-system-ca server.js",
     "test": "node --test tests/*.test.js"
