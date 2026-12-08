@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import './styles.css';
 import './today.css';
+import './brand.css';
 
 const routes = [
   ['home','/index.html','اليوم','home'],

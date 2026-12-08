@@ -1,0 +1,88 @@
+/* Qalbi brand — the same identity as the Qalbi iPhone app: deep teal, coral heart, warm paper, Huwiya type. */
+@font-face{font-family:'Huwiya';src:url('/fonts/huwiya-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Huwiya';src:url('/fonts/huwiya-Medium.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:'Huwiya';src:url('/fonts/huwiya-Bold.woff2') format('woff2');font-weight:600 700;font-display:swap}
+@font-face{font-family:'Huwiya';src:url('/fonts/huwiya-Black.woff2') format('woff2');font-weight:800 900;font-display:swap}
+
+:root{
+  font-family:'Huwiya',Tahoma,sans-serif;
+  --ink:#0E1F1D;--ink2:#3D4F4C;--muted:#5E6E6B;
+  --teal:#0B5D57;--teal-mid:#12807A;--teal-dark:#073B37;--mint:#E7F1EF;
+  --coral:#C44D33;--coral-soft:#F2977D;--coral-bg:#FBEDE8;
+  --gold:#B88A3E;--sand:#F5F0E8;
+  --canvas:#FBF9F6;--line:#ECE6DC;--white:#fff;
+  --red:#B5432B;--red-bg:#FBEDE8;
+  --shadow:0 10px 30px rgba(14,31,29,.06);
+  color:var(--ink);background:var(--canvas)
+}
+body{background:var(--canvas);letter-spacing:0}
+h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
+
+/* Sidebar: warm paper, active item in deep teal like the app's tab bar */
+.sidebar{background:#FFFDFA;border-left-color:var(--line)}
+.brand{border-bottom-color:var(--line);font-weight:800;font-size:18px;color:var(--teal-dark)}
+.side-nav a{border-radius:14px;color:var(--ink2)}
+.side-nav a:hover{background:var(--sand);color:var(--teal)}
+.side-nav a.active{background:linear-gradient(135deg,var(--teal-mid),var(--teal-dark));color:#fff;box-shadow:0 8px 20px rgba(7,59,55,.22)}
+.side-nav a.active svg{color:var(--coral-soft)}
+.workspace-label,.side-nav-group h2{color:var(--muted)}
+.avatar{background:var(--coral-bg);color:var(--coral)}
+
+/* Top bar */
+.topbar{background:rgba(251,249,246,.9);border-bottom-color:var(--line)}
+.search-box{border-radius:14px;border-color:var(--line)}
+.search-box:focus-within{border-color:var(--teal-mid);box-shadow:0 0 0 3px rgba(18,128,122,.12)}
+
+/* Page title: coral eyebrow with a beating heart, heavier display type */
+.eyebrow{color:var(--coral);font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.eyebrow::before{content:'';width:12px;height:11px;background:var(--coral);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;
+  animation:qalbi-beat 1.66s ease-in-out infinite}
+@keyframes qalbi-beat{0%,40%,100%{transform:scale(1)}10%{transform:scale(1.22)}20%{transform:scale(1)}28%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){.eyebrow::before{animation:none}}
+.page-title h1{font-weight:800;font-size:30px;color:var(--ink);letter-spacing:0}
+
+/* Buttons: rounded like the app; primary in deep teal, danger in coral */
+.button{border-radius:14px;border-color:var(--line);font-weight:700;color:var(--ink)}
+.button:hover{border-color:#D9CFC0;background:#FFFDFA}
+.button.primary{background:linear-gradient(135deg,var(--teal-mid),var(--teal));border-color:var(--teal);color:#fff;box-shadow:0 6px 16px rgba(11,93,87,.22)}
+.button.primary:hover{background:linear-gradient(135deg,var(--teal),var(--teal-dark))}
+.button.danger{color:var(--coral);border-color:#F1D3C9}
+
+/* Cards: soft, warm, generously rounded */
+.card,.stat-card,.org-card,.window-card,.application-card,.opportunity-card,.record-card,.need-card,.requirement-card,.filter-panel,.modal,.login-panel{border-color:var(--line);box-shadow:var(--shadow)}
+.card{border-radius:22px}
+.stat-card,.org-card,.window-card,.application-card,.opportunity-card,.record-card,.need-card,.requirement-card{border-radius:20px}
+.card-header,.priority-row,.deadline-row,.open-orgs>a,.compact-row,.window-details,.opportunity-track,.source-row{border-color:#F1ECE4}
+.card-header h2{font-weight:800;color:var(--ink)}
+
+/* Signature: the first stat card is the app's teal "heart" card */
+.stats-grid>.stat-card:first-child{background:radial-gradient(circle at 20% 15%,rgba(255,255,255,.16),transparent 45%),linear-gradient(135deg,var(--teal-mid),var(--teal-dark));border-color:transparent;color:#fff;position:relative;overflow:hidden}
+.stats-grid>.stat-card:first-child::after{content:'';position:absolute;inset:auto auto -18px -10px;width:110px;height:100px;background:rgba(242,151,125,.9);opacity:.28;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.6 10.3 20C4.2 14.5 0 10.8 0 6.3 0 2.7 2.8 0 6.6 0c2.1 0 4.1 1 5.4 2.5C13.3 1 15.3 0 17.4 0 21.2 0 24 2.7 24 6.3c0 4.5-4.2 8.2-10.3 13.7Z'/%3E%3C/svg%3E") center/contain no-repeat}
+.stats-grid>.stat-card:first-child .stat-heading,.stats-grid>.stat-card:first-child small,.stats-grid>.stat-card:first-child>strong{color:#fff}
+.stats-grid>.stat-card:first-child .stat-heading svg,.stats-grid>.stat-card:first-child small a{color:var(--coral-soft)}
+.stat-card>strong{font-weight:800;font-size:32px;color:var(--ink);letter-spacing:0}
+
+/* Tags, dates, progress in brand colours */
+.tag{background:var(--sand);color:var(--ink2)}
+.tag.teal{background:var(--mint);color:var(--teal)}
+.tag.red{background:var(--coral-bg);color:var(--coral)}
+.deadline-date{background:var(--coral-bg);color:var(--coral);border-radius:14px}
+.progress{background:#EFE9DF}
+.progress span{background:linear-gradient(90deg,var(--coral-soft),var(--coral))}
+.text-link,.inline-link,.readiness-links a,.stat-card small a{color:var(--teal-mid)}
+.org-title-line>a,.window-card-head a,.application-head a{color:var(--teal)}
+.detail-grid>div,.summary-list>div,.readiness-alert{background:#FAF7F2;border-color:#F1ECE4}
+
+/* Mobile bars */
+.mobile-header,.mobile-nav{background:rgba(251,249,246,.96)}
+.mobile-nav .active{color:var(--coral)}
+.mobile-search .search-box{background:#FFFDFA}
+.login-page,.loading-page{background:radial-gradient(ellipse at 80% 15%,#E7F1EF,transparent 40%),var(--canvas)}
+.stat-card::before{display:none}
+.stat-card:hover{border-color:#DCD2C3;box-shadow:0 14px 32px rgba(14,31,29,.09)}
+.card,.stat-card,.org-card,.window-card,.application-card,.opportunity-card,.record-card,.need-card,.task-card,.partner-card{border-color:var(--line)}
+.task-card,.partner-card{border-radius:20px}
