@@ -173,3 +173,115 @@ test('treatment grants rank as health care; grant-round announcements as project
   const award = t.enrichQalbiFit({ title: 'جائزة العاملين مع الشباب تفتح باب استقبال المشاركات', excerpt: '' });
   assert.equal(award.fitCategory, 'جوائز ومسابقات');
 });
+
+test('window status: negated open wording is closed; conflicting open and closed wording needs a check', () => {
+  assert.equal(t.windowStatusFromText('التقديم غير متاح حاليًا'), 'مغلق');
+  assert.equal(t.windowStatusFromText('المنصة لا تستقبل الطلبات في الوقت الحالي'), 'مغلق');
+  assert.equal(t.windowStatusFromText('التقديم مغلق · الخدمات المتاحة · الرئيسية'), 'يحتاج تحقق');
+  assert.equal(t.windowStatusFromText('باب التقديم مفتوح حتى نفاد المخصص'), 'مفتوح');
+  assert.equal(t.windowStatusFromText('منحة البرامج الصحية'), 'يحتاج تحقق');
+  const state = t.emptyState();
+  t.recordOpportunity(state, source(), { title: 'منحة دعم البرامج الصحية للجمعيات', url: 'https://donor.example/c', excerpt: 'فتح باب التقديم على منحة الدعم، والتقديم غير متاح حاليًا بعد اكتمال العدد' }, { currentOpen: true });
+  assert.equal(Object.values(state.opportunities)[0].windowStatus, 'مغلق');
+});
+
+test('explicit deadline is the first date after the cue (or a range end), not a later results date', () => {
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم 15 ديسمبر 2026 وتعلن النتائج 30 يناير 2027'), '2026-12-15');
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم من 2026-11-01 إلى 2026-12-20'), '2026-12-20');
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم 31.12.2026'), '2026-12-31', 'dotted dates are not cut at the dot');
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ۲۰۲۶/۱۲/۱۰'), '2026-12-10', 'Persian digits and YYYY/MM/DD');
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ٢٠/٠٦/١٤٤٨هـ الموافق ١١-١٢-٢٠٢٦م'), '2026-12-11', 'only the Gregorian date is used');
+  assert.deepEqual(t.datesIn('آخر موعد 20/06/1448هـ و1448-06-20'), [], 'Hijri dates are never parsed or converted');
+});
+
+test('a deadline stated only in Hijri is not converted and leaves the window for a human check', () => {
+  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ٢٠ جمادى الآخرة ١٤٤٨هـ'), null);
+  assert.equal(t.hasHijriOnlyDeadline('آخر موعد للتقديم ٢٠ جمادى الآخرة ١٤٤٨هـ'), true);
+  assert.equal(t.hasHijriOnlyDeadline('آخر موعد للتقديم 20/06/1448هـ الموافق 2026-12-11'), false);
+  const state = t.emptyState();
+  const excerpt = 'فتح باب التقديم على منحة الدعم والتقديم مفتوح، آخر موعد للتقديم 20/06/1448هـ';
+  t.recordOpportunity(state, source(), { title: 'منحة دعم مبادرات صحة القلب', url: 'https://donor.example/h', excerpt }, { currentOpen: true });
+  const item = Object.values(state.opportunities)[0];
+  assert.equal(item.deadline, null);
+  assert.equal(item.windowStatus, 'يحتاج تحقق', 'open wording is not trusted while the deadline is unverified');
+  assert.equal(item.excerpt, excerpt, 'the source wording is kept for the team');
+  assert.match(item.evidence, /هجري/);
+});
+
+test('old-year titles are skipped only when no current year is named; the year is Riyadh\'s', () => {
+  const now = new Date('2026-12-31T22:00:00Z'); // already 1 Jan 2027 in Riyadh
+  assert.equal(t.hasOldExplicitYear('منحة المشاريع 2026', now), true);
+  assert.equal(t.hasOldExplicitYear('دورة المنح 2026-2027', now), false);
+  assert.equal(t.hasOldExplicitYear('دورة المنح ٢٠٢٧', now), false);
+  assert.equal(t.hasOldExplicitYear('دورة المنح 2025-2026', new Date('2026-06-01T00:00:00Z')), false);
+});
+
+test('site navigation links next to a grant announcement are not candidates and raise no alert', () => {
+  const html = '<nav><a href="/">الرئيسية</a> <a href="/contact">اتصل بنا</a></nav><div><a href="/news/7">فتح باب التقديم على منح دعم البرامج الصحية</a> للجمعيات</div><a href="/login">تسجيل الدخول</a>';
+  const links = t.linksIn(html, 'https://donor.example/news');
+  assert.ok(links.filter(link => t.isOpportunity(`${link.title} ${link.excerpt}`)).length > 1, 'the nearby text alone would match');
+  assert.deepEqual(t.candidateLinks(links).map(link => link.url), ['https://donor.example/news/7']);
+  const alerts = [];
+  monitor.setNewOpportunityHandler(item => alerts.push(item.title));
+  try {
+    const state = t.emptyState();
+    t.recordOpportunity(state, source(), { title: 'اتصل بنا', url: 'https://donor.example/contact', excerpt: 'تواصل' }, { currentOpen: true });
+    t.recordOpportunity(state, source(), { title: 'فتح باب التقديم على منح دعم البرامج الصحية', url: 'https://donor.example/news/7', excerpt: 'فتح باب التقديم على منح دعم البرامج الصحية' }, { currentOpen: true });
+    assert.deepEqual(alerts, ['فتح باب التقديم على منح دعم البرامج الصحية']);
+  } finally { monitor.setNewOpportunityHandler(null); }
+});
+
+test('repeated reads of a corrupt state file keep one recovery copy, not one per read', async () => {
+  const before = name => name.startsWith('opportunity-monitor.json.corrupt-');
+  for (const name of fs.readdirSync(DATA_DIR).filter(before)) fs.unlinkSync(path.join(DATA_DIR, name));
+  fs.writeFileSync(t.STATE_FILE, '{still broken');
+  for (let i = 0; i < 5; i++) await t.readState();
+  const copies = fs.readdirSync(DATA_DIR).filter(before);
+  assert.equal(copies.length, 1);
+  assert.equal(fs.readFileSync(path.join(DATA_DIR, copies[0]), 'utf8'), '{still broken');
+  fs.unlinkSync(t.STATE_FILE);
+});
+
+function mockFetch(pages) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async url => {
+    url = String(url);
+    if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
+    const page = pages[url];
+    if (!page) return new Response('', { status: 404 });
+    return new Response(page.body, { status: 200, headers: page.headers || { 'content-type': 'text/html; charset=utf-8' } });
+  };
+  return () => { globalThis.fetch = original; };
+}
+
+test('fetchPage decodes windows-1256 pages and accepts upper-case content types', async () => {
+  const restore = mockFetch({
+    'https://cp1256.example/news': { body: Buffer.from([0xE3, 0xE4, 0xCD]), headers: { 'content-type': 'Text/HTML; Charset=windows-1256' } },
+  });
+  try {
+    const page = await t.fetchPage('https://cp1256.example/news');
+    assert.equal(page.html, 'منح');
+  } finally { restore(); }
+});
+
+test('announcement pages: an award portal "تقدم للمسار" entity track is found as the application link', async () => {
+  const restore = mockFetch({
+    'https://award-src.example/news/1': { body: '<h1>جائزة التميز للجمعيات الصحية</h1><p>جائزة التميز للجمعيات الصحية فتح باب الترشيح</p><a href="https://myaward.example/">بوابة الجائزة للتسجيل</a>' },
+    'https://myaward.example/': { body: '<a href="https://myaward.example/tracks/3">تقدم للمسار</a>' },
+  });
+  try {
+    const result = await t.inspectAnnouncement({ url: 'https://award-src.example/' }, { title: 'جائزة التميز للجمعيات الصحية', url: 'https://award-src.example/news/1' });
+    assert.equal(result.applicationUrl, 'https://myaward.example/tracks/3');
+  } finally { restore(); }
+});
+
+test('donation permit expiry is judged on the Riyadh date, not the UTC date', async () => {
+  const restore = mockFetch({ 'https://es.ncnp.gov.sa/clds/17835': { body: '<p>تاريخ الانتهاء: 2026-12-08</p>' } });
+  test.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T22:00:00Z') }); // 01:00 on 9 Dec in Riyadh
+  try {
+    await monitor.runMonitor(['qalbi-permit-main']);
+  } finally { test.mock.timers.reset(); restore(); }
+  const permit = (await monitor.getStatus()).sources.find(item => item.id === 'qalbi-permit-main');
+  assert.equal(permit.permitExpiryDate, '2026-12-08');
+  assert.equal(permit.permitStatus, 'منتهٍ بحسب تاريخ الانتهاء');
+});

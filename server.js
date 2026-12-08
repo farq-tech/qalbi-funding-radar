@@ -66,8 +66,10 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 async function bodyJson(req, limit=1_000_000) {
-  let size=0, text='';
-  for await (const chunk of req) { size+=chunk.length; if(size>limit) throw Object.assign(new Error('حجم الطلب أكبر من المسموح'),{status:413}); text+=chunk; }
+  // Collect bytes and decode once: decoding chunk by chunk corrupts Arabic characters split across chunks.
+  let size=0;const chunks=[];
+  for await (const chunk of req) { size+=chunk.length; if(size>limit) throw Object.assign(new Error('حجم الطلب أكبر من المسموح'),{status:413}); chunks.push(Buffer.from(chunk)); }
+  const text=Buffer.concat(chunks).toString('utf8');
   let parsed;
   try { parsed=JSON.parse(text||'{}'); } catch { throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400}); }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400});

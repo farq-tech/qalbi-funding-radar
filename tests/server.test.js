@@ -307,3 +307,20 @@ test('review fixes: answers keep text, replaced files are kept, closed opportuni
   assert.equal(await app.createOpportunityTask(expired), null);
   assert.equal((await call('PUT', '/api/profile/facts', null)).status, 400);
 });
+
+test('JSON bodies whose Arabic characters are split across TCP chunks are decoded intact', async () => {
+  const http = require('node:http');
+  const title = 'مهمة اختبار تقسيم الحروف العربية';
+  const payload = Buffer.from(JSON.stringify({ title }));
+  const cut = payload.indexOf(Buffer.from('ه')) + 1; // inside the 2-byte character
+  const { port } = server.address();
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/tasks', headers: { 'content-type': 'application/json', 'content-length': payload.length } }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.write(payload.subarray(0, cut));
+    setTimeout(() => req.end(payload.subarray(cut)), 30);
+  });
+  assert.equal(status, 201);
+  const tasks = (await call('GET', '/api/tasks')).body;
+  assert.ok(tasks.some(task => task.title === title), 'title stored without replacement characters');
+});
