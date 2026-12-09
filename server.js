@@ -477,17 +477,19 @@ async function restoreFromParsed(res,parsed,confirmed) {
 }
 async function api(req,res,pathName) {
   // Open access by the association's decision (7 Dec 2026): no login. Same-origin checks still apply to writes.
-  // With the Qalbi link on, the radar is entered with the Qalbi admin login (SSO); ADMIN_PASSWORD stays as a fallback.
+  // With the Qalbi link on, the radar is entered with the Qalbi admin login (SSO) only; ADMIN_PASSWORD applies only without the link.
   if(pathName==='/api/auth/status'&&req.method==='GET'){
     const link=qalbiLink.config();
     if(!link.on)return json(res,200,{authenticated:true,configured:true,open:true});
     const session=sessionFor(req);
-    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:Boolean(process.env.ADMIN_PASSWORD)});
+    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false});
   }
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);
     if(limited(ip))return json(res,429,{error:'محاولات كثيرة. انتظر ١٥ دقيقة ثم أعد المحاولة.'});
     const body=await bodyJson(req);
+    // One admin account for Qalbi and the radar: with the Qalbi link on, only the Qalbi login opens the radar.
+    if(qalbiLink.config().on)return json(res,403,{error:'ادخل بحساب لوحة قلبي.',loginUrl:qalbiLink.loginUrl(qalbiLink.config(),'/')});
     if(!process.env.ADMIN_PASSWORD)return json(res,503,{error:'حساب الدخول غير مهيأ. راجع مسؤول المنصة.'});
     if(!passwordMatches(body.password))return json(res,401,{error:'كلمة المرور غير صحيحة.'});
     loginAttempts.delete(ip);

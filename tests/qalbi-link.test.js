@@ -126,7 +126,7 @@ test('on: pages redirect to the Qalbi admin panel, API is 401, /sso, health and 
   const status = await call('GET', '/api/auth/status', undefined, { withCookie: false });
   assert.equal(status.body.authenticated, false);
   assert.equal(status.body.open, false);
-  assert.equal(status.body.passwordLogin, true);
+  assert.equal(status.body.passwordLogin, false, 'one admin account: the Qalbi login');
   assert.equal((await fetch(base + '/sso', { redirect: 'manual' })).status, 403);
 });
 
@@ -176,16 +176,12 @@ test('SSO verification unit: lifetime cap, missing fields, nonce store', () => {
   assert.equal(link.safeNext('/gifts.html?q=1'), '/gifts.html?q=1');
 });
 
-test('password login stays a fallback while the link is on; logout ends the session', async () => {
+test('one admin account: with the link on, the radar password is refused and Qalbi is the way in', async () => {
   linkOn();
   const login = await call('POST', '/api/auth/login', { password: 'fallback-password-123' }, { withCookie: false });
-  assert.equal(login.status, 200);
-  const passwordCookie = login.headers.get('set-cookie').split(';')[0];
-  const status = await (await fetch(base + '/api/auth/status', { headers: { cookie: passwordCookie } })).json();
-  assert.equal(status.authenticated, true);
-  assert.equal(status.via, 'password');
-  await fetch(base + '/api/auth/logout', { method: 'POST', headers: { cookie: passwordCookie } });
-  assert.equal((await fetch(base + '/api/workspace', { headers: { cookie: passwordCookie } })).status, 401);
+  assert.equal(login.status, 403);
+  assert.equal(login.body.loginUrl, `${qalbiUrl}/admin/radar`);
+  assert.equal(login.headers.get('set-cookie'), null);
 });
 
 // ---------- cases → needs ----------
