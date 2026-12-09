@@ -134,6 +134,27 @@ async function seedStoredWorkspace() {
   log.info('funder_seed_applied',{...result.added,safetyBackup:safety.name});
   return {...result,safetyBackup:safety.name};
 }
+// Study files shipped in studies/*.jsonl are imported once at startup, the same way the «دراسة الموقع الرسمي» import does:
+// a safety backup first, then only new or newer studies are saved; nothing else in the workspace changes.
+const STUDIES_DIR=process.env.STUDIES_DIR||path.join(__dirname,'studies');
+async function importBundledStudies() {
+  if(process.env.SEED_DISABLED==='1')return {applied:false,reason:'disabled'};
+  let names=[];
+  try{names=(await fs.readdir(STUDIES_DIR)).filter(name=>/\.(jsonl|json)$/i.test(name)).sort();}catch(error){if(error.code!=='ENOENT')throw error;}
+  if(!names.length)return {applied:false,reason:'no-files'};
+  const files=await Promise.all(names.map(async name=>({name,text:await fs.readFile(path.join(STUDIES_DIR,name),'utf8')})));
+  const parsed=siteStudy.parseStudyFiles(files);
+  const dry=siteStudy.planStudyImport(await readDb(),parsed);
+  if(!dry.items.some(item=>['new','updated'].includes(item.action))){log.info('funder_study_bundled_unchanged',{files:names.length,...dry.summary});return {applied:false,reason:'unchanged'};}
+  const safety=await createBackup({force:true});
+  const result=await mutateDb(db=>{
+    const applied=siteStudy.applyStudyImport(db,siteStudy.planStudyImport(db,parsed),{fileNames:names});
+    if(applied.changed)ws.addActivity(db,{type:'funder-directory',id:`study-${Date.now()}`,action:'import-study',summary:`استيراد دراسة المواقع الرسمية: ${applied.counts.added} دراسة جديدة، ${applied.counts.updated} تحديثًا`});
+    return applied;
+  });
+  log.info('funder_study_imported_bundled',{files:names.length,...result.counts,safetyBackup:safety.name});
+  return {applied:true,...result,safetyBackup:safety.name};
+}
 function backupName(date=new Date()) {
   const stamp=date.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
   return `qalbi-backup-${stamp}.json.gz`;
@@ -1348,6 +1369,7 @@ async function main() {
   await fs.mkdir(DATA_DIR,{recursive:true});
   try { await migrateStoredWorkspace(); } catch(error) { log.error('workspace_migration_failed',{error}); }
   try { await seedStoredWorkspace(); } catch(error) { log.error('funder_seed_failed',{error}); }
+  try { await importBundledStudies(); } catch(error) { log.error('funder_study_bundled_failed',{error}); }
   const donors=await readDonors().catch(()=>[]);
   log.info('startup',{port:PORT,dataDirConfigured:!!process.env.DATA_DIR,donorFileRecords:donors.length,pushConfigured});
   configurePush();
@@ -1359,4 +1381,4 @@ async function main() {
   scheduleBackups();
 }
 if(require.main===module)main().catch(error=>{log.error('startup_failed',{error});process.exit(1);});
-module.exports={qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
+module.exports={qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,importBundledStudies,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};

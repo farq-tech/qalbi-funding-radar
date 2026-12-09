@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qalbi-study-'));
-Object.assign(process.env, { DATA_DIR, LOG_SILENT: '1', MONITOR_DISABLED: '1', MONITOR_HOST_INTERVAL_MS: '0' });
+const STUDIES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qalbi-bundled-'));
+Object.assign(process.env, { DATA_DIR, STUDIES_DIR, LOG_SILENT: '1', MONITOR_DISABLED: '1', MONITOR_HOST_INTERVAL_MS: '0' });
 delete process.env.DONORS_FILE;
 const app = require('../server');
 const monitor = require('../monitor');
@@ -163,4 +164,13 @@ test('API: study preview then import; card data names the official site and date
   assert.equal(after.confirmed, true); assert.match(after.text, /أكّده الفريق/);
   const workspace = (await call('GET', '/api/workspace')).body;
   assert.ok(workspace.activity.some(a => a.action === 'import-study'));
+});
+
+test('bundled studies/*.jsonl import once at startup with a safety backup, then report unchanged', async () => {
+  fs.writeFileSync(path.join(STUDIES_DIR, 'bundle.jsonl'), jsonl([entry({ no: 3, name: 'مؤسسة gamma', official_site: 'https://gamma.example.org/', monitor_url: null })]));
+  const first = await app.importBundledStudies();
+  assert.equal(first.applied, true);
+  assert.ok(first.safetyBackup);
+  const second = await app.importBundledStudies();
+  assert.deepEqual([second.applied, second.reason], [false, 'unchanged']);
 });
