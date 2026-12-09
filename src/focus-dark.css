@@ -12,7 +12,11 @@
   .pipe-col{--tone:#5CC2B6;background:rgba(255,255,255,.04)}
   .pipe-col.stage-preparing{--tone:#E3BE7A}.pipe-col.stage-accepted{--tone:#5FD39E}.pipe-col.stage-rejected{--tone:#8A9896}
   .pipe-step{color:#0C1513}
-  .pipe-totals dd,.report-month .month-line p,.cal-month h3,.match-name{color:#7FD6CB}
+  .pipe-totals .is-approved{background:rgba(227,190,122,.12);border-color:rgba(227,190,122,.35)}
+  .pipe-totals .is-approved dt,.pipe-totals .is-approved dd,.money-line .is-approved b{color:#F0CD8C}
+  .pipe-totals .is-received{background:rgba(95,211,158,.12);border-color:rgba(95,211,158,.35)}
+  .pipe-totals .is-received dt,.pipe-totals .is-received dd,.money-line .is-received b{color:#86E6B8}
+  .pipe-totals .is-requested dd,.report-month .month-line p,.cal-month h3,.match-name{color:#7FD6CB}
   .mini-pipe-bar{background:rgba(255,255,255,.06)}
   .fit-badge{background:rgba(255,255,255,.07);color:#B9C6C3}
   .fit-badge.fit-high{background:rgba(95,211,158,.14);color:#7FE0B3}

@@ -1823,7 +1823,7 @@ function TodayFocus(props){
       </Card>
       <Card title="مسار الطلبات" action={<LinkButton href="/applications.html">فتح المسار</LinkButton>}>
         <MiniPipeline pipeline={focus.pipeline}/>
-        {focus.pipeline.totals.requested>0&&<p className="q-muted q-card-line">المطلوب {riyal(focus.pipeline.totals.requested)} · المعتمد {riyal(focus.pipeline.totals.approved)} · المستلم {riyal(focus.pipeline.totals.received)}</p>}
+        {focus.pipeline.totals.requested>0&&<p className="q-card-line money-line"><span>المطلوب <b>{riyal(focus.pipeline.totals.requested)}</b></span><span className="is-approved">المعتمد <b>{riyal(focus.pipeline.totals.approved)}</b></span><span className="is-received">المستلم <b>{riyal(focus.pipeline.totals.received)}</b></span></p>}
       </Card>
     </div>
     <details className="q-disclosure focus-more"><summary>متابعات أخرى: التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
@@ -1869,7 +1869,7 @@ function PipelineBoard(){
   if(!columns.some(c=>c.items.length))return null;
   const open=key=>{const el=document.getElementById(key);if(!el)return;el.scrollIntoView({behavior:'smooth',block:'center'});const d=el.querySelector('details');if(d)d.open=true;el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600);};
   return <section className="pipe-board-wrap" aria-label="مسار الطلبات">
-    {totals.requested+totals.approved+totals.received>0&&<dl className="pipe-totals"><div><dt>المطلوب</dt><dd>{riyal(totals.requested)}</dd></div><div><dt>المعتمد</dt><dd>{riyal(totals.approved)}</dd></div><div><dt>المستلم فعليًا</dt><dd>{riyal(totals.received)}</dd></div></dl>}
+    {totals.requested+totals.approved+totals.received>0&&<dl className="pipe-totals"><div className="is-requested"><dt>المطلوب</dt><dd>{riyal(totals.requested)}</dd></div><div className="is-approved"><dt>المعتمد</dt><dd>{riyal(totals.approved)}</dd></div><div className="is-received"><dt>المستلم فعليًا</dt><dd>{riyal(totals.received)}</dd></div></dl>}
     <div className="pipe-board">{columns.map((c,i)=><section key={c.key} id={`stage-${c.key}`} className={`pipe-col stage-${c.key}`}>
       <header><span className="pipe-step">{i<3?i+1:'✓'}</span><b>{c.label}</b><span className="q-count">{formatNumber(c.items.length)}</span></header>
       {c.items.length?c.items.map(a=><button type="button" key={a.key} className="pipe-card" onClick={()=>open(a.key)}>

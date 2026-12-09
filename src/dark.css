@@ -244,6 +244,13 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .fit-why{color:hsl(156,60%,88%)}
 .sort-select select{background:hsl(168,20%,10%)}
 .pipe-totals div{background:hsl(168,20%,10%)}
+.pipe-totals div::before{background:hsl(37,6%,27%)}
+.pipe-totals .is-approved{background:hsl(168,20%,15%);border-color:hsl(42,20%,28%)}
+.pipe-totals .is-approved dt,.pipe-totals .is-approved dd{color:hsl(37,60%,87%)}
+.pipe-totals .is-received{background:hsl(168,20%,15%);border-color:hsl(145,20%,28%)}
+.pipe-totals .is-received dt,.pipe-totals .is-received dd{color:hsl(155,60%,90%)}
+.money-line .is-approved b{color:hsl(37,60%,87%)}
+.money-line .is-received b{color:hsl(155,60%,90%)}
 .pipe-col{background:hsl(168,20%,14%)}
 .pipe-card{background:hsl(168,20%,10%)}
 .report-month{border:1.5px solid hsl(161,20%,26%);background:linear-gradient(135deg,hsl(168,20%,13%),hsl(168,20%,10%))}
