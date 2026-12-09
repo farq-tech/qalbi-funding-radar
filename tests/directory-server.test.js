@@ -155,5 +155,9 @@ test('/api/standing: one standing per funder, the four counts add up to every fu
   const dir = await (await fetch(`${base}/api/directory`)).json();
   assert.equal(body.total, Object.keys(dir.funders).length);
   for (const f of Object.values(dir.funders)) assert.ok(['apply', 'closed', 'contact', 'nosite'].includes(f.standing.key) && f.standing.reason && f.standing.next);
+  const [firstId, first] = Object.entries(dir.funders)[0];
+  const one = await (await fetch(`${base}/api/standing?id=${firstId}`)).json();
+  assert.deepEqual(one.standing, first.standing);
+  assert.equal((await fetch(`${base}/api/standing?id=999999`)).status, 404);
 });
 

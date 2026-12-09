@@ -521,7 +521,7 @@ async function api(req,res,pathName) {
   }
 
   if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
-  if(pathName==='/api/standing'&&req.method==='GET'){const view=await directoryView(await readDb());return json(res,200,view.summary.standing);}
+  if(pathName==='/api/standing'&&req.method==='GET'){const view=await directoryView(await readDb()),id=new URL(req.url,'http://localhost').searchParams.get('id');if(id!==null){const funder=view.funders[id];return funder?json(res,200,{standing:funder.standing}):json(res,404,{error:'الجهة غير موجودة.'});}return json(res,200,view.summary.standing);}
   if(pathName==='/api/directory/preview'&&req.method==='POST'){
     const parsed=directory.parseDirectory(await bodyBuffer(req,DIRECTORY_FILE_LIMIT));
     return json(res,200,await directoryPreview(await readDb(),parsed));

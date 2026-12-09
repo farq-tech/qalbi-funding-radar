@@ -10,7 +10,7 @@ const key = args => funderStanding({ today, ...args }).key;
 test('an official channel in the study means apply, with its source and date', () => {
   for (const channel of ['portal', 'form', 'email', 'letter']) assert.equal(key({ study: study({ channel }) }), 'apply');
   const s = funderStanding({ today, study: study({ channel: 'portal' }) });
-  assert.equal(s.source, 'دراسة الموقع الرسمي');
+  assert.equal(s.source, 'من الموقع الرسمي');
   assert.equal(s.checkedAt, '2026-12-08');
   assert.match(s.reason, /بوابة إلكترونية/);
 });
