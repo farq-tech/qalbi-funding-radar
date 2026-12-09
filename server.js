@@ -20,6 +20,7 @@ const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
 const documentKit = require('./lib/document-kit');
+const focus = require('./lib/focus');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
@@ -42,7 +43,7 @@ const COOKIE = 'qalbi_session';
 const sessions = new Map();
 const loginAttempts = new Map();
 const taskStatusValues = new Set(['جديدة','قيد العمل','مكتملة','مؤجلة']);
-const appStatusValues = new Set(['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','مرفوض','مقبول']);
+const appStatusValues = new Set(['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','قيد المراجعة','مرفوض','مقبول']);
 const staticTypes = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json; charset=utf-8','.woff':'font/woff','.woff2':'font/woff2'};
 let dbQueue = Promise.resolve();
 let backupRunning = false;
@@ -314,6 +315,19 @@ function funderMonitorInfo(donor,records,sourceStates,bySourceUrl,{entry=null,te
   return {status:source.manualOnly?'manual':'monitored',url,urlFrom:from,sourceId:source.id,tier:source.tier||'normal',sharedWith,lastAttemptAt:source.lastAttemptAt,lastSuccessAt:source.lastSuccessAt,lastResult:source.lastResult||(source.lastAttemptAt?(source.lastError?'error':'success'):'never-checked'),lastError:source.lastError,nextDueAt:source.nextDueAt};
 }
 /** Directory records, each funder's tags and monitoring, and figures for the funders page. */
+async function focusData(db) {
+  const today=core.riyadhDate(),[view,donors,monitored]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+  const funders=donors.map(d=>({id:d.id,name:d['الجهة'],...view.funders[d.id]}));
+  const apps=focus.collectApplications({donors,db,monitored});
+  const cases=(db.needs||[]).filter(n=>n.qalbi?.code&&n.qalbi.state==='active'&&n.qalbi.missing!==true);
+  const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,today});
+  const matches=focus.caseMatches({cases,funders});
+  const cal=focus.calendar({donors,db,monitored,funders,alerts,cases,today});
+  const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,today});
+  const pipe=focus.pipeline(apps);
+  return {today,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
+    counts:{apply:view.summary.standing.counts.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length}};
+}
 async function directoryView(db) {
   const donors=await allDonorsWithUpdates(db);
   const byDonor=directory.recordsByDonor(db);
@@ -328,6 +342,14 @@ async function directoryView(db) {
     fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate()});
   }
   const {records,imports}=directory.directoryOf(db);
+  // Fit for Qalbi: from the study, the team's own priority, where the funder stands, and the documents it asks for.
+  const kitFunders=donors.filter(d=>fundersOut[d.id].study?.requiredDocuments?.length).map(d=>({donorId:d.id,name:d['الجهة'],standing:fundersOut[d.id].standing?.key||'',requiredDocuments:fundersOut[d.id].study.requiredDocuments}));
+  const kit=documentKit.documentKit({funders:kitFunders,documents:db.documents||[]}),kitById=new Map(kit.funders.map(f=>[String(f.id),f])),kindLabel=new Map(documentKit.KINDS.map(k=>[k.id,k.label]));
+  for(const donor of donors){
+    const f=fundersOut[donor.id],k=kitById.get(String(donor.id));
+    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k});
+    f.missingLabels=(k?.missing||[]).map(id=>kindLabel.get(id)||id);f.kitKnown=Boolean(k?.kinds?.length);
+  }
   const standingCounts=standing.countStanding(Object.values(fundersOut).map(f=>f.standing));
   const linked=[...byDonor.keys()].filter(id=>fundersOut[id]);
   const count=fn=>linked.filter(id=>fn(fundersOut[id])).length;
@@ -337,8 +359,9 @@ async function directoryView(db) {
     sharedSite:count(f=>f.monitor.sharedWith),needsFix:count(f=>f.monitor.status==='needs-fix'),socialOnly:count(f=>f.monitor.status==='social-only'),noSite:count(f=>f.monitor.status==='no-site'),notScheduled:count(f=>f.monitor.status==='not-scheduled')};
   const studied=linked.filter(id=>fundersOut[id].study),studyCount=fn=>studied.filter(id=>fn(fundersOut[id].study)).length;
   summary.standing={total:donors.length,counts:standingCounts,labels:standing.LABELS,next:standing.NEXT};
+  summary.fit=['high','medium','low','unknown'].reduce((acc,level)=>({...acc,[level]:Object.values(fundersOut).filter(f=>f.fit.level===level).length}),{});
   summary.study={funders:studied.length,health:studyCount(x=>x.health==='yes'),treatment:studyCount(x=>x.treatment==='yes'),portal:studyCount(x=>x.channel==='portal'),openNow:studyCount(x=>x.openNow==='yes'),confirmed:studyCount(x=>x.confirmation?.confirmed),monitorUrl:count(f=>f.monitor.urlFrom==='study')};
-  return {provenance:directory.PROVENANCE,typoNote:directory.TYPO_NOTE,unverified:directory.UNVERIFIED,relevant:directory.RELEVANT,batch:monitor.DIRECTORY_BATCH,imports,studyImports:siteStudy.studiesOf(db).studyImports,summary,funders:fundersOut,records:Object.values(records)};
+  return {kit,provenance:directory.PROVENANCE,typoNote:directory.TYPO_NOTE,unverified:directory.UNVERIFIED,relevant:directory.RELEVANT,batch:monitor.DIRECTORY_BATCH,imports,studyImports:siteStudy.studiesOf(db).studyImports,summary,funders:fundersOut,records:Object.values(records)};
 }
 /** What an import of this file would do: the plan, and figures from applying it to a copy of the workspace. */
 async function directoryPreview(db,parsed) {
@@ -433,7 +456,7 @@ function outcomeFields(b) {
 function outcomeSummary({db,donors,monitored}) {
   const rows=new Map();
   const add=(funder,record,link)=>{
-    if(!record||!['تم التقديم','مقبول','مرفوض'].includes(record.status))return;
+    if(!record||!['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(record.status))return;
     const key=normalizeName(funder)||'غير محدد',row=rows.get(key)||{funder:funder||'غير محدد',submitted:0,accepted:0,rejected:0,requested:0,approved:0,received:0,lessons:[],links:[]};
     row.submitted++;if(record.status==='مقبول')row.accepted++;if(record.status==='مرفوض')row.rejected++;
     for(const [field,target] of [['requestedAmount','requested'],['approvedAmount','approved'],['receivedAmount','received']])if(Number.isFinite(record[field]))row[target]+=record[field];
@@ -545,6 +568,20 @@ async function api(req,res,pathName) {
   }
 
   if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
+  // «اليوم»: the steps closest to money, the month in one line, the pipeline, the calendar and the case matches.
+  if(pathName==='/api/focus'&&req.method==='GET'){
+    const data=await focusData(await readDb());
+    log.info('focus_built',{steps:data.steps.length,events:data.calendar.events.length,cases:data.matches.length,alerts:data.alerts.length});
+    return json(res,200,data);
+  }
+  if(pathName==='/api/focus/letter'&&req.method==='GET'){
+    const params=new URL(req.url,'http://localhost').searchParams,db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db);
+    const c=(db.needs||[]).find(n=>n.qalbi?.code&&String(n.id)===String(params.get('case'))),donor=donors.find(d=>String(d.id)===String(params.get('funder')));
+    if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
+    const funder={id:donor.id,name:donor['الجهة'],study:view.funders[donor.id]?.study||null};
+    log.info('case_letter_drafted',{funder:donor.id});
+    return json(res,200,{text:focus.caseLetter({c,funder,documents:db.documents||[],today:core.riyadhDate()})});
+  }
   if(pathName==='/api/document-kit'&&req.method==='GET'){
     const db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db),names=new Map(donors.map(d=>[String(d.id),d['الجهة']]));
     const funders=Object.entries(view.funders).filter(([,f])=>f.study?.requiredDocuments?.length).map(([id,f])=>({donorId:Number(id),name:names.get(String(id))||f.study.name,standing:f.standing?.key||'',requiredDocuments:f.study.requiredDocuments,applicationUrl:f.study.applicationUrl,officialSite:f.study.officialSite,checkedAt:f.study.checkedAt}));
@@ -799,7 +836,7 @@ async function api(req,res,pathName) {
   }
   const monitoredMatch=pathName.match(/^\/api\/opportunity-applications\/([a-f\d]{20})$/i);
   if(monitoredMatch&&req.method==='PUT') {
-    const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','مقبول','مرفوض']);
+    const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض']);
     const windowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']),windowStatus=text(body.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=text(body.windowVerifiedBy,100);
     if(!statuses.has(text(body.status,80))||!windowStatuses.has(windowStatus)||!validDate(body.date)||!validDate(body.nextFollowup)||windowStatus!=='يحتاج تحقق'&&!windowVerifiedBy)return json(res,400,{error:'تحقق من مرحلة الطلب وحالة النافذة واسم من راجع المصدر.'});
     const needId=text(body.needId,80);
@@ -816,7 +853,7 @@ async function api(req,res,pathName) {
     if(!result)return json(res,400,{error:'المشروع المرتبط غير موجود؛ حدّث قائمة مشاريع قلبي ثم أعد المحاولة.'});
     return json(res,200,result);
   }
-  const manualOpportunityStatuses=new Set(['مرصودة','يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','مقبول','مرفوض','مغلقة']);
+  const manualOpportunityStatuses=new Set(['مرصودة','يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة']);
   const manualOpportunityWindowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']);
   const manualOpportunityFields={title:220,sourceName:160,sourceUrl:500,opportunityUrl:500,applicationUrl:500,formUrl:500,windowStatus:30,windowVerifiedBy:100,applicationMethod:500,deadline:10,amount:100,category:100,needId:80,eligibility:700,requirements:2500,owner:100,status:50,nextAction:500,nextFollowup:10,notes:2500};
   if(pathName==='/api/manual-opportunities'&&req.method==='GET')return json(res,200,(await readDb()).manualOpportunities||[]);
@@ -1347,7 +1384,7 @@ async function dispatchDeadlineReminders() {
       if(delivered)events.push(digestKey);
     }
     for(const item of candidates) {
-      if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||item.windowStatus==='مغلق'||['تم التقديم','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
+      if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||item.windowStatus==='مغلق'||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
       const days=Math.round((Date.parse(`${item.deadline}T12:00:00Z`)-todayMs)/86400000);
       if(![7,1,0].includes(days))continue;
       const key=`${item.id}|${item.deadline}|${days}|${item.verified?'verified':'check'}`;if(db.pushEvents?.[key])continue;
@@ -1355,6 +1392,21 @@ async function dispatchDeadlineReminders() {
       const sent=await deliverPush(item.verified?{title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.`,url:item.url}:{title:`تحقق من الموعد قبل الإغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,100)} · لم يوثق الفريق نافذة تقديم مفتوحة حديثًا؛ افتح المصدر الرسمي للتحقق قبل التقديم.`,url:item.url});
       if(sent)events.push(key);
     }
+    // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).
+    const focusNow=await focusData(db);
+    for(const doc of focusNow.alerts){
+      if(![30,14,7,0].includes(doc.daysLeft))continue;
+      const key=`doc|${doc.id}|${doc.expiresAt}|${doc.daysLeft}`;if(db.pushEvents?.[key])continue;
+      const sent=await deliverPush({title:doc.daysLeft===0?`تنتهي اليوم: ${doc.name}`:`تنتهي بعد ${doc.daysLeft} يومًا: ${doc.name}`,body:`${doc.askedBy?`تطلبها ${doc.askedBy} جهة عند التقديم. `:''}جدّدها وارفع النسخة الجديدة حتى لا يتعطل أي طلب.`,url:'/requirements.html#document-kit'});
+      if(sent)events.push(key);
+    }
+    for(const cycle of focusNow.calendar.cycles){
+      if(!cycle.opens||![30,7].includes(cycle.opensIn))continue;
+      const key=`season|${cycle.id}|${cycle.opens}|${cycle.opensIn}`;if(db.pushEvents?.[key])continue;
+      const sent=await deliverPush({title:`تقترب دورة ${String(cycle.name).slice(0,60)}`,body:`حسب موقعها الرسمي: ${String(cycle.cycle).replace(/[«»]/g,'').slice(0,120)}. جهّز وثائقك الآن.`,url:cycle.href});
+      if(sent)events.push(key);
+    }
+    if(events.length)log.info('reminders_sent',{count:events.length});
     if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>45*86400000)delete current.pushEvents[key];});
   } catch(error) { log.error('deadline_reminder_failed',{error}); }
   finally { deadlineDispatchRunning=false; }

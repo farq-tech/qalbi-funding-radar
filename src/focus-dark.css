@@ -1,0 +1,30 @@
+/* Dark appearance for the new screens: tones defined as custom properties are set here by hand. */
+@media (prefers-color-scheme: dark){
+  .step-card{--tone:#5CC2B6;--tone-bg:rgba(92,194,182,.16)}
+  .step-card.tone-green{--tone:#5FD39E;--tone-bg:rgba(95,211,158,.15)}
+  .step-card.tone-red,.step-card.tone-rose{--tone:#F2977D;--tone-bg:rgba(242,151,125,.16)}
+  .step-card.tone-amber{--tone:#E3BE7A;--tone-bg:rgba(227,190,122,.16)}
+  .step-card:first-child{border-color:rgba(92,194,182,.35);box-shadow:0 14px 34px rgba(0,0,0,.35)}
+  .event-row{--tone:#5CC2B6;--tone-bg:rgba(92,194,182,.14)}
+  .event-row.tone-red,.event-row.tone-rose{--tone:#F2977D;--tone-bg:rgba(242,151,125,.15)}
+  .event-row.tone-amber{--tone:#E3BE7A;--tone-bg:rgba(227,190,122,.15)}
+  .event-row.tone-sand{--tone:#C9B48F;--tone-bg:rgba(201,180,143,.13)}
+  .pipe-col{--tone:#5CC2B6;background:rgba(255,255,255,.04)}
+  .pipe-col.stage-preparing{--tone:#E3BE7A}.pipe-col.stage-accepted{--tone:#5FD39E}.pipe-col.stage-rejected{--tone:#8A9896}
+  .pipe-step{color:#0C1513}
+  .pipe-totals dd,.report-month .month-line p,.cal-month h3,.match-name{color:#7FD6CB}
+  .mini-pipe-bar{background:rgba(255,255,255,.06)}
+  .fit-badge{background:rgba(255,255,255,.07);color:#B9C6C3}
+  .fit-badge.fit-high{background:rgba(95,211,158,.14);color:#7FE0B3}
+  .fit-badge.fit-medium{background:rgba(227,190,122,.14);color:#EBC98A}
+  .fit-why{color:#7FE0B3}
+  .fit-dot.fit-high::before{background:#5FD39E}.fit-dot.fit-medium::before{background:#E3BE7A}
+  .season-cell.has{background:linear-gradient(180deg,rgba(92,194,182,.08),transparent);border-color:rgba(92,194,182,.3)}
+  .season-cell.is-now{border-color:#5CC2B6;box-shadow:0 0 0 3px rgba(92,194,182,.18)}
+  .report-month{background:linear-gradient(135deg,rgba(92,194,182,.1),transparent);border-color:rgba(92,194,182,.3)}
+  .doc-alert{background:rgba(227,190,122,.12);border-color:rgba(227,190,122,.3);border-inline-start-color:#E3BE7A;color:#EBC98A}
+  .doc-alert.is-expired{background:rgba(242,151,125,.12);border-color:rgba(242,151,125,.3);border-inline-start-color:#F2977D;color:#F5B19C}
+  .match-missing{color:#EBC98A}
+  .focus-skeleton span{background:linear-gradient(90deg,#16201E,#1D2A27,#16201E);background-size:200% 100%}
+  .section-tabs{background:rgba(12,21,19,.92)}
+}

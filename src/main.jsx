@@ -5,24 +5,39 @@ import './styles.css';
 import './today.css';
 import './brand.css';
 import './qalbi-kit.css';
+import './focus.css';
 import './dark.css';
+import './focus-dark.css';
 import { QALBI_GLYPHS } from './qalbi-icons.js';
 
 const routes = [
   ['home','/index.html','اليوم','home'],
-  ['opportunities','/opportunities.html','الفرص','radar'],
-  ['applications','/applications.html','الطلبات','send'],
-  ['needs','/needs.html','مشاريع قلبي','plus'],
-  ['gifts','/gifts.html','التبرعات المقيدة','heart'],
+  ['calendar','/calendar.html','التقويم','calendar'],
   ['orgs','/organizations.html','الجهات','building'],
+  ['opportunities','/opportunities.html','الفرص المرصودة','radar'],
+  ['partners','/partners.html','الشركات والمتبرعون','people'],
+  ['applications','/applications.html','مسار الطلبات','send'],
+  ['needs','/needs.html','الحالات والمشاريع','plus'],
+  ['requirements','/requirements.html','الوثائق','document'],
   ['tasks','/tasks.html','المهام','check'],
-  ['requirements','/requirements.html','الوثائق والمتطلبات','document'],
-  ['partners','/partners.html','الشركاء والمتبرعون','people'],
   ['reports','/reports.html','التقارير','chart'],
+  ['gifts','/gifts.html','التبرعات المقيدة','heart'],
 ];
+// Four places to go; every older page lives under one of them as a tab.
+const SECTIONS = [
+  {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
+  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','gifts']},
+];
+const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page))||SECTIONS[0];
+const routeOf = id => routes.find(([key])=>key===id);
+// Inside a section, a tab whose page shares the section's name gets its own name.
+const TAB_LABEL = {home:'خطوات اليوم',orgs:'دليل الجهات',reports:'الملخص والتصدير'};
+const tabLabel = (id,label) => TAB_LABEL[id]||label;
 const names = Object.fromEntries(routes.map(([id,,label])=>[id,label]));
-const applicationStatuses = ['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','مرفوض','مقبول'];
-const opportunityStatuses = ['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','مقبول','مرفوض'];
+const applicationStatuses = ['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','قيد المراجعة','مرفوض','مقبول'];
+const opportunityStatuses = ['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض'];
 const applicationWindowStatuses = ['مفتوح','مغلق','موسمي','يحتاج تحقق'];
 const donorRouteOptions=['يحتاج تصنيف من المصدر الرسمي','منحة أو دعم مالي غير مسترد','دعم بناء قدرات أو تدريب','دعم عيني أو تقني','دعم علاجي عبر منشأة','شراكة أو رعاية','برنامج احتضان أو تمكين','تمويل مسترد'];
 function normalizedWindowStatus(value) { return value==='نعم'?'مفتوح':value==='لا'?'مغلق':applicationWindowStatuses.includes(value)?value:'يحتاج تحقق'; }
@@ -30,7 +45,7 @@ function isApplicationLink(value) { const link=String(value||'').trim();return /
 function isEmailApplicationLink(value) { return /^mailto:/i.test(String(value||'')); }
 function windowStatusLabel(value) { return normalizedWindowStatus(value)==='مفتوح'?'مفتوح':normalizedWindowStatus(value)==='مغلق'?'مغلق':normalizedWindowStatus(value)==='موسمي'?'موسمي':'يحتاج تحقق'; }
 /** What the reader sees for a stage: internal values kept, wording without «يحتاج تحقق». */
-function stageText(value) { return value==='يحتاج تحقق'?'قيد المراجعة':value==='غير موثق في ملف المتابعة'?'لم يبدأ':value; }
+function stageText(value) { return value==='يحتاج تحقق'?'بانتظار التحقق':value==='غير موثق في ملف المتابعة'?'لم يبدأ':value; }
 /** What the reader sees for a window state: «يحتاج تحقق» is an internal key meaning no announced date or status. */
 function windowStatusText(value) { const label=windowStatusLabel(value);return label==='يحتاج تحقق'?'بلا موعد معلن':label; }
 function windowStatusTone(value) { const state=normalizedWindowStatus(value);return state==='مفتوح'?'green':state==='مغلق'?'muted':state==='موسمي'?'amber':'red'; }
@@ -414,7 +429,8 @@ function App() {
   const title=names[page]||(page==='organization'?'تفاصيل الجهة':'الصفحة غير موجودة');
   const contentProps={data,workspace,setWorkspace,reloadWorkspace,reloadDonors,mutate};
   return <Shell page={page} title={title} moreOpen={moreOpen} setMoreOpen={setMoreOpen} auth={auth}>
-    {page==='home'&&<TodayDashboard {...contentProps}/>}
+    {page==='home'&&<TodayFocus {...contentProps}/>}
+    {page==='calendar'&&<CalendarPage/>}
     {page==='orgs'&&<Organizations {...contentProps}/>}
     {page==='opportunities'&&<Opportunities {...contentProps}/>}
     {page==='applications'&&<Applications {...contentProps} mutate={mutate}/>}
@@ -458,40 +474,41 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const onSearch=e=>setSearch(e);
   useEffect(()=>{const desktop=document.getElementById('desktop-push-slot'),mobile=document.getElementById('mobile-push-slot'),query=window.matchMedia('(max-width: 840px)');const update=()=>setPushTarget(query.matches?mobile:desktop);update();query.addEventListener?.('change',update);return()=>query.removeEventListener?.('change',update);},[]);
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
-  const mainRoutes=routes.filter(([id])=>['home','opportunities','applications','needs','orgs'].includes(id));
-  const moreRoutes=routes.filter(([id])=>!['home','opportunities','applications','needs','orgs'].includes(id));
+  const current=sectionOf(page),tabs=current.pages.map(routeOf).filter(Boolean);
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand/>
       <p className="workspace-label">إدارة التمويل</p>
       <nav className="side-nav" aria-label="القائمة الرئيسية">
-        <div className="side-nav-group"><h2>العمل اليومي</h2>{mainRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={18}/><span>{label}</span></a>)}</div>
-        <div className="side-nav-group"><h2>إدارة المتابعة</h2>{moreRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={18}/><span>{label}</span></a>)}</div>
+        {SECTIONS.map(section=>{const first=routeOf(section.pages[0]),on=section.id===current.id;return <div key={section.id} className={`side-section${on?' is-open':''}`}>
+          <a href={first[1]} className={`side-section-link${on?' active':''}`} aria-current={on&&page===section.pages[0]?'page':undefined}><Icon name={section.icon} size={19}/><span>{section.label}</span></a>
+          {on&&section.pages.length>1&&<div className="side-sub">{section.pages.map(routeOf).filter(Boolean).map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>}
+        </div>;})}
       </nav>
       <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?'عبر لوحة قلبي':'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
     </aside>
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
-      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/><div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
+      <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/>{signedIn&&<button type="button" className="mobile-account" onClick={()=>setMoreOpen(true)} aria-label="الحساب"><span className="avatar">{auth.name?auth.name.trim().charAt(0):'ق'}</span></button>}<div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
+      {tabs.length>1&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}>{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}</nav>}
       <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
-      {mainRoutes.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''}><Icon name={icon} size={19}/><span>{id==='opportunities'?'الفرص':id==='applications'?'الطلبات':label}</span></a>)}
-      <button type="button" className={moreOpen?'active':''} onClick={()=>setMoreOpen(!moreOpen)} aria-expanded={moreOpen}><Icon name="more" size={19}/><span>المزيد</span></button>
+      {SECTIONS.map(section=>{const first=routeOf(section.pages[0]);return <a key={section.id} href={first[1]} className={section.id===current.id?'active':''} aria-current={section.id===current.id?'page':undefined}><Icon name={section.icon} size={20}/><span>{section.label}</span></a>;})}
     </nav>
-    {moreOpen&&<><button className="sheet-scrim" aria-label="إغلاق القائمة" onClick={()=>setMoreOpen(false)}></button><section className="more-sheet" aria-label="المزيد من الصفحات"><div className="sheet-handle"/><h2>إدارة المتابعة</h2><div className="sheet-links">{moreRoutes.map(([id,href,label,icon])=><a key={id} href={href} onClick={()=>setMoreOpen(false)}><Icon name={icon}/><span>{label}</span><Icon name="arrow" size={16}/></a>)}</div>{signedIn&&<div className="sheet-account"><span><strong>{auth.name||'حساب الفريق'}</strong><small>{auth.via==='qalbi'?'عبر لوحة قلبي':'كلمة مرور الفريق'}</small></span><button type="button" className="sign-out-link" onClick={signOut}>خروج</button></div>}</section></>}
+    {moreOpen&&<><button className="sheet-scrim" aria-label="إغلاق القائمة" onClick={()=>setMoreOpen(false)}></button><section className="more-sheet" aria-label="المزيد من الصفحات"><div className="sheet-handle"/><h2>الحساب</h2>{signedIn&&<div className="sheet-account"><span><strong>{auth.name||'حساب الفريق'}</strong><small>{auth.via==='qalbi'?'عبر لوحة قلبي':'كلمة مرور الفريق'}</small></span><button type="button" className="sign-out-link" onClick={signOut}>خروج</button></div>}</section></>}
     {pushTarget&&createPortal(<PushControl/>,pushTarget)}
   </div>;
 }
 
 
-function TodayDashboard({data,workspace}) {
+function TodayDashboard({data,workspace,embedded=false}) {
   const [monitorStatus,setMonitorStatus]=useState(null),[automatic,setAutomatic]=useState([]),[scanBusy,setScanBusy]=useState(false),[scanMessage,setScanMessage]=useState(''),[standing,setStanding]=useState(null);
   useEffect(()=>{let active=true;api('/api/standing').then(value=>{if(active)setStanding(value);}).catch(()=>{});return()=>{active=false;};},[]);
   useEffect(()=>{let active=true;const load=()=>Promise.all([api('/api/monitor/status'),api('/api/opportunities')]).then(([status,items])=>{if(active){setMonitorStatus(status);setAutomatic(items);}}).catch(()=>{});load();const timer=setInterval(load,300000);return()=>{active=false;clearInterval(timer);};},[]);
   const tasks=workspace.tasks||[],manual=workspace.manualOpportunities||[],documents=workspace.documents||[],needs=workspace.needs||[],apps=workspace.applications||{},tracked=workspace.opportunityApplications||{};
   const currentPersistentPaths=data.filter(d=>donorRouteKind(d)!=='grant'&&donorWindowStatus(d)==='مفتوح'),serviceOffers=automatic.filter(isCatalogOffer);
-  const isActiveStatus=status=>!['تم التقديم','مقبول','مرفوض','مغلقة'].includes(status||'');
+  const isActiveStatus=status=>!['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(status||'');
   const manualMatch=item=>item.opportunityUrl?manual.find(record=>canonicalOpportunityUrl(record.opportunityUrl)===canonicalOpportunityUrl(item.opportunityUrl)):null;
   const automaticRecords=automatic.map(item=>{const legacy=manualMatch(item),stored=tracked[item.id],record=stored||(legacy?{...legacy,status:opportunityStatuses.includes(legacy.status)?legacy.status:'يحتاج تحقق'}:null);return {item,legacy,record,window:stored?.windowStatus||(legacy?'يحتاج تحقق':item.windowStatus||'يحتاج تحقق')};});
   const autoUrls=new Set(automatic.map(item=>canonicalOpportunityUrl(item.opportunityUrl)).filter(Boolean));
@@ -500,7 +517,7 @@ function TodayDashboard({data,workspace}) {
   const needsVerification=autoGrants.filter(({record,window})=>windowStatusLabel(window)==='يحتاج تحقق'&&isActiveStatus(record?.status));
   const activeManual=manualOnly.filter(item=>isActiveStatus(item.status));
   const inPreparation=Object.values(apps).filter(item=>item.status==='قيد التجهيز').length+automaticRecords.filter(row=>row.record?.status==='قيد التجهيز').length+manualOnly.filter(item=>item.status==='قيد التجهيز').length;
-  const submittedOrResolved=Object.values(apps).filter(item=>['تم التقديم','مقبول','مرفوض'].includes(item.status)).length+automaticRecords.filter(row=>['تم التقديم','مقبول','مرفوض'].includes(row.record?.status)).length+manualOnly.filter(item=>['تم التقديم','مقبول','مرفوض'].includes(item.status)).length;
+  const submittedOrResolved=Object.values(apps).filter(item=>['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(item.status)).length+automaticRecords.filter(row=>['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(row.record?.status)).length+manualOnly.filter(item=>['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(item.status)).length;
   const todayString=today(),pendingTasks=tasks.filter(task=>task.status!=='مكتملة').sort((a,b)=>(a.dueDate||'9999').localeCompare(b.dueDate||'9999'));
   const permitFollowupTask=pendingTasks.find(task=>task.relatedType==='ترخيص'&&task.relatedId==='donation-site-license');
   const overdueTasks=pendingTasks.filter(task=>task.dueDate&&task.dueDate<todayString);
@@ -556,10 +573,12 @@ function TodayDashboard({data,workspace}) {
   const duePartners=(workspace.partners||[]).filter(item=>item.nextFollowup&&item.nextFollowup<=todayString);
   const refresh=async()=>{setScanBusy(true);setScanMessage('');try{await api('/api/monitor/refresh',{method:'POST'});setMonitorStatus(value=>({...value,running:true,scanScope:'all'}));setScanMessage('بدأ فحص المصادر. ستظهر النتيجة عند اكتماله.');}catch(error){setScanMessage(error.message);}finally{setScanBusy(false);}};
   return <>
+    {!embedded&&<>
     <PageTitle title="اليوم" description="الإجراءات التي تحتاج متابعة من فريق قلبي." action={<LinkButton href="/opportunities.html" variant="primary">الفرص <Icon name="arrow" size={16}/></LinkButton>}/>
     {(()=>{const done=tasks.filter(t=>t.status==='مكتملة').length,ratio=tasks.length?done/tasks.length:0,pct=tasks.length?Math.max(done?1:0,Math.floor(ratio*100)):0;return <PulseHero eyebrow="نبض المرصد" value={(data?.length||0).toLocaleString('en-US')} unit="جهة داعمة يرصدها فريق قلبي" line={`${formatNumber(pendingTasks.length)} مهمة مفتوحة للفريق`} caption={tasks.length?`امتلأ القلب ${pct}% من مهام الفريق المكتملة`:'يمتلئ القلب كلما أنجز الفريق مهامه'} level={ratio}/>;})()}
     {standing&&<StandingBoard title="أين تقف الجهات اليوم" subtitle="كل جهة في خانة واحدة" buckets={STANDING_KEYS.map(key=>({key,tone:STANDING_TONES[key],count:standing.counts[key],label:standing.labels[key],note:standing.next[key],href:`/organizations.html?standing=${key}`,title:`${standing.labels[key]}: عرض الجهات`}))} note="من الموقع الرسمي لكل جهة (دراسة المواقع) أو من تحقق الفريق، ويظهر المصدر والتاريخ في بطاقة الجهة."/>}
     <section className="q-figures today-figures today-work" aria-label="ملخص العمل اليوم"><FigureLink value={inPreparation} label="قيد التجهيز" note={`أُرسلت أو حُسمت: ${submittedOrResolved}`} title="طلبات قيد التجهيز" href="/applications.html"/><FigureLink value={dueTodayTasks} label="تستحق اليوم" note={overdueTasks.length?`متأخرة: ${overdueTasks.length}`:'لا متأخرة'} title="مهام تستحق اليوم: فتح المهام" href="/tasks.html"/></section>
+    </>}
     {todayNotificationCount>0&&<Card className="today-notification-card" title="إشعارات المتابعة" description="ملخص الحالات التي قد تحتاج إجراءً من الفريق." action={<Tag tone="muted">{todayNotificationCount.toLocaleString('en-US', {numberingSystem:'latn'})} عناصر</Tag>}><div className="today-notification-list">
       {permitNeedsNotice&&<article className="today-notification-row"><span className={`today-notification-icon${permitNeedsAttention?' is-attention':''}`}><Icon name="document" size={18}/></span><div className="today-notification-copy"><strong>تصاريح التبرعات وتقاريرها</strong><small>{permitCompactSummary}</small><details className="today-notification-details"><summary>تفاصيل وإجراءات</summary><div><p>راجع السجل الرسمي، ثم حدّث وثائق التصريحين وحالة التقارير في ملف الجاهزية.</p><div className="today-notification-links"><a href="https://es.ncnp.gov.sa/clds/17835" target="_blank" rel="noopener noreferrer">سجل qalbi.sa <Icon name="external" size={12}/></a><a href="https://es.ncnp.gov.sa/v5/nonprofits/view_license/15779" target="_blank" rel="noopener noreferrer">سجل qalbi-store.sa <Icon name="external" size={12}/></a><a href="https://es.ncnp.gov.sa/search_license/all" target="_blank" rel="noopener noreferrer">البحث عن تصريح أحدث <Icon name="external" size={12}/></a>{permitFollowupTask&&<a href={`/tasks.html#task-${encodeURIComponent(permitFollowupTask.id)}`}>مهمة متابعة التصاريح · {deadlineMessage(permitFollowupTask.dueDate)} <Icon name="arrow" size={12}/></a>}</div></div></details></div><a className="today-notification-action" href="/requirements.html#qalbi-readiness">ملف التصاريح <Icon name="arrow" size={13}/></a></article>}
       {serviceOffers.length>0&&<article className="today-notification-row"><span className="today-notification-icon"><Icon name="building" size={18}/></span><div className="today-notification-copy"><strong>خدمات موجهة للجمعيات</strong><small>{serviceOffers.length.toLocaleString('en-US', {numberingSystem:'latn'})} خدمة أو ميزة في الدليل؛ تحقق من التوفر والشروط مع مقدم الخدمة.</small></div><a className="today-notification-action" href="/opportunities.html?kind=services">استعراض الخدمات <Icon name="arrow" size={13}/></a></article>}
@@ -751,7 +770,8 @@ function FunderCard({row,dir,workspace,onSaved}){
   return <article className={`org-card org-row dir-card${sk?` is-${sk}`:''}`}>
     <div className="org-main">
       <header className="dir-head">
-        <a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>
+        <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
+        {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
         {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
         {info?.standing&&<p className={`standing-line standing-${info.standing.key}`}><b>{info.standing.label}</b><span>{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</span></p>}
       </header>
@@ -895,14 +915,14 @@ function DirectoryImport({onClose,onImported,initial='directory'}){
 }
 function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
   const params=new URLSearchParams(location.search);
-  const [query,setQuery]=useState(()=>params.get('q')||''),[view,setView]=useState(()=>['directory','health','supports','studied'].includes(params.get('view'))?params.get('view'):''),[type,setType]=useState(''),[region,setRegion]=useState(''),[verification,setVerification]=useState(''),[filtersOpen,setFiltersOpen]=useState(false),[standingKey,setStandingKey]=useState(()=>STANDING_KEYS.includes(params.get('standing'))?params.get('standing'):'');
+  const [query,setQuery]=useState(()=>params.get('q')||''),[view,setView]=useState(()=>['directory','health','supports','studied'].includes(params.get('view'))?params.get('view'):''),[type,setType]=useState(''),[region,setRegion]=useState(''),[verification,setVerification]=useState(''),[filtersOpen,setFiltersOpen]=useState(false),[standingKey,setStandingKey]=useState(()=>STANDING_KEYS.includes(params.get('standing'))?params.get('standing'):''),[fitLevel,setFitLevel]=useState(()=>['high','medium','low','unknown'].includes(params.get('fit'))?params.get('fit'):''),[sortBy,setSortBy]=useState('fit');
   const [newOpen,setNewOpen]=useState(false),[newError,setNewError]=useState(''),[saving,setSaving]=useState(false),[importOpen,setImportOpen]=useState(false);
   const [dir,reloadDirectory,dirError]=useDirectory();
   const recordsByDonor=useMemo(()=>{const map=new Map();for(const record of dir?.records||[]){const key=String(record.donorId);map.set(key,[...(map.get(key)||[]),record]);}return map;},[dir]);
   const rows=useMemo(()=>data.map(d=>{const records=recordsByDonor.get(String(d.id))||[],info=dir?.funders?.[d.id];return {d,records,info,region:records.find(r=>r.fields?.['المنطقة'])?.fields['المنطقة']||'',health:Boolean(info?.tags?.health),supports:Boolean(info?.tags?.supportsCharities)};}),[data,dir,recordsByDonor]);
   const VIEWS={directory:row=>row.records.length>0,health:row=>row.health,supports:row=>row.supports,studied:row=>Boolean(row.info?.study)};
-  const matches=(row,skip)=>(skip==='query'||!query||textSearch([row.d['الجهة'],row.d['التصنيف'],row.d['مجالات الدعم'],...row.records.map(r=>Object.values(r.fields||{}).join(' '))],query))&&(skip==='view'||!view||VIEWS[view](row))&&(skip==='standing'||!standingKey||row.info?.standing?.key===standingKey)&&(skip==='type'||!type||row.d['التصنيف']===type)&&(skip==='region'||!region||(region==='none'?!row.region:row.region===region))&&(!verification||(verification==='verified'?Boolean(String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()):!String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()));
-  const filtered=rows.filter(row=>matches(row));
+  const matches=(row,skip)=>(skip==='query'||!query||textSearch([row.d['الجهة'],row.d['التصنيف'],row.d['مجالات الدعم'],...row.records.map(r=>Object.values(r.fields||{}).join(' '))],query))&&(skip==='view'||!view||VIEWS[view](row))&&(skip==='standing'||!standingKey||row.info?.standing?.key===standingKey)&&(skip==='fit'||!fitLevel||row.info?.fit?.level===fitLevel)&&(skip==='type'||!type||row.d['التصنيف']===type)&&(skip==='region'||!region||(region==='none'?!row.region:row.region===region))&&(!verification||(verification==='verified'?Boolean(String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()):!String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()));
+  const filtered=rows.filter(row=>matches(row)).sort((a,b)=>sortBy==='fit'?(b.info?.fit?.score??-99)-(a.info?.fit?.score??-99):String(a.d['الجهة']).localeCompare(String(b.d['الجهة']),'ar'));
   const countBy=(skip,fn)=>rows.filter(row=>matches(row,skip)&&fn(row)).length;
   const types=[...new Set(rows.map(row=>row.d['التصنيف']).filter(Boolean))].sort((a,b)=>countBy('type',r=>r.d['التصنيف']===b)-countBy('type',r=>r.d['التصنيف']===a));
   const regions=[...new Set(rows.map(row=>row.region).filter(Boolean))].sort((a,b)=>countBy('region',r=>r.region===b)-countBy('region',r=>r.region===a));
@@ -916,14 +936,15 @@ function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
     {s&&s.records>0&&<details className="q-howto"><summary><span>الدليل ودراسة المواقع والرصد الآلي</span><b>عن البيانات</b></summary><p className="q-count-line dir-monitor-line">من الدليل {formatNumber(s.funders)} جهة، كلها «ملائمة» · الرصد الآلي يتابع {formatNumber(s.monitoredSites)} موقعًا ({formatNumber(s.monitoredByTier.health)} كل دورة، {formatNumber(s.monitoredByTier.weekly)} أسبوعيًا، بحد {formatNumber(dir.batch)} موقعًا في الجولة) · بلا موقع {formatNumber(s.noSite+s.socialOnly)}{s.needsFix?` · روابط تحتاج تصحيحًا ${formatNumber(s.needsFix)}`:''}{s.study?.funders?` · دراسة الموقع الرسمي لـ${formatNumber(s.study.funders)} جهة (يدعم الصحة ${formatNumber(s.study.health)}، بوابة تقديم ${formatNumber(s.study.portal)}، نافذة مفتوحة ${formatNumber(s.study.openNow)})`:''} · الرصد الآلي لـ${formatNumber(monitoredCount)} جهة</p></details>}
     <section className="opp-list-section" aria-label="البحث والتصفية">
       <div className="opp-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="ابحث بالاسم أو المجال أو المدينة"/><button type="button" className="button opp-filter-toggle" aria-expanded={filtersOpen} aria-controls="org-filters" onClick={()=>setFiltersOpen(v=>!v)}><Icon name="filter" size={17}/>تصفية{activeFilters>0&&<span className="q-count">{activeFilters}</span>}</button></div>
-      {s?.standing&&<FilterChips label="أين تقف الجهة" value={standingKey} onChange={v=>setStandingKey(v===standingKey?'':v)} options={[['','الكل'],...STANDING_KEYS.map(key=>[key,s.standing.labels[key],countBy('standing',row=>row.info?.standing?.key===key)])]}/>}
+      {s?.fit&&<div className="dir-filter-group is-lead"><span>الملاءمة لقلبي</span><FilterChips label="الملاءمة لقلبي" value={fitLevel} onChange={v=>setFitLevel(v===fitLevel?'':v)} options={[['','الكل'],['high','عالية',countBy('fit',row=>row.info?.fit?.level==='high')],['medium','متوسطة',countBy('fit',row=>row.info?.fit?.level==='medium')],['unknown','غير محسومة',countBy('fit',row=>row.info?.fit?.level==='unknown')],['low','ضعيفة',countBy('fit',row=>row.info?.fit?.level==='low')]]}/></div>}
+      {s?.standing&&<div className="dir-filter-group is-lead"><span>أين تقف الجهة</span><FilterChips label="أين تقف الجهة" value={standingKey} onChange={v=>setStandingKey(v===standingKey?'':v)} options={[['','الكل'],...STANDING_KEYS.map(key=>[key,s.standing.labels[key],countBy('standing',row=>row.info?.standing?.key===key)])]}/></div>}
       <div id="org-filters" className={`opp-filters dir-filters${filtersOpen?' is-open':''}`}>
         <div className="dir-filter-group"><span>المصدر والمجال</span><FilterChips label="المصدر والمجال" value={view} onChange={v=>setView(v===view?'':v)} options={[['','الكل'],['directory','من الدليل',countBy('view',VIEWS.directory)],['health','مجال صحي',countBy('view',VIEWS.health)],['supports','تدعم الجمعيات',countBy('view',VIEWS.supports)],...(s?.study?.funders?[['studied','دُرس موقعها',countBy('view',VIEWS.studied)]]:[])]}/></div>
         <div className="dir-filter-group"><span>النوع</span><FilterChips label="نوع الجهة" value={type} onChange={v=>setType(v===type?'':v)} options={[['','كل الأنواع'],...types.map(x=>[x,x,countBy('type',r=>r.d['التصنيف']===x)])]}/></div>
         <div className="dir-filter-group"><span>المنطقة</span><FilterChips label="المنطقة" value={region} onChange={v=>setRegion(v===region?'':v)} options={[['','كل المناطق'],...regions.map(x=>[x,x,countBy('region',r=>r.region===x)]),['none','غير محددة',countBy('region',r=>!r.region)]]}/></div>
         <label className="filter-select-label">تحقق الفريق<select value={verification} onChange={e=>setVerification(e.target.value)}><option value="">كل الحالات</option><option value="verified">سجّل الفريق تحققًا</option><option value="unverified">لم يسجّل الفريق تحققًا</option></select></label>
       </div>
-      <p className="q-count-line">{countLabel(filtered.length,'جهة')}{activeFilters||standingKey||query?<> · <button type="button" className="dir-clear" onClick={()=>{setQuery('');setView('');setType('');setRegion('');setVerification('');setStandingKey('');}}>مسح التصفية</button></>:null}</p>
+      <p className="q-count-line">{countLabel(filtered.length,'جهة')}{activeFilters||standingKey||fitLevel||query?<> · <button type="button" className="dir-clear" onClick={()=>{setQuery('');setView('');setType('');setRegion('');setVerification('');setStandingKey('');setFitLevel('');}}>مسح التصفية</button></>:null}<label className="sort-select">الترتيب<select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="fit">الأنسب لقلبي أولًا</option><option value="name">أبجديًا</option></select></label></p>
     </section>
     <ShowMore className="org-list" items={filtered} limit={12}>{row=><FunderCard key={row.d.id} row={row} dir={dir} workspace={workspace} onSaved={onSaved}/>}</ShowMore>
     {!filtered.length&&<Empty>لا توجد جهات تطابق البحث.</Empty>}
@@ -952,6 +973,7 @@ function combinedStatus(windowState,stage) {
   if(stage==='مقبول')return {text:'مقبول',tone:'solid',icon:'funded'};
   if(stage==='مرفوض')return {text:'مرفوض',tone:'muted'};
   if(stage==='تم التقديم')return {text:'تم التقديم',tone:'teal',icon:'share'};
+  if(stage==='قيد المراجعة')return {text:'قيد المراجعة لدى الجهة',tone:'teal',icon:'share'};
   if(stage==='مغلقة'||windowState==='مغلق')return {text:'مغلق',tone:'muted'};
   if(windowState==='يحتاج تحقق')return {text:stage==='قيد التجهيز'?'بلا موعد معلن · قيد التجهيز':'بلا موعد معلن',tone:'sand'};
   if(windowState==='موسمي')return {text:stage==='قيد التجهيز'?'موسمي · قيد التجهيز':'موسمي',tone:'sand'};
@@ -960,7 +982,7 @@ function combinedStatus(windowState,stage) {
 function StatusChip({windowState,stage}) { const s=combinedStatus(windowState,stage);return <Chip tone={s.tone} qicon={s.icon} title={`النافذة: ${windowStatusText(windowState)} · الطلب: ${stage||'لم يبدأ'}`}>{s.text}</Chip>; }
 // Application stages as the app's journey: found → verified → preparing → submitted → decision.
 function applicationJourney({stage,windowNote,date,closed}) {
-  const order={'مرصودة':0,'يحتاج تحقق':0,'تم التحقق':1,'قيد التجهيز':2,'تم التقديم':3,'مقبول':4,'مرفوض':4,'مغلقة':0}[stage]??0;
+  const order={'مرصودة':0,'يحتاج تحقق':0,'تم التحقق':1,'قيد التجهيز':2,'تم التقديم':3,'قيد المراجعة':3,'مقبول':4,'مرفوض':4,'مغلقة':0}[stage]??0;
   const state=index=>index<=order?(index===order&&order<4?'now':'done'):'todo';
   const steps=[
     {title:'رُصدت الفرصة',icon:'cases',state:'done'},
@@ -1003,7 +1025,7 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
   const serviceStatusLabel=({'يحتاج تحقق':'تحقق من التوفر','تم التحقق':'تم التحقق من العرض','قيد التجهيز':'قيد التنسيق','تم التقديم':'تم طلب الخدمة','مقبول':'تمت الموافقة','مرفوض':'لم تتم الموافقة'})[status]||status;
   const savedStatus=record?.status||'يحتاج تحقق',sourceLink=item.opportunityUrl||item.sourceUrl||item.calendarUrl;
   const applyLabel=catalogOffer?(item.applicationUrl?.startsWith('mailto:')?'تواصل مع مقدم الخدمة':'صفحة الاستفادة'):isEmailApplicationLink(item.applicationUrl)?'بريد التقديم الرسمي':item.applicationLinkType==='portal'?'بوابة التقديم':'رابط التقديم';
-  const primary=item.applicationUrl&&canOpenGrantApplication&&!['تم التقديم','مقبول','مرفوض'].includes(savedStatus)?<a className="button primary" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">{applyLabel} <Icon name="external" size={15}/></a>:effectiveStatus!=='مغلق'&&sourceLink?<a className="button" href={sourceLink} target="_blank" rel="noopener noreferrer">راجع المصدر <Icon name="external" size={15}/></a>:null;
+  const primary=item.applicationUrl&&canOpenGrantApplication&&!['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(savedStatus)?<a className="button primary" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">{applyLabel} <Icon name="external" size={15}/></a>:effectiveStatus!=='مغلق'&&sourceLink?<a className="button" href={sourceLink} target="_blank" rel="noopener noreferrer">راجع المصدر <Icon name="external" size={15}/></a>:null;
   const statusChip=catalogOffer?<Chip tone={status==='تم التحقق'||status==='مقبول'?'solid':status==='مرفوض'?'muted':'warn'} title="حالة الاستفادة من العرض">{serviceStatusLabel}</Chip>:<StatusChip windowState={effectiveStatus} stage={savedStatus}/>;
   const nextAction=record?.nextAction||legacyRecord?.nextAction||'';
   const links=<div className="q-link-list">
@@ -1058,7 +1080,7 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
     </DetailSection>
   </OppCard>;
 }
-const manualOpportunityStatuses=['مرصودة','يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','مقبول','مرفوض','مغلقة'];
+const manualOpportunityStatuses=['مرصودة','يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'];
 // Sends the application email from the association's mailbox on the order of a named
 // authorised person, after review. Shown only when the recorded channel is email.
 function EmailSubmitButton({kind,id,applicationUrl,stage}) {
@@ -1093,7 +1115,7 @@ function ManualOpportunityCard({item,needName,onEdit,onDelete,onChangeStatus,onA
   const addTask=async()=>{setTaskBusy(true);setMessage('');try{await onAddTask(item);setMessage('أضيفت المهمة إلى قائمة المتابعة');}catch(e){setMessage(e.message);}finally{setTaskBusy(false);}};
   const sourceVerified=Boolean(item.windowVerifiedBy&&item.windowStatus!=='يحتاج تحقق'&&isRecentTeamCheck(item.windowVerifiedAt,30)),effectiveStatus=effectiveWindowStatus(item),verificationNote=sourceVerified?`تحقق ${item.windowVerifiedBy} · ${formatDate(item.windowVerifiedAt)}`:item.windowVerifiedAt?`آخر تحقق للفريق ${formatDate(item.windowVerifiedAt)}`:`سجّلها الفريق${item.sourceName?` من ${item.sourceName}`:''}${item.createdAt?` · ${formatDate(item.createdAt)}`:''}`,canOpenApplication=Boolean(effectiveStatus==='مفتوح'&&item.applicationUrl);
   const sourceLink=item.opportunityUrl||item.sourceUrl;
-  const primary=canOpenApplication&&!['تم التقديم','مقبول','مرفوض','مغلقة'].includes(item.status)?<a className="button primary" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={15}/></a>:effectiveStatus!=='مغلق'&&item.status!=='مغلقة'&&sourceLink?<a className="button" href={sourceLink} target="_blank" rel="noopener noreferrer">راجع المصدر <Icon name="external" size={15}/></a>:null;
+  const primary=canOpenApplication&&!['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status)?<a className="button primary" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={15}/></a>:effectiveStatus!=='مغلق'&&item.status!=='مغلقة'&&sourceLink?<a className="button" href={sourceLink} target="_blank" rel="noopener noreferrer">راجع المصدر <Icon name="external" size={15}/></a>:null;
   return <OppCard id={`manual-${item.id}`} kind="manual" source={item.sourceName||'مصدر غير محدد'} title={item.title} status={<StatusChip windowState={effectiveStatus} stage={item.status||'مرصودة'}/>} deadline={<DeadlineChip value={item.deadline}/>} amount={item.amount} next={item.nextAction?`${item.nextAction}${item.nextFollowup?` · ${formatDate(item.nextFollowup)}`:''}`:''} primary={primary} message={message}>
     <DetailSection title="مسار الطلب" icon="verified">
       <Journey label="مراحل طلب الجمعية" steps={applicationJourney({stage:item.status||'مرصودة',windowNote:'',date:'',closed:effectiveStatus==='مغلق'})}/>
@@ -1230,8 +1252,8 @@ function Applications({data,workspace,mutate,reloadWorkspace}) {
   const [query,setQuery]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(''),[drafts,setDrafts]=useState({}),[monitored,setMonitored]=useState([]),[loadingMonitored,setLoadingMonitored]=useState(true);
   const reloadMonitored=async()=>{try{setMonitored(await api('/api/opportunities'));}catch(error){setMessage(error.message);}finally{setLoadingMonitored(false);}};
   useEffect(()=>{reloadMonitored();},[]);
-  const activeStage=stage=>['تم التحقق','قيد التجهيز','تم التقديم','مقبول','مرفوض'].includes(stage);
-  const donorRows=data.filter(d=>{const record=workspace.applications?.[String(d.id)]||{},stage=record.status||d['حالة التقديم'];return ['قيد التجهيز','تم التقديم','مقبول','مرفوض'].includes(stage)||Boolean(record.date||record.reference||record.owner);}).map(d=>({key:`donor-${d.id}`,kind:'donor',id:d.id,title:d['الجهة'],subtitle:[donorRouteLabel(d),d['نوع الدعم']].filter(v=>v&&v!=='غير محدد'&&v!=='يحتاج تصنيف').join(' · '),href:`/organization.html?id=${d.id}`,applicationUrl:d['رابط التقديم'],record:workspace.applications?.[String(d.id)]||{status:d['حالة التقديم']||'لم يقدم',owner:'',date:'',reference:''}}));
+  const activeStage=stage=>['تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(stage);
+  const donorRows=data.filter(d=>{const record=workspace.applications?.[String(d.id)]||{},stage=record.status||d['حالة التقديم'];return ['قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(stage)||Boolean(record.date||record.reference||record.owner);}).map(d=>({key:`donor-${d.id}`,kind:'donor',id:d.id,title:d['الجهة'],subtitle:[donorRouteLabel(d),d['نوع الدعم']].filter(v=>v&&v!=='غير محدد'&&v!=='يحتاج تصنيف').join(' · '),href:`/organization.html?id=${d.id}`,applicationUrl:d['رابط التقديم'],record:workspace.applications?.[String(d.id)]||{status:d['حالة التقديم']||'لم يقدم',owner:'',date:'',reference:''}}));
   const legacyFor=item=>item.opportunityUrl?(workspace.manualOpportunities||[]).find(record=>canonicalOpportunityUrl(record.opportunityUrl)===canonicalOpportunityUrl(item.opportunityUrl)):null;
   const automaticRows=monitored.map(item=>{const legacy=legacyFor(item),record=workspace.opportunityApplications?.[item.id]||(legacy?{status:opportunityStatuses.includes(legacy.status)?legacy.status:'يحتاج تحقق',owner:legacy.owner||'',date:'',reference:'',windowStatus:'يحتاج تحقق',windowVerifiedBy:''}:null);return {key:`auto-${item.id}`,kind:'auto',id:item.id,title:item.title,subtitle:item.sourceName,href:`/opportunities.html#auto-${item.id}`,applicationUrl:item.applicationUrl||legacy?.applicationUrl,deadline:item.deadline||legacy?.deadline,record};}).filter(item=>activeStage(item.record?.status));
   const autoUrls=new Set(monitored.map(item=>canonicalOpportunityUrl(item.opportunityUrl)).filter(Boolean));
@@ -1240,8 +1262,8 @@ function Applications({data,workspace,mutate,reloadWorkspace}) {
   const update=(row,key,value)=>{setMessage('');setDrafts(v=>({...v,[row.key]:{...v[row.key],[key]:value}}));};
   const submit=async row=>{setSaving(row.key);setMessage('');try{const body={...row.record,status:row.record.status||'قيد التجهيز',date:row.record.date||'',reference:row.record.reference||'',owner:row.record.owner||''};if(row.kind==='auto'){await mutate(`/api/opportunity-applications/${row.id}`,'PUT',{...body,windowStatus:row.record.windowStatus||'يحتاج تحقق',windowVerifiedBy:row.record.windowVerifiedBy||''});await reloadMonitored();}else if(row.kind==='manual'){await mutate(`/api/manual-opportunities/${row.id}`,'PUT',body);}else{await mutate(`/api/applications/${row.id}`,'PUT',body);}await reloadWorkspace();setDrafts(v=>{const next={...v};delete next[row.key];return next;});setMessage('تم حفظ تحديث الطلب.');}catch(error){setMessage(error.message);}finally{setSaving('');}};
   const statusOptions=row=>row.kind==='auto'?opportunityStatuses:row.kind==='manual'?manualOpportunityStatuses:applicationStatuses;
-  return <><PageTitle title="الطلبات والتقديم" description="كل الطلبات الجاري تجهيزها أو التي أُرسلت، من سجل واحد."/><div className="filter-panel"><SearchBox value={query} onChange={setQuery} placeholder="ابحث باسم الفرصة أو الجهة"/><span className="filter-count">{countLabel(rows.length,'طلب')}</span></div>
-    <ShowMore className="application-list" items={rows} limit={8}>{row=>{const record=row.record;return <article className="application-card" key={row.key}><div className="application-head"><div><a href={row.href}>{row.title}</a><small>{row.subtitle}{row.deadline?` · آخر موعد ${formatDate(row.deadline)}`:''}</small></div><Tag tone={record.status==='تم التقديم'||record.status==='مقبول'?'green':record.status==='قيد التجهيز'?'amber':'muted'}>{stageText(record.status)}</Tag></div><div className="application-link-row">{row.applicationUrl?<a className="inline-link" href={row.applicationUrl} target="_blank" rel="noopener noreferrer">فتح رابط التقديم <Icon name="external" size={14}/></a>:<Tag tone="amber">رابط مباشر غير مسجل</Tag>}<a className="inline-link" href={row.href}>تفاصيل الفرصة <Icon name="arrow" size={14}/></a></div><details className="q-disclosure application-update"><summary>تحديث الطلب{record.owner?` · ${record.owner}`:''}</summary><div className="application-fields"><label>مرحلة الطلب<select value={record.status||''} onChange={e=>update(row,'status',e.target.value)}>{statusOptions(row).map(status=><option key={status} value={status}>{stageText(status)}</option>)}</select></label><label>مسؤول الطلب<input value={record.owner||''} onChange={e=>update(row,'owner',e.target.value)} placeholder="اسم المسؤول"/></label><label>تاريخ التقديم<input type="date" value={record.date||''} onChange={e=>update(row,'date',e.target.value)}/></label><label>الرقم المرجعي<input value={record.reference||''} onChange={e=>update(row,'reference',e.target.value)} placeholder="إن وجد"/></label>{['تم التقديم','مقبول','مرفوض'].includes(record.status)&&<label>المبلغ المطلوب (ريال)<input type="number" min="0" value={record.requestedAmount??''} onChange={e=>update(row,'requestedAmount',e.target.value)}/></label>}{['مقبول','مرفوض'].includes(record.status)&&<label>تاريخ القرار<input type="date" value={record.decisionDate||''} onChange={e=>update(row,'decisionDate',e.target.value)}/></label>}{record.status==='مقبول'&&<><label>المبلغ المعتمد (ريال)<input type="number" min="0" value={record.approvedAmount??''} onChange={e=>update(row,'approvedAmount',e.target.value)}/></label><label>المبلغ المستلم فعليًا (ريال)<input type="number" min="0" value={record.receivedAmount??''} onChange={e=>update(row,'receivedAmount',e.target.value)}/></label></>}{record.status==='مرفوض'&&<><label>سبب الاعتذار كما ورد من الجهة<input value={record.rejectionReason||''} onChange={e=>update(row,'rejectionReason',e.target.value)} placeholder="إن ذُكر"/></label><label>الدرس المستفاد للطلب القادم<input value={record.lessonLearned||''} onChange={e=>update(row,'lessonLearned',e.target.value)}/></label></>}<Button variant="secondary" disabled={saving===row.key} onClick={()=>submit(row)}>{saving===row.key?'يحفظ…':'حفظ التحديث'}</Button></div></details></article>;}}</ShowMore>{!rows.length&&<Empty>{loadingMonitored?'جارٍ تحميل الطلبات…':query?'لا توجد طلبات تطابق البحث.':'لا توجد طلبات نشطة مسجلة. ابدأ من فرصة، حدّث مرحلتها إلى «قيد التجهيز»، وستظهر هنا تلقائيًا.'}{!loadingMonitored&&<p><a className="inline-link" href="/opportunities.html">الانتقال إلى الفرص <Icon name="arrow" size={14}/></a></p>}</Empty>}{message&&<p className="save-message" role="status">{message}</p>}</>;
+  return <><PageTitle title="مسار الطلبات" description="كل طلب في مرحلته: مجهّز، ثم مُرسل، ثم قيد المراجعة، ثم القرار. اضغط أي طلب لتحديثه."/><PipelineBoard/><div className="filter-panel"><SearchBox value={query} onChange={setQuery} placeholder="ابحث باسم الفرصة أو الجهة"/><span className="filter-count">{countLabel(rows.length,'طلب')}</span></div>
+    <ShowMore className="application-list" items={rows} limit={8}>{row=>{const record=row.record;return <article className="application-card" id={row.key} key={row.key}><div className="application-head"><div><a href={row.href}>{row.title}</a><small>{row.subtitle}{row.deadline?` · آخر موعد ${formatDate(row.deadline)}`:''}</small></div><Tag tone={record.status==='تم التقديم'||record.status==='مقبول'?'green':record.status==='قيد التجهيز'?'amber':'muted'}>{stageText(record.status)}</Tag></div><div className="application-link-row">{row.applicationUrl?<a className="inline-link" href={row.applicationUrl} target="_blank" rel="noopener noreferrer">فتح رابط التقديم <Icon name="external" size={14}/></a>:<Tag tone="amber">رابط مباشر غير مسجل</Tag>}<a className="inline-link" href={row.href}>تفاصيل الفرصة <Icon name="arrow" size={14}/></a></div><details className="q-disclosure application-update"><summary>تحديث الطلب{record.owner?` · ${record.owner}`:''}</summary><div className="application-fields"><label>مرحلة الطلب<select value={record.status||''} onChange={e=>update(row,'status',e.target.value)}>{statusOptions(row).map(status=><option key={status} value={status}>{stageText(status)}</option>)}</select></label><label>مسؤول الطلب<input value={record.owner||''} onChange={e=>update(row,'owner',e.target.value)} placeholder="اسم المسؤول"/></label><label>تاريخ التقديم<input type="date" value={record.date||''} onChange={e=>update(row,'date',e.target.value)}/></label><label>الرقم المرجعي<input value={record.reference||''} onChange={e=>update(row,'reference',e.target.value)} placeholder="إن وجد"/></label>{['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(record.status)&&<label>المبلغ المطلوب (ريال)<input type="number" min="0" value={record.requestedAmount??''} onChange={e=>update(row,'requestedAmount',e.target.value)}/></label>}{['مقبول','مرفوض'].includes(record.status)&&<label>تاريخ القرار<input type="date" value={record.decisionDate||''} onChange={e=>update(row,'decisionDate',e.target.value)}/></label>}{record.status==='مقبول'&&<><label>المبلغ المعتمد (ريال)<input type="number" min="0" value={record.approvedAmount??''} onChange={e=>update(row,'approvedAmount',e.target.value)}/></label><label>المبلغ المستلم فعليًا (ريال)<input type="number" min="0" value={record.receivedAmount??''} onChange={e=>update(row,'receivedAmount',e.target.value)}/></label></>}{record.status==='مرفوض'&&<><label>سبب الاعتذار كما ورد من الجهة<input value={record.rejectionReason||''} onChange={e=>update(row,'rejectionReason',e.target.value)} placeholder="إن ذُكر"/></label><label>الدرس المستفاد للطلب القادم<input value={record.lessonLearned||''} onChange={e=>update(row,'lessonLearned',e.target.value)}/></label></>}<Button variant="secondary" disabled={saving===row.key} onClick={()=>submit(row)}>{saving===row.key?'يحفظ…':'حفظ التحديث'}</Button></div></details></article>;}}</ShowMore>{!rows.length&&<Empty>{loadingMonitored?'جارٍ تحميل الطلبات…':query?'لا توجد طلبات تطابق البحث.':'لا توجد طلبات نشطة مسجلة. ابدأ من فرصة، حدّث مرحلتها إلى «قيد التجهيز»، وستظهر هنا تلقائيًا.'}{!loadingMonitored&&<p><a className="inline-link" href="/opportunities.html">الانتقال إلى الفرص <Icon name="arrow" size={14}/></a></p>}</Empty>}{message&&<p className="save-message" role="status">{message}</p>}</>;
 }
 function canonicalOpportunityUrl(value){try{const url=new URL(value);url.hash='';url.search='';return `${url.protocol}//${url.host}${url.pathname.replace(/\/$/,'')}`.toLowerCase();}catch{return String(value||'').trim().replace(/\/$/,'').toLowerCase();}}
 
@@ -1307,7 +1329,7 @@ function GrantStatus({grant,onRetry,busy}) {
     {grant.retryable&&onRetry&&<button type="button" className="inline-link qalbi-retry" disabled={busy} onClick={()=>onRetry(grant)}>إعادة الإرسال الآن</button>}
   </div>;
 }
-function QalbiCaseCard({r,grants,onEdit,onRetry,busy}) {
+function QalbiCaseCard({r,grants,onEdit,onRetry,busy,match,onSuggest}) {
   const q=r.qalbi,pct=q.goal>0?Math.min(100,Math.round((q.raised||0)/q.goal*100)):null,stateTone=q.state==='active'?'teal':q.state==='funded'?'solid':'muted';
   return <article id={`need-${r.id}`} className={`need-card qalbi-case${q.state!=='active'?' is-done':''}`}>
     <div className="record-heading"><div><h3>{q.title}</h3><p>{[q.categoryLabel,q.groupLabel].filter(Boolean).join(' · ')||'حالة علاجية'}</p></div>{pct!==null&&<span className="coverage-heart"><MiniHeart level={pct/100}/><strong className="coverage">{pct}%</strong></span>}</div>
@@ -1316,19 +1338,21 @@ function QalbiCaseCard({r,grants,onEdit,onRetry,busy}) {
     {pct!==null&&<div className="progress" role="img" aria-label={`جُمع ${pct}% من الهدف`}><span style={{width:`${pct}%`}}/></div>}
     {grants.length>0&&<div className="qalbi-grants" aria-label="منح المرصد لهذه الحالة"><h4>منح المرصد لهذه الحالة</h4>{grants.map(g=><GrantStatus key={g.radar_id} grant={g} onRetry={onRetry} busy={busy}/>)}</div>}
     {r.notes&&<p className="record-notes">{r.notes}</p>}
-    <div className="record-actions">{q.url&&<a className="button secondary" href={q.url} target="_blank" rel="noopener noreferrer">صفحة الحالة <Icon name="external" size={14}/></a>}<Button onClick={()=>onEdit(r)}>ملف الفريق</Button></div>
+    <div className="record-actions">{q.state==='active'&&match?.funders?.length>0&&<Button variant="primary" onClick={()=>onSuggest(match)}>جهات مقترحة ({formatNumber(match.funders.length)}) ومسودة خطاب</Button>}{q.url&&<a className="button secondary" href={q.url} target="_blank" rel="noopener noreferrer">صفحة الحالة <Icon name="external" size={14}/></a>}<Button onClick={()=>onEdit(r)}>ملف الفريق</Button></div>
   </article>;
 }
 const STATE_LABELS={active:'قيد الجمع',funded:'اكتمل تمويلها',closed:'مغلقة'};
 function QalbiCases({cases,onEdit,reloadWorkspace}) {
-  const [link,load,setLink]=useQalbiLink(),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const [link,load,setLink]=useQalbiLink(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[focus]=useFocus(),[suggest,setSuggest]=useState(null);
+  const matchFor=r=>focus?.matches?.find(m=>String(m.caseId)===String(r.id));
+  useEffect(()=>{const wanted=new URLSearchParams(location.search).get('case');if(wanted&&focus){const m=focus.matches.find(x=>String(x.caseId)===wanted);if(m)setSuggest(m);}},[focus]);
   if(!link?.on&&!cases.length)return null;
   const grants=link?.grants||[],byNeed=need=>grants.filter(g=>g.needId===String(need.id));
   const active=cases.filter(r=>r.qalbi.state==='active'),done=cases.filter(r=>r.qalbi.state!=='active');
   const remaining=active.reduce((sum,r)=>sum+(Number(r.qalbi.remaining)||0),0),pending=grants.filter(g=>g.remoteStatus==='pending'&&!g.want).length;
   const refresh=async()=>{setBusy(true);setMessage('');try{const next=await api('/api/qalbi/refresh',{method:'POST'});setLink(next);await reloadWorkspace();setMessage(next.lastError?'':'حُدّثت الحالات من قلبي.');}catch(e){setMessage(e.message);}finally{setBusy(false);}};
   const retry=async grant=>{setBusy(true);try{setLink(await api(`/api/qalbi/grants/${encodeURIComponent(grant.radar_id)}/retry`,{method:'POST'}));}catch(e){setMessage(e.message);await load();}finally{setBusy(false);}};
-  const card=r=><QalbiCaseCard key={r.id} r={r} grants={byNeed(r)} onEdit={onEdit} onRetry={retry} busy={busy}/>;
+  const card=r=><QalbiCaseCard key={r.id} r={r} grants={byNeed(r)} onEdit={onEdit} onRetry={retry} busy={busy} match={matchFor(r)} onSuggest={setSuggest}/>;
   return <Card id="qalbi-cases" className="qalbi-cases" title="حالات من منصة قلبي" description="تصل الحالات المنشورة من قلبي تلقائيًا كل ربع ساعة. ما يخصصه الفريق لها من تبرعات مستلمة يُرسل إلى قلبي، ولا يظهر في تقدّم الحالة إلا بعد اعتماد الإدارة." action={link?.on&&<Button onClick={refresh} disabled={busy}>{busy?'جارٍ التحديث…':'تحديث من قلبي'}</Button>}>
     <p className="qalbi-sync-line" role="status">{link?.on?(link.lastPullOkAt?`آخر تحديث ${formatDateTime(link.lastPullOkAt)}`:'لم تُجلب الحالات بعد'):'الربط مع قلبي متوقف؛ تظهر آخر بيانات محفوظة.'}{message?` · ${message}`:''}</p>
     {link?.lastError&&<Notice tone="amber">{link.lastError}</Notice>}
@@ -1338,6 +1362,7 @@ function QalbiCases({cases,onEdit,reloadWorkspace}) {
     <ShowMore className="need-list" items={active} limit={4} expand={location.hash.startsWith('#need-')}>{card}</ShowMore>
     {!active.length&&<Empty>لا توجد حالات قيد الجمع الآن.</Empty>}
     {done.length>0&&<details className="q-disclosure qalbi-done" open={location.hash.startsWith('#need-')&&done.some(r=>location.hash===`#need-${r.id}`)}><summary>اكتمل تمويلها أو أُغلقت ({done.length})</summary><div className="need-list">{done.map(card)}</div></details>}
+    {suggest&&<CaseFunders match={suggest} onClose={()=>setSuggest(null)}/>}
   </Card>;
 }
 function Needs({workspace,mutate,reloadWorkspace}) {
@@ -1607,7 +1632,7 @@ function Requirements({data,workspace,reloadWorkspace,mutate}) {
   const saveDocument=async e=>{e.preventDefault();setError('');setSaving(true);const body=Object.fromEntries(new FormData(e.currentTarget).entries()),id=body.id;delete body.id;try{await mutate(id?`/api/documents/${id}`:'/api/documents',id?'PUT':'POST',body);await reloadWorkspace();setMessage('تم حفظ بيانات الوثيقة.');setModal(null);}catch(e){setError(e.message);}finally{setSaving(false);}};
   const archive=[...documents].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   return <>
-    <PageTitle title="الوثائق والمتطلبات" description="متطلبات الدعم وملف الوثائق الجاهزة لإعادة الاستخدام في الطلبات."/>
+    <PageTitle title="الوثائق والمتطلبات" description="متطلبات الدعم وملف الوثائق الجاهزة لإعادة الاستخدام في الطلبات."/><DocumentAlerts/>
     <p className="q-muted">قد تتغير متطلبات الجهة. راجع مصدرها الرسمي قبل تجهيز الطلب.</p>
     <Card id="document-kit" title="حقيبة التقديم" description="كل مستند طلبته المواقع الرسمية للجهات، الأكثر طلبًا أولًا. جهّزه مرة وتقدّم به لكل الجهات.">
       <DocumentKit documents={documents} onRegister={k=>{setError('');const doc=documents.filter(d=>d.category===k.category).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];setModal(doc||{category:k.category,displayName:k.label,status:'غير متوفر'});}}/>
@@ -1691,10 +1716,10 @@ function Reports({data,workspace}) {
   const createBackup=async()=>{setBackupBusy(true);setBackupMessage('');try{await api('/api/backups',{method:'POST'});await loadBackups();setBackupMessage('تم إنشاء النسخة الاحتياطية.');}catch(e){setBackupMessage(e.message);}finally{setBackupBusy(false);}};
   const restoreBackup=async item=>{if(!confirm(`استعادة نسخة ${formatDate(item.createdAt)}؟ ستستبدل بيانات الفرص والجهات والمهام والوثائق بحالتها وقت النسخة. سينشئ النظام نسخة أمان للحالة الحالية قبل الاستعادة.`))return;setRestoringBackup(item.name);setBackupMessage('');try{const result=await api(`/api/backups/${encodeURIComponent(item.name)}`,{method:'POST',body:JSON.stringify({confirm:true})});setBackupMessage(`تمت الاستعادة. نسخة الأمان الحالية: ${result.safetyBackup}`);location.reload();}catch(e){setBackupMessage(e.message);setRestoringBackup('');}};
   const apps=workspace.applications||{},tasks=workspace.tasks||[],needs=workspace.needs||[],partners=workspace.partners||[],manualOpportunities=workspace.manualOpportunities||[],financialNeeds=needs.filter(need=>!isQalbiStoreProject(need)),withRequired=financialNeeds.filter(hasRequiredAmountEvidence),withAvailable=financialNeeds.filter(hasAvailableAmountEvidence),withCompleteFunding=financialNeeds.filter(need=>hasRequiredAmountEvidence(need)&&hasAvailableAmountEvidence(need)),requiredTotal=withRequired.reduce((sum,need)=>sum+Number(need.requiredAmount),0),availableTotal=withAvailable.reduce((sum,need)=>sum+Number(need.availableAmount),0),confirmedGap=withCompleteFunding.reduce((sum,need)=>sum+Math.max(0,Number(need.requiredAmount)-Number(need.availableAmount)),0);
-  const submitted=Object.values(apps).filter(a=>['تم التقديم','مقبول','مرفوض'].includes(a.status)).length,preparing=Object.values(apps).filter(a=>a.status==='قيد التجهيز').length;
+  const submitted=Object.values(apps).filter(a=>['تم التقديم','قيد المراجعة','مقبول','مرفوض'].includes(a.status)).length,preparing=Object.values(apps).filter(a=>a.status==='قيد التجهيز').length;
   const overdue=tasks.filter(t=>t.status!=='مكتملة'&&t.dueDate&&t.dueDate<today()).length;
   const exportCsv=()=>{const rows=[['النوع','الاسم','الحالة','التاريخ / الاستحقاق','المبلغ المطلوب','المبلغ المتوفر','المسؤول أو التواصل','الرقم المرجعي / الملاحظات','الرابط'],...data.map(d=>{const a=apps[String(d.id)]||{};return ['جهة دعم',d['الجهة'],a.status||d['حالة التقديم'],a.date||d['الموعد النهائي'],'','',a.owner||d['المسؤول'],a.reference,d['رابط التقديم']]}),...opportunities.map(o=>{const a=workspace.opportunityApplications?.[o.id]||{};return ['فرصة رصد آلي',o.title,a.status||'يحتاج تحقق',a.date||o.deadline,'','','',a.reference||o.sourceName,a.applicationUrl||o.opportunityUrl]}),...manualOpportunities.map(o=>['فرصة واردة',o.title,o.status,o.deadline,o.amount,'',o.owner,[o.nextAction,o.requirements,o.notes].filter(Boolean).join(' | '),o.applicationUrl||o.opportunityUrl||o.sourceUrl]),...tasks.map(t=>['مهمة',t.title,t.status,t.dueDate,'','',t.owner,t.notes,t.relatedId]),...needs.map(n=>['احتياج',n.name,n.category,'',hasRequiredAmountEvidence(n)?n.requiredAmount:'',hasAvailableAmountEvidence(n)?n.availableAmount:'','',[n.requiredAmount!==null&&n.requiredAmount!==undefined&&!hasRequiredAmountEvidence(n)?`مبلغ مطلوب مدخل غير موثق: ${n.requiredAmount}`:'',n.availableAmount!==null&&n.availableAmount!==undefined&&!hasAvailableAmountEvidence(n)?`مبلغ متوفر مدخل غير موثق: ${n.availableAmount}`:'',n.projectSummary,n.targetBeneficiaries,n.expectedImpact,n.duration,n.budgetBreakdown,n.costSource,n.costSourceCheckedAt,n.availableAmountSource,n.availableAmountCheckedAt,n.historicalBudgetYear&&n.historicalBudgetReference?`مرجع ميزانية تاريخي ${n.historicalBudgetYear} (لا يمثل طلبًا حاليًا): ${n.historicalBudgetReference}`:'',n.historicalBudgetSource,n.serviceProvider,n.serviceCapacity,n.projectOwner,n.notes].filter(Boolean).join(' | '),n.sourceUrl]),...partners.map(p=>['شريك',p.name,p.status,p.nextFollowup,'','',p.contactName,p.notes,p.channel])];const cell=v=>{const value=String(v??'');return `"${(/^[=+\-@\t\r]/.test(value)?`'${value}`:value).replace(/"/g,'""')}"`;};const csv='\ufeff'+rows.map(row=>row.map(cell).join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='qalbi-funding-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500);};
-  return <><PageTitle title="التقارير" description="ملخص بيانات الجهات والطلبات والمهام والاحتياجات." action={<div className="action-group"><Button variant="primary" onClick={exportCsv}>تصدير CSV</Button><a className="button secondary" href="/api/backup">نسخة JSON</a></div>}/><details className="q-howto"><summary><b>عن التقرير</b><span>يعرض ما سجّله الفريق فقط</span></summary><ul><li>التقرير يعرض ما سجّله الفريق.</li><li>بيانات الأثر تتطلب إدخال نتائج ومؤشرات ومبالغ فعلية موثقة.</li></ul></details><section className="q-figures four" aria-label="ملخص التقرير"><FigureTile value={data.length} label="جهات الدعم"/><FigureTile value={submitted} label="مرسلة أو محسومة" title="طلبات مرسلة أو محسومة"/><FigureTile value={preparing} label="قيد التجهيز" title="طلبات قيد التجهيز"/><FigureTile value={overdue} label="مهام متأخرة"/></section><div className="dashboard-grid"><Card title="ملخص المتابعة"><dl className="summary-list q-summary-rows"><div><dt>فرص رصد آلي</dt><dd>{opportunities.length}</dd></div><div><dt>فرص واردة سجلها الفريق</dt><dd>{manualOpportunities.length}</dd></div><div><dt>سجلات الشركاء والمتبرعون</dt><dd>{partners.length}</dd></div><div><dt>المهام</dt><dd>{tasks.length}</dd></div><div><dt>مشاريع المتجر المرجعية</dt><dd>{needs.length-financialNeeds.length}</dd></div><div><dt>احتياجات مالية</dt><dd>{financialNeeds.length}</dd></div><div><dt>المطلوب المسجل</dt><dd>{withRequired.length?`${requiredTotal.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير مسجل'}</dd></div><div><dt>المتوفر الموثق</dt><dd>{withAvailable.length?`${availableTotal.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير مسجل'}</dd></div><div><dt>الفجوة المحسوبة</dt><dd>{withCompleteFunding.length?`${confirmedGap.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير محسوبة'}</dd></div></dl></Card><OutcomesCard/><ImpactCard/><Card title="جاهزية تقرير الأثر" description="تحتاج تقارير الأثر إلى بيانات موثقة."><ul className="clean-list"><li>مؤشرات المشروع والنتائج المستهدفة والمحققة</li><li>عدد المستفيدين ببيانات غير معرّفة شخصيًا</li><li>المبالغ المستلمة والمصروفة وإثباتاتها</li><li>قصة أثر معتمدة من الجمعية</li></ul><a className="inline-link" href="/needs.html">تحديث الاحتياجات <Icon name="arrow" size={15}/></a></Card></div><Card title="النسخ الاحتياطية" description="يحفظ النظام نسخة يومية لكل يوم خلال آخر 30 يومًا، مع أحدث 20 لقطة إضافية على مساحة Railway؛ نزّل نسخة JSON واحفظها خارج المنصة للحماية من فقدان مساحة التخزين." action={<Button variant="secondary" onClick={createBackup} disabled={backupBusy||Boolean(restoringBackup)}>{backupBusy?'جارٍ الإنشاء…':'إنشاء نسخة الآن'}</Button>}>{backupMessage&&<p className="save-message" role="status">{backupMessage}</p>}{backups.length?<div className="backup-list">{backups.map(item=><div className="backup-row" key={item.name}><span><strong>{formatDate(item.createdAt)}</strong><small>{(item.bytes/1024).toFixed(1)} كيلوبايت</small></span><div className="action-group"><a className="inline-link" href={`/api/backups/${encodeURIComponent(item.name)}`}>تنزيل النسخة <Icon name="external" size={14}/></a><Button variant="danger" onClick={()=>restoreBackup(item)} disabled={backupBusy||Boolean(restoringBackup)}>{restoringBackup===item.name?'جارٍ الاستعادة…':'استعادة'}</Button></div></div>)}</div>:<Empty>لا توجد نسخ محفوظة حتى الآن؛ ينشئ النظام أول نسخة تلقائيًا بعد بدء التشغيل.</Empty>}</Card></>;
+  return <><PageTitle title="التقارير" description="ملخص بيانات الجهات والطلبات والمهام والاحتياجات." action={<div className="action-group"><Button variant="primary" onClick={exportCsv}>تصدير CSV</Button><a className="button secondary" href="/api/backup">نسخة JSON</a></div>}/><ReportMonthLine/><details className="q-howto"><summary><b>عن التقرير</b><span>يعرض ما سجّله الفريق فقط</span></summary><ul><li>التقرير يعرض ما سجّله الفريق.</li><li>بيانات الأثر تتطلب إدخال نتائج ومؤشرات ومبالغ فعلية موثقة.</li></ul></details><section className="q-figures four" aria-label="ملخص التقرير"><FigureTile value={data.length} label="جهات الدعم"/><FigureTile value={submitted} label="مرسلة أو محسومة" title="طلبات مرسلة أو محسومة"/><FigureTile value={preparing} label="قيد التجهيز" title="طلبات قيد التجهيز"/><FigureTile value={overdue} label="مهام متأخرة"/></section><div className="dashboard-grid"><Card title="ملخص المتابعة"><dl className="summary-list q-summary-rows"><div><dt>فرص رصد آلي</dt><dd>{opportunities.length}</dd></div><div><dt>فرص واردة سجلها الفريق</dt><dd>{manualOpportunities.length}</dd></div><div><dt>سجلات الشركاء والمتبرعون</dt><dd>{partners.length}</dd></div><div><dt>المهام</dt><dd>{tasks.length}</dd></div><div><dt>مشاريع المتجر المرجعية</dt><dd>{needs.length-financialNeeds.length}</dd></div><div><dt>احتياجات مالية</dt><dd>{financialNeeds.length}</dd></div><div><dt>المطلوب المسجل</dt><dd>{withRequired.length?`${requiredTotal.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير مسجل'}</dd></div><div><dt>المتوفر الموثق</dt><dd>{withAvailable.length?`${availableTotal.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير مسجل'}</dd></div><div><dt>الفجوة المحسوبة</dt><dd>{withCompleteFunding.length?`${confirmedGap.toLocaleString('en-US', {numberingSystem:'latn'})} ريال`:'غير محسوبة'}</dd></div></dl></Card><OutcomesCard/><ImpactCard/><Card title="جاهزية تقرير الأثر" description="تحتاج تقارير الأثر إلى بيانات موثقة."><ul className="clean-list"><li>مؤشرات المشروع والنتائج المستهدفة والمحققة</li><li>عدد المستفيدين ببيانات غير معرّفة شخصيًا</li><li>المبالغ المستلمة والمصروفة وإثباتاتها</li><li>قصة أثر معتمدة من الجمعية</li></ul><a className="inline-link" href="/needs.html">تحديث الاحتياجات <Icon name="arrow" size={15}/></a></Card></div><Card title="النسخ الاحتياطية" description="يحفظ النظام نسخة يومية لكل يوم خلال آخر 30 يومًا، مع أحدث 20 لقطة إضافية على مساحة Railway؛ نزّل نسخة JSON واحفظها خارج المنصة للحماية من فقدان مساحة التخزين." action={<Button variant="secondary" onClick={createBackup} disabled={backupBusy||Boolean(restoringBackup)}>{backupBusy?'جارٍ الإنشاء…':'إنشاء نسخة الآن'}</Button>}>{backupMessage&&<p className="save-message" role="status">{backupMessage}</p>}{backups.length?<div className="backup-list">{backups.map(item=><div className="backup-row" key={item.name}><span><strong>{formatDate(item.createdAt)}</strong><small>{(item.bytes/1024).toFixed(1)} كيلوبايت</small></span><div className="action-group"><a className="inline-link" href={`/api/backups/${encodeURIComponent(item.name)}`}>تنزيل النسخة <Icon name="external" size={14}/></a><Button variant="danger" onClick={()=>restoreBackup(item)} disabled={backupBusy||Boolean(restoringBackup)}>{restoringBackup===item.name?'جارٍ الاستعادة…':'استعادة'}</Button></div></div>)}</div>:<Empty>لا توجد نسخ محفوظة حتى الآن؛ ينشئ النظام أول نسخة تلقائيًا بعد بدء التشغيل.</Empty>}</Card></>;
 }
 
 const registrationStatuses=['غير معروف','غير مسجلين','قيد القبول','شريك معتمد'];
@@ -1726,6 +1751,166 @@ function OrganizationDetail({data,workspace,mutate,reloadWorkspace,reloadDonors}
     <Card id="application-status" title="حالة الطلب" description="تظهر الحالة المحفوظة لكل فريق الجمعية."><form className="application-fields detail-form" onSubmit={saveApplication}><input type="hidden" name="id" value={id}/><label>حالة الطلب<select name="status" defaultValue={rec.status}>{applicationStatuses.map(x=><option key={x} value={x}>{stageText(x)}</option>)}</select></label><label>مسؤول الطلب<input name="owner" defaultValue={rec.owner||''} placeholder="اسم المسؤول"/></label><label>تاريخ التقديم<input name="date" type="date" defaultValue={rec.date||''}/></label><label>الرقم المرجعي<input name="reference" defaultValue={rec.reference||''}/></label><Button type="submit" variant="primary">حفظ حالة الطلب</Button>{appMessage&&<p className={appMessage.tone==='red'?'form-error':'save-message'} role={appMessage.tone==='red'?'alert':'status'}>{appMessage.text}</p>}</form>{(rec.rejectionReason||rec.lessonLearned||hasAmount(rec.approvedAmount))&&<Notice>{hasAmount(rec.approvedAmount)&&`المعتمد: ${Number(rec.approvedAmount).toLocaleString('en-US',{numberingSystem:'latn'})} ريال${hasAmount(rec.receivedAmount)?` · المستلم: ${Number(rec.receivedAmount).toLocaleString('en-US',{numberingSystem:'latn'})} ريال`:''}. `}{rec.rejectionReason&&`سبب الاعتذار السابق${rec.decisionDate?` (${formatDate(rec.decisionDate)})`:''}: ${rec.rejectionReason}. `}{rec.lessonLearned&&`الدرس المستفاد: ${rec.lessonLearned}`}</Notice>}<small>المبالغ ونتيجة القرار وسبب الاعتذار تُسجّل من <a href="/applications.html">صفحة الطلبات</a>.</small></Card>
     {editOpen&&<Modal title="تحديث بيانات الجهة من المصدر الرسمي" onClose={()=>setEditOpen(false)}><form className="form-grid" onSubmit={saveDonor}><FormField label="أولوية المتابعة" name="الأولوية" value={d['الأولوية']||'ج'}><select name="الأولوية" defaultValue={d['الأولوية']||'ج'}><option value="أ">أ · عالية</option><option value="ب">ب · متوسطة</option><option value="ج">ج · متابعة دورية</option></select></FormField><FormField label="ملاءمة قلبي ولماذا" name="ملاءمة قلبي" value={d['ملاءمة قلبي']||''}><textarea name="ملاءمة قلبي" rows="3" defaultValue={d['ملاءمة قلبي']||''}/></FormField><FormField label="حالة نافذة التقديم" name="نافذة مفتوحة الآن؟" value={d['نافذة مفتوحة الآن؟']||'غير محدد'}><select name="نافذة مفتوحة الآن؟" defaultValue={d['نافذة مفتوحة الآن؟']||'غير محدد'}>{windows.map(x=><option key={x}>{x}</option>)}</select></FormField><FormField label="الموعد النهائي أو وصفه" name="الموعد النهائي" value={d['الموعد النهائي']||''} placeholder="تاريخ محدد أو حسب الإعلان"/><FormField label="دورة التقديم" name="دورة التقديم" value={d['دورة التقديم']||''}/><FormField label="النمط السابق (ليس موعدًا معلنًا)" name="النمط السابق" value={d['النمط السابق']||''} placeholder="مثال: تفتح عادة يوليو–أغسطس"/><FormField label="حالة التسجيل لدى الجهة" name="حالة التسجيل لدى الجهة" value={d['حالة التسجيل لدى الجهة']||'غير معروف'}><select name="حالة التسجيل لدى الجهة" defaultValue={d['حالة التسجيل لدى الجهة']||'غير معروف'}>{registrationStatuses.map(x=><option key={x}>{x}</option>)}</select></FormField><FormField label="صاحب الحساب في بوابة الجهة" name="صاحب الحساب في البوابة" value={d['صاحب الحساب في البوابة']||''} placeholder="اسم الموظف — لا تُحفظ كلمات المرور"/><FormField label="النطاق الجغرافي" name="النطاق الجغرافي" value={d['النطاق الجغرافي']||''} placeholder="وطني، أو منطقة محددة"/><FormField label="رابط التقديم" name="رابط التقديم" type="text" value={d['رابط التقديم']||''} placeholder="https://… أو mailto:البريد الرسمي"/><FormField label="رابط تسجيل الجهة" name="رابط التسجيل" type="url" value={d['رابط التسجيل']||''} placeholder="إن كان مطلوبًا قبل تقديم المنحة"/><FormField label="رابط الموقع الرسمي" name="رابط الموقع الرسمي" type="url" value={d['رابط الموقع الرسمي']||''} placeholder="https://…"/><FormField label="رابط صفحة الرصد الآلي" name="رابط مصدر الرصد" type="url" value={d['رابط مصدر الرصد']||''} placeholder="اتركه فارغًا لاستخدام الموقع الرسمي"/><FormField label="طريقة متابعة المصدر" name="طريقة الرصد" value={d['طريقة الرصد']||'آلي'}><select name="طريقة الرصد" defaultValue={d['طريقة الرصد']||'آلي'}><option>آلي</option><option>يدوي</option></select></FormField><FormField label="سبب المراجعة اليدوية" name="ملاحظة الرصد" value={d['ملاحظة الرصد']||''}/><FormField label="رابط صفحة التحقق المباشرة" name="رابط مصدر التحقق" type="url" value={d['رابط مصدر التحقق']||d['رابط الموقع الرسمي']||''} placeholder="https://…"/><FormField label="دليل أهلية قلبي / متطلبات الدعم" name="أبرز المتطلبات" value={d['أبرز المتطلبات']||''}><textarea name="أبرز المتطلبات" rows="4" defaultValue={d['أبرز المتطلبات']||''}/></FormField><FormField label="مجالات الدعم" name="مجالات الدعم" value={d['مجالات الدعم']||''}/><FormField label="نوع الدعم" name="نوع الدعم" value={d['نوع الدعم']||''}/><FormField label="طبيعة المسار" name="طبيعة المسار" value={d['طبيعة المسار']||donorRouteOptions[0]}><select name="طبيعة المسار" defaultValue={d['طبيعة المسار']||donorRouteOptions[0]}>{donorRouteOptions.map(option=><option key={option}>{option}</option>)}</select></FormField><FormField label="قناة التقديم" name="قناة التقديم" value={d['قناة التقديم']||''}/><FormField label="موعد المتابعة القادم" name="المتابعة القادمة" type="date" value={d['المتابعة القادمة']||''}/><FormField label="المسؤول عن المتابعة" name="المسؤول" value={d['المسؤول']||''}/><FormField label="الخطوة التالية" name="الخطوة التالية" value={d['الخطوة التالية']||''}/><FormField label="المصدر أو رقم الإعلان" name="المصدر/التحقق" value={d['المصدر/التحقق']||''} required/><FormField label="اسم الموظف الذي تحقّق من الفريق اليوم" name="تم التحقق بواسطة" value="" placeholder="أدخله فقط إذا تحققت الآن من المصدر الرسمي"/><p className="form-hint">من دون اسم موظف، تُحفظ مراجعة المصدر بتاريخها ولا تُوسم الجهة على أنها تحققت من الفريق.</p><FormField label="ملاحظة التحقق أو المصدر" name="ملاحظة التحقق" value={d['ملاحظة التحقق']||''}><textarea name="ملاحظة التحقق" rows="3" defaultValue={d['ملاحظة التحقق']||''}/></FormField>{editError&&<p className="form-error" role="alert">{editError}</p>}<div className="modal-actions"><Button type="button" onClick={()=>setEditOpen(false)}>إلغاء</Button><Button type="submit" variant="primary">حفظ بيانات الجهة</Button></div></form></Modal>}
   </>;
+}
+
+// ---- «اليوم»: three to five steps, the closest to money first, and the month in one sentence.
+const MONTH_NAMES=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const monthTitle=ym=>`${MONTH_NAMES[Number(ym.slice(5,7))-1]} ${ym.slice(0,4)}`;
+const STEP_KIND={money:'الأقرب للمال',deadline:'موعد يقترب',follow:'متابعة طلب',prepare:'طلب قيد التجهيز',apply:'باب مفتوح',case:'حالة تنتظر دعمًا',document:'وثيقة'};
+const EVENT_TONE={deadline:'red',follow:'teal',task:'sand',document:'amber',case:'rose',season:'teal'};
+const inDaysText=n=>n===0?'اليوم':n===1?'غدًا':n===2?'بعد يومين':n<=10?`بعد ${n} أيام`:`بعد ${n} يومًا`;
+function useFocus(){
+  const [focus,setFocus]=useState(null),[error,setError]=useState('');
+  const load=useCallback(()=>api('/api/focus').then(value=>{setFocus(value);setError('');return value;}).catch(e=>{setError(e.message);return null;}),[]);
+  useEffect(()=>{load();},[load]);
+  return [focus,load,error];
+}
+function CopyButton({text,label='نسخ'}){
+  const [done,setDone]=useState(false);
+  const copy=async()=>{try{await navigator.clipboard.writeText(text);setDone(true);setTimeout(()=>setDone(false),1800);}catch{}};
+  return <button type="button" className="button copy-button" onClick={copy} aria-live="polite">{done?'نُسخ ✓':label}</button>;
+}
+function MonthLine({monthly,tone=''}){
+  if(!monthly)return null;
+  return <div className={`month-line ${tone}`}><p>{monthly.text}</p>{!monthly.empty&&<CopyButton text={monthly.text} label="نسخ السطر"/>}</div>;
+}
+function StepCard({step,index}){
+  return <li className={`step-card tone-${step.tone}`}>
+    <span className="step-num" aria-hidden="true">{index+1}</span>
+    <div className="step-copy"><span className="step-kind">{STEP_KIND[step.kind]||''}{step.fit?` · ${step.fit}`:''}</span><strong>{step.title}</strong><small>{step.why}</small></div>
+    <a className={`button ${index===0?'primary':'secondary'} step-go`} href={step.href}><span>{step.action}</span><Icon name="arrow" size={15}/></a>
+  </li>;
+}
+function EventRow({e}){
+  const d=new Date(`${e.date}T12:00:00Z`);
+  return <a className={`event-row tone-${EVENT_TONE[e.tone]||'sand'}`} href={e.href}>
+    <time dateTime={e.date}><b>{d.getUTCDate()}</b><span>{MONTH_NAMES[d.getUTCMonth()]}</span></time>
+    <span className="event-copy"><small>{e.kind}</small><strong>{e.title}</strong></span>
+    <span className="event-when">{inDaysText(e.daysLeft)}</span>
+  </a>;
+}
+function MiniPipeline({pipeline}){
+  const max=Math.max(1,...pipeline.columns.map(c=>c.items.length));
+  return <div className="mini-pipe">{pipeline.columns.map(c=><a key={c.key} href={`/applications.html#stage-${c.key}`} className={`mini-pipe-col stage-${c.key}`}><span className="mini-pipe-bar"><i style={{height:`${Math.max(8,c.items.length/max*100)}%`}}/></span><b>{formatNumber(c.items.length)}</b><small>{c.label}</small></a>)}</div>;
+}
+function TodayFocus(props){
+  const [focus,,error]=useFocus();
+  if(error)return <Notice tone="red">تعذّر تحميل خطوات اليوم: {error}</Notice>;
+  if(!focus)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  const soon=focus.calendar.events.filter(e=>e.daysLeft<=14).slice(0,6),c=focus.counts;
+  return <>
+    <section className="focus-hero" aria-labelledby="focus-title">
+      <div className="focus-hero-copy">
+        <span className="focus-date">{formatDate(focus.today)}</span>
+        <h1 id="focus-title">ابدأ من هنا</h1>
+        <MonthLine monthly={focus.monthly} tone="on-dark"/>
+      </div>
+      <div className="focus-hero-art" aria-hidden="true"><HeartArt level={Math.min(1,(c.applications||0)/10)} size={128}/></div>
+      <nav className="focus-figures" aria-label="أرقام اليوم">
+        <a href="/organizations.html?standing=apply"><b><CountUp value={c.apply}/></b><em>بابها مفتوح الآن</em></a>
+        <a href="/organizations.html?fit=high"><b><CountUp value={c.fitHigh}/></b><em>ملاءمتها عالية لقلبي</em></a>
+        <a href="/applications.html"><b><CountUp value={c.applications}/></b><em>طلبات في المسار</em></a>
+        <a href="/needs.html#qalbi-cases"><b><CountUp value={c.cases}/></b><em>حالات تنتظر دعمًا</em></a>
+      </nav>
+    </section>
+    <section className="focus-steps" aria-labelledby="steps-title">
+      <div className="q-sec-head"><div><h2 id="steps-title">خطواتك اليوم</h2><p>مرتبة حسب الأقرب للمال: مبلغ معتمد، ثم موعد يقترب، ثم متابعة، ثم باب مفتوح.</p></div></div>
+      {focus.steps.length?<ol className="step-list">{focus.steps.map((step,i)=><StepCard key={`${step.kind}-${i}`} step={step} index={i}/>)}</ol>:<Empty>لا خطوات عاجلة اليوم. راجع الجهات الأنسب لقلبي وابدأ طلبًا جديدًا. <a href="/organizations.html?fit=high">الجهات الأنسب</a></Empty>}
+    </section>
+    <div className="focus-grid">
+      <Card title="القادم خلال أسبوعين" action={<LinkButton href="/calendar.html">التقويم كاملًا</LinkButton>}>
+        {soon.length?<div className="event-list">{soon.map(e=><EventRow key={`${e.date}-${e.kind}-${e.title}`} e={e}/>)}</div>:<Empty>لا مواعيد مسجلة خلال أسبوعين.</Empty>}
+      </Card>
+      <Card title="مسار الطلبات" action={<LinkButton href="/applications.html">فتح المسار</LinkButton>}>
+        <MiniPipeline pipeline={focus.pipeline}/>
+        {focus.pipeline.totals.requested>0&&<p className="q-muted q-card-line">المطلوب {riyal(focus.pipeline.totals.requested)} · المعتمد {riyal(focus.pipeline.totals.approved)} · المستلم {riyal(focus.pipeline.totals.received)}</p>}
+      </Card>
+    </div>
+    <details className="q-disclosure focus-more"><summary>متابعات أخرى: التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
+  </>;
+}
+
+// ---- «التقويم»: every recorded date of the next 90 days, and the yearly windows funders announce on their own sites.
+function CalendarPage(){
+  const [focus,,error]=useFocus();
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!focus)return <div className="focus-skeleton" aria-busy="true"><span/><span/></div>;
+  const {events,seasons,cycles}=focus.calendar,thisMonth=Number(focus.today.slice(5,7));
+  const byMonth=events.reduce((acc,e)=>{const k=e.date.slice(0,7);(acc[k]=acc[k]||[]).push(e);return acc;},{});
+  const order=[...seasons.slice(thisMonth-1),...seasons.slice(0,thisMonth-1)];
+  const undated=cycles.filter(c=>!c.months.length);
+  return <>
+    <PageTitle title="التقويم" description="كل موعد مسجل في الأشهر الثلاثة القادمة، ومواسم الجهات كما تعلنها مواقعها الرسمية."/>
+    <Card title="الأشهر الثلاثة القادمة" description="مواعيد الإغلاق، والمتابعات، والمهام، وانتهاء الوثائق، ومواعيد الحالات، وبدء دورات الجهات.">
+      {events.length?Object.entries(byMonth).map(([ym,list])=><section key={ym} className="cal-month"><h3>{monthTitle(ym)} <span className="q-count">{formatNumber(list.length)}</span></h3><div className="event-list">{list.map(e=><EventRow key={`${e.date}-${e.kind}-${e.title}`} e={e}/>)}</div></section>):<Empty>لا مواعيد مسجلة في الأشهر الثلاثة القادمة.</Empty>}
+    </Card>
+    <Card title="مواسم الجهات خلال السنة" description="الأشهر التي تذكرها الجهة نفسها في موقعها لدورة سنوية. يصلكم تنبيه قبل بدء الشهر بثلاثين يومًا ثم بسبعة أيام.">
+      <div className="season-grid">{order.map(m=><div key={m.month} className={`season-cell${m.month===thisMonth?' is-now':''}${m.funders.length?' has':''}`}>
+        <header><b>{m.name}</b>{m.funders.length>0&&<span className="q-count">{formatNumber(m.funders.length)}</span>}{m.month===thisMonth&&<small>هذا الشهر</small>}</header>
+        {m.funders.length?<ul>{m.funders.slice(0,4).map(f=><li key={f.id}><a href={f.href} className={`fit-dot fit-${f.fit}`}>{f.name}</a></li>)}{m.funders.length>4&&<li className="q-muted">و{formatNumber(m.funders.length-4)} أخرى</li>}</ul>:<p className="q-muted">لا دورة معلنة</p>}
+      </div>)}</div>
+    </Card>
+    {undated.length>0&&<Card title={`دورات معلنة بلا شهر محدد · ${formatNumber(undated.length)}`} description="كما كتبتها الجهة في موقعها، دون تحويلها إلى تاريخ.">
+      <ShowMore className="cycle-list" items={undated} limit={6}>{c=><a key={c.id} className="cycle-row" href={c.href}><span className={`fit-badge fit-${c.fit}`}>{c.fit==='high'?'عالية':c.fit==='medium'?'متوسطة':'غير محسومة'}</span><span><strong>{c.name}</strong><small>{c.cycle}</small></span><Icon name="arrow" size={14}/></a>}</ShowMore>
+    </Card>}
+  </>;
+}
+
+// ---- Application pipeline: مجهّز ← مُرسل ← قيد المراجعة ← مقبول / مرفوض.
+function ReportMonthLine(){
+  const [focus]=useFocus();
+  if(!focus)return null;
+  return <section className="report-month" aria-label="سطر الشهر"><span className="eyebrow">سطر الشهر لمجلس الإدارة والمانحين</span><MonthLine monthly={focus.monthly}/><small className="q-muted">من الطلبات التي سجّل الفريق تاريخها ومبالغها، والتبرعات المستلمة هذا الشهر فقط.</small></section>;
+}
+function PipelineBoard(){
+  const [focus]=useFocus();
+  if(!focus)return null;
+  const {columns,totals}=focus.pipeline;
+  if(!columns.some(c=>c.items.length))return null;
+  const open=key=>{const el=document.getElementById(key);if(!el)return;el.scrollIntoView({behavior:'smooth',block:'center'});const d=el.querySelector('details');if(d)d.open=true;el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600);};
+  return <section className="pipe-board-wrap" aria-label="مسار الطلبات">
+    {totals.requested+totals.approved+totals.received>0&&<dl className="pipe-totals"><div><dt>المطلوب</dt><dd>{riyal(totals.requested)}</dd></div><div><dt>المعتمد</dt><dd>{riyal(totals.approved)}</dd></div><div><dt>المستلم فعليًا</dt><dd>{riyal(totals.received)}</dd></div></dl>}
+    <div className="pipe-board">{columns.map((c,i)=><section key={c.key} id={`stage-${c.key}`} className={`pipe-col stage-${c.key}`}>
+      <header><span className="pipe-step">{i<3?i+1:'✓'}</span><b>{c.label}</b><span className="q-count">{formatNumber(c.items.length)}</span></header>
+      {c.items.length?c.items.map(a=><button type="button" key={a.key} className="pipe-card" onClick={()=>open(a.key)}>
+        <strong>{a.funder}</strong>{a.title!==a.funder&&<small>{a.title}</small>}
+        <span className="pipe-meta">{[a.date&&formatDate(a.date),a.approved?`معتمد ${riyal(a.approved)}`:a.requested?`مطلوب ${riyal(a.requested)}`:'',a.reason&&`السبب: ${a.reason}`].filter(Boolean).join(' · ')||'—'}</span>
+      </button>):<p className="pipe-empty">لا طلبات</p>}
+    </section>)}</div>
+  </section>;
+}
+
+// ---- Suggested funders for one Qalbi case, and a request letter without anything that identifies the patient.
+function CaseFunders({match,onClose}){
+  const [letter,setLetter]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
+  const draft=async f=>{setBusy(String(f.id));setError('');try{const r=await api(`/api/focus/letter?case=${encodeURIComponent(match.caseId)}&funder=${encodeURIComponent(f.id)}`);setLetter({funder:f,text:r.text});}catch(e){setError(e.message);}finally{setBusy('');}};
+  const download=()=>{const blob=new Blob([letter.text],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`خطاب-${match.code}-${letter.funder.name}.txt`;a.click();URL.revokeObjectURL(a.href);};
+  return <Modal title={`جهات مقترحة · ${match.label}`} onClose={onClose}>
+    <p className="q-muted">الحالة <span dir="ltr">{match.code}</span> · المتبقي {riyal(match.remaining)}{match.urgent?' · عاجلة':''}. الجهات مرتبة حسب ملاءمتها: تموّل العلاج أولًا ثم الصحة، من دراسة مواقعها الرسمية.</p>
+    {error&&<Notice tone="red">{error}</Notice>}
+    {letter?<div className="letter-view">
+      <div className="letter-head"><button type="button" className="button" onClick={()=>setLetter(null)}><Icon name="arrow" size={15}/> الجهات</button><strong>مسودة خطاب إلى {letter.funder.name}</strong></div>
+      <Notice tone="green">لا يذكر الخطاب اسم المريض ولا بياناته. أكمل ما بين الأقواس [ ] قبل الإرسال، وراجع المرفقات.</Notice>
+      <textarea className="letter-text" readOnly value={letter.text} rows={18} aria-label="نص الخطاب"/>
+      <div className="action-group"><CopyButton text={letter.text} label="نسخ الخطاب"/><Button onClick={download}>تنزيل ملف نصي</Button>{letter.funder.applicationUrl&&<a className="button primary" href={letter.funder.applicationUrl} target="_blank" rel="noopener noreferrer">قناة التقديم <Icon name="external" size={14}/></a>}</div>
+    </div>:match.funders.length?<ol className="match-list">{match.funders.map(f=><li key={f.id} className="match-row">
+      <div><a href={`/organization.html?id=${f.id}`} className="match-name">{f.name}</a>
+        <div className="q-chip-row"><span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
+        {f.missing.length>0&&<small className="match-missing">ينقصك: {f.missing.slice(0,3).join('، ')}{f.missing.length>3?` و${f.missing.length-3} أخرى`:''}</small>}
+      </div>
+      <Button variant="primary" onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'مسودة خطاب'}</Button>
+    </li>)}</ol>:<Empty>لا توجد جهة مدروسة تموّل العلاج أو الصحة بعد.</Empty>}
+  </Modal>;
+}
+
+// ---- Documents that end soon, on top of the documents page.
+function DocumentAlerts(){
+  const [focus]=useFocus();
+  const alerts=focus?.alerts||[];
+  if(!alerts.length)return null;
+  return <section className="doc-alerts" aria-label="وثائق تنتهي قريبًا">{alerts.map(a=><article key={a.id} className={`doc-alert${a.daysLeft<0?' is-expired':''}`}>
+    <Icon name="document" size={18}/><span><strong>{a.name}</strong><small>{a.daysLeft<0?`انتهت في ${formatDate(a.expiresAt)}`:`تنتهي ${inDaysText(a.daysLeft)} (${formatDate(a.expiresAt)})`}{a.askedBy?` · تطلبها ${formatNumber(a.askedBy)} جهة`:''}</small></span>
+  </article>)}</section>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

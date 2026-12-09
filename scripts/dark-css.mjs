@@ -4,14 +4,14 @@
 // Run by `npm run build` (prebuild), so the dark look follows every change to the light styles.
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const sources = ['src/styles.css', 'src/today.css', 'src/brand.css', 'src/qalbi-kit.css'];
+const sources = ['src/styles.css', 'src/today.css', 'src/brand.css', 'src/qalbi-kit.css', 'src/focus.css'];
 const out = 'src/dark.css';
 
 // Brand tokens in dark, matching the app's dark mode: near-black teal paper, light ink.
 const tokens = `:root{color-scheme:dark;--ink:#EAF2F0;--ink2:#C3D1CE;--muted:#93A6A2;--teal:#5CC2B6;--teal-mid:#2F9C92;--teal-dark:#0B3F3A;--mint:#16302D;--coral:#F2977D;--coral-soft:#F2977D;--coral-bg:#3A221C;--gold:#D9B26A;--sand:#1E2A27;--canvas:#0C1513;--line:#24332F;--white:#14201E;--red:#F08F78;--red-bg:#3A221C;--amber:#E5B35A;--amber-bg:#2E2614;--green:#6FCB9C;--green-bg:#15301F;--shadow:0 10px 30px rgba(0,0,0,.35);color:var(--ink);background:var(--canvas)}`;
 
 // Rules whose colours are deliberate on both appearances: the teal hero, active nav, primary buttons, splash.
-const keep = /\.pulse-hero|\.side-nav a\.active|\.button\.primary|\.loading-page|\.heart-|\.mobile-nav a\.active|\.logo-tile/;
+const keep = /\.focus-hero|\.focus-figures|\.month-line\.on-dark|\.section-tabs a\.active|\.pipe-step|\.pulse-hero|\.side-nav a\.active|\.button\.primary|\.loading-page|\.heart-|\.mobile-nav a\.active|\.logo-tile/;
 
 function parseColor(v) {
   v = v.trim().toLowerCase();

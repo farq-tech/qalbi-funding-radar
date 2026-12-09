@@ -225,6 +225,33 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 :root .doc-kit-main small{color:var(--q-muted,hsl(168,7%,68%))}
 :root .doc-kit-funders small{color:var(--q-muted,hsl(168,7%,68%))}
 :root .doc-kit-outcome{background:hsl(168,20%,13%)}
+.section-tabs{background:hsla(168,20%,12%,0.92)}
+.section-tabs a{background:hsl(168,20%,10%)}
+.section-tabs a:hover{border-color:hsl(166,20%,26%)}
+.step-card{background:hsl(168,20%,10%)}
+.step-card:first-child{border-color:hsl(166,20%,26%)}
+.focus-skeleton span{background:linear-gradient(90deg,hsl(37,14%,17%),hsl(168,20%,13%),hsl(37,14%,17%))}
+.mini-pipe-bar{background:hsl(168,20%,15%)}
+.mini-pipe-col.stage-rejected .mini-pipe-bar i{background:hsl(37,6%,27%)}
+.mini-pipe-col.stage-preparing .mini-pipe-bar i{background:linear-gradient(180deg,hsl(39,25%,33%),#B88A3E)}
+.season-cell{background:hsl(168,20%,10%)}
+.season-cell.has{border-color:hsl(161,20%,26%);background:linear-gradient(180deg,hsl(168,20%,13%),hsl(168,20%,10%))}
+.fit-dot::before{background:hsl(37,6%,27%)}
+.fit-badge{background:hsl(168,20%,15%);color:hsl(168,12%,73%)}
+.fit-badge.fit-high{background:hsl(148,18%,16%);color:hsl(156,60%,88%)}
+.fit-badge.fit-medium{background:hsl(168,20%,15%);color:hsl(38,60%,85%)}
+.fit-badge.fit-low{background:hsl(168,20%,15%);color:hsl(168,11%,67%)}
+.fit-why{color:hsl(156,60%,88%)}
+.sort-select select{background:hsl(168,20%,10%)}
+.pipe-totals div{background:hsl(168,20%,10%)}
+.pipe-col{background:hsl(168,20%,14%)}
+.pipe-card{background:hsl(168,20%,10%)}
+.report-month{border:1.5px solid hsl(161,20%,26%);background:linear-gradient(135deg,hsl(168,20%,13%),hsl(168,20%,10%))}
+.match-row{background:hsl(168,20%,10%)}
+.match-missing{color:hsl(38,60%,85%)}
+.letter-text{background:hsl(168,20%,11%)}
+.doc-alert{border:1px solid hsl(41,20%,27%);background:hsl(168,20%,15%);color:hsl(40,60%,89%)}
+.doc-alert.is-expired{border-color:hsl(14,20%,26%);background:hsl(168,20%,14%);color:hsl(10,60%,85%)}
 :root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
 :root .dir-card.is-closed{border-inline-start-color:#8A9896}
 :root .dir-card.is-contact{border-inline-start-color:#D9B776}

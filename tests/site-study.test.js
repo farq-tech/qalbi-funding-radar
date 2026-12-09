@@ -174,3 +174,14 @@ test('bundled studies/*.jsonl import once at startup with a safety backup, then 
   const second = await app.importBundledStudies();
   assert.deepEqual([second.applied, second.reason], [false, 'unchanged']);
 });
+
+test('API: «اليوم» returns steps, the month line, the pipeline, the calendar and fit on every funder', async () => {
+  const focus = await call('GET', '/api/focus');
+  assert.equal(focus.status, 200);
+  for (const key of ['steps', 'monthly', 'pipeline', 'calendar', 'matches', 'alerts', 'counts']) assert.ok(key in focus.body, key);
+  assert.ok(focus.body.steps.length <= 5);
+  assert.equal(focus.body.pipeline.columns.length, 5);
+  const dir = await call('GET', '/api/directory');
+  assert.ok(Object.values(dir.body.funders).every(f => f.fit && f.fit.level), 'every funder carries its fit');
+  assert.equal((await call('GET', '/api/focus/letter?case=nope&funder=1')).status, 404);
+});
