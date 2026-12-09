@@ -161,3 +161,12 @@ test('/api/standing: one standing per funder, the four counts add up to every fu
   assert.equal((await fetch(`${base}/api/standing?id=999999`)).status, 404);
 });
 
+
+test('/api/document-kit answers with a summary even before any study is imported', async () => {
+  const r = await fetch(`${base}/api/document-kit`);
+  assert.equal(r.status, 200);
+  const kit = await r.json();
+  assert.ok(Array.isArray(kit.kinds) && Array.isArray(kit.funders));
+  assert.equal(kit.summary.funders, kit.funders.length);
+  for (const k of kit.kinds) assert.ok(k.count >= k.applyCount && k.register.label);
+});

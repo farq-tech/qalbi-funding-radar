@@ -747,12 +747,15 @@ function FunderCard({row,dir,workspace,onSaved}){
   const contacts=[phone&&{href:`tel:${phone}`,icon:'phone',label:'اتصال',aria:`اتصال بالرقم ${phone}`},email&&{href:`mailto:${email}`,icon:'mail',label:'بريد',aria:`مراسلة ${email}`},site&&{href:site,icon:'globe',label:'الموقع',aria:`الموقع: ${siteLabel(site)}`,ext:true},social&&{href:social,icon:'chat',label:'حساب التواصل',aria:`حساب التواصل: ${siteLabel(social)}`,ext:true}].filter(Boolean);
   const eligibility=st?.eligibility||[],documents=st?.requiredDocuments||[],scope=stated(st?.geographicScope);
   const verifiedText=verified?`تحقق الفريق · ${formatDate(d['آخر تحقق'])} (${verified})`:'';
-  return <article className="org-card org-row dir-card">
+  const sk=info?.standing?.key||'';
+  return <article className={`org-card org-row dir-card${sk?` is-${sk}`:''}`}>
     <div className="org-main">
-      <a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>
-      <p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>
+      <header className="dir-head">
+        <a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>
+        {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
+        {info?.standing&&<p className={`standing-line standing-${info.standing.key}`}><b>{info.standing.label}</b><span>{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</span></p>}
+      </header>
       {what&&<ClampText className="dir-what"><b>{what[0]}:</b> {what[1]}</ClampText>}
-      {info?.standing&&<p className={`standing-line standing-${info.standing.key}`}><b>{info.standing.label}</b><span>{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</span></p>}
       <div className="q-chip-row">
         {studyChips(st)}
         {tags.health&&st?.health!=='yes'&&<Chip tone="teal" qicon="clinic" title={tags.health.source}>مجال صحي</Chip>}
@@ -761,7 +764,7 @@ function FunderCard({row,dir,workspace,onSaved}){
       </div>
       {(next||primary)&&<div className={next?'dir-next':'dir-next is-bare'}>
         {next&&<ClampText><b>الخطوة التالية:</b> {next}</ClampText>}
-        {primary&&<a className="button primary dir-primary" href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
+        {primary&&<a className={`button ${sk==='closed'?'':'primary '}dir-primary`} href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
       </div>}
     </div>
     <details className="q-disclosure org-more"><summary>التفاصيل</summary>
@@ -1557,6 +1560,43 @@ function AnswerBankCard({profile,reload}) {
     {editing&&<Modal title={editing.label} onClose={()=>setEditing(null)}><form className="form-grid" onSubmit={save}><FormField label="النص" name="text"><textarea name="text" rows="10" defaultValue={editing.text}/></FormField><FormField label="اعتمده (اسم المسؤول وصفته) — اتركه فارغًا ليبقى مسودة" name="approvedBy" value={editing.approvedBy||''}/>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" variant="primary">حفظ</Button></form></Modal>}
   </Card>;
 }
+const KIT_TONE={ready:'green',expiring:'amber',updating:'amber',expired:'red',missing:'muted',outside:'muted'};
+/** «حقيبة التقديم»: every document the funders' official sites ask for, most requested first, with Qalbi's register state. */
+function DocumentKit({documents,onRegister}) {
+  const [kit,setKit]=useState(null),[error,setError]=useState('');
+  const stamp=documents.map(d=>`${d.id}:${d.updatedAt||''}:${d.status}`).join('|');
+  useEffect(()=>{let active=true;api('/api/document-kit').then(v=>{if(active)setKit(v);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[stamp]);
+  if(error)return <Notice tone="red">تعذر تحميل حقيبة التقديم: {error}</Notice>;
+  if(!kit)return <p className="q-muted">يحمّل متطلبات الجهات…</p>;
+  if(!kit.kinds.length)return <p className="q-muted">لا توجد مستندات مطلوبة في دراسة المواقع الرسمية بعد.</p>;
+  const s=kit.summary,label=Object.fromEntries(kit.kinds.map(k=>[k.id,k.label])),pct=Math.round(s.ready/s.kinds*100);
+  const complete=kit.funders.filter(f=>f.complete),oneAway=kit.funders.filter(f=>f.missing.length===1&&!f.behindLogin);
+  return <div className="doc-kit">
+    <div className="doc-kit-head">
+      <strong>{formatNumber(s.ready)} من {formatNumber(s.kinds)} مستندًا جاهزة</strong>
+      <span>طلبتها المواقع الرسمية لـ{formatNumber(s.funders)} جهة، منها {formatNumber(s.apply)} يمكن التقديم لها الآن</span>
+      <div className="progress doc-kit-progress" role="img" aria-label={`${pct}% من المستندات جاهزة`}><span style={{width:`${pct}%`}}/></div>
+    </div>
+    <ol className="doc-kit-list">{kit.kinds.map(k=><li key={k.id} className={`doc-kit-row is-${k.register.state}`}>
+      <div className="doc-kit-main">
+        <b>{k.label}</b>
+        <small>تطلبه {formatNumber(k.count)} {k.count===1?'جهة':'جهات'}{k.applyCount?` · ${formatNumber(k.applyCount)} يمكن التقديم لها الآن`:''}</small>
+      </div>
+      <Tag tone={KIT_TONE[k.register.state]}>{k.register.state==='outside'?'يُجهّز عند التقديم':k.register.label}</Tag>
+      {k.category&&<Button type="button" onClick={()=>onRegister(k)}>{k.register.documentId?'تحديث':'تسجيل'}</Button>}
+      <details className="q-disclosure doc-kit-more"><summary>الجهات ({formatNumber(k.count)})</summary>
+        <ul className="doc-kit-funders">{k.funders.map(f=><li key={f.id}><a className="inline-link" href={`/organization.html?id=${f.id}`}>{f.name}</a>{f.standing==='apply'&&<Chip tone="teal">يمكن التقديم الآن</Chip>}</li>)}</ul>
+        <p className="dir-prov">كما وردت في المواقع: {k.wording.join(' · ')}</p>
+      </details>
+    </li>)}</ol>
+    <div className="doc-kit-outcome">
+      <p><b>{formatNumber(complete.length)}</b> جهة مكتملة المستندات الآن{complete.length?`: ${complete.slice(0,6).map(f=>f.name).join('، ')}`:''}</p>
+      {oneAway.length>0&&<details className="q-disclosure"><summary>{formatNumber(oneAway.length)} جهة ينقصها مستند واحد</summary><ul className="doc-kit-funders">{oneAway.map(f=><li key={f.id}><a className="inline-link" href={`/organization.html?id=${f.id}`}>{f.name}</a><small>ينقص: {label[f.missing[0]]}</small></li>)}</ul></details>}
+      {s.behindLogin>0&&<p className="q-muted">{formatNumber(s.behindLogin)} جهات تعرض قائمة مستنداتها كاملة بعد التسجيل في بوابتها فقط.</p>}
+      <p className="dir-prov">التصنيف آلي من نص الموقع الرسمي، والنص الأصلي تحت كل مستند. الجاهزية من سجل وثائق قلبي فقط.</p>
+    </div>
+  </div>;
+}
 function Requirements({data,workspace,reloadWorkspace,mutate}) {
   const [profile,reloadProfile]=useProfile();
   const [query,setQuery]=useState(''),[modal,setModal]=useState(null),[error,setError]=useState(''),[saving,setSaving]=useState(false),[message,setMessage]=useState('');
@@ -1569,30 +1609,14 @@ function Requirements({data,workspace,reloadWorkspace,mutate}) {
   return <>
     <PageTitle title="الوثائق والمتطلبات" description="متطلبات الدعم وملف الوثائق الجاهزة لإعادة الاستخدام في الطلبات."/>
     <p className="q-muted">قد تتغير متطلبات الجهة. راجع مصدرها الرسمي قبل تجهيز الطلب.</p>
+    <Card id="document-kit" title="حقيبة التقديم" description="كل مستند طلبته المواقع الرسمية للجهات، الأكثر طلبًا أولًا. جهّزه مرة وتقدّم به لكل الجهات.">
+      <DocumentKit documents={documents} onRegister={k=>{setError('');const doc=documents.filter(d=>d.category===k.category).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];setModal(doc||{category:k.category,displayName:k.label,status:'غير متوفر'});}}/>
+    </Card>
     <QalbiProfileCard profile={profile} reload={reloadProfile}/>
     <AnswerBankCard profile={profile} reload={reloadProfile}/>
-    <Card id="qalbi-readiness" title="ملف جاهزية قلبي" description="اربط المستندات بمتطلبات الجهات، واحتفظ بالنسخ التاريخية وسنواتها في سجل واحد.">
-      <div className="readiness-summary">
-        <strong>{readyCount} من {qalbiDocumentTypes.length} وثائق مقترحة جاهزة</strong>
-        <span>{expiringCount} تنتهي خلال 30 يومًا</span>
-        <details className="q-about-inline"><summary>التفاصيل</summary><small>قائمة مساعدة وليست قائمة إلزامية لكل منحة. الروابط مراجع للفريق ولا تُرسل تلقائيًا إلى بوابات الجهات.</small></details>
-      </div>
+    <Card id="qalbi-readiness" title="سجل الوثائق" description="النسخ المحفوظة لكل وثيقة وسنواتها.">
+      {expiringCount>0&&<Notice tone="amber">{formatNumber(expiringCount)} وثائق تنتهي خلال 30 يومًا.</Notice>}
       {message&&<p className="save-message" role="status">{message}</p>}
-      <ShowMore className="readiness-doc-grid q-doc-rows" limit={4} items={qalbiDocumentTypes}>
-        {type=>{
-          const doc=latestByType[type],state=documentReadinessState(doc);
-          return <article className="readiness-doc" key={type}>
-            <div><strong>{type}</strong><Tag tone={documentReadinessTone(state)}>{state}</Tag></div>
-            <small>{[doc?.displayName||'لم يضف ملف بعد',doc?.periodLabel&&`الفترة: ${doc.periodLabel}`,doc?.expiresAt&&`${expired(doc)?'انتهت الصلاحية':'ينتهي'} ${formatDate(doc.expiresAt)}`].filter(Boolean).join(' · ')}</small>
-            {type==='تصريح التبرعات الإلكتروني'&&<small>حالة التقارير: {doc?.donationReportsStatus||'غير متحقق'}</small>}
-            {state==='رابط الملف غير مسجل'&&<small>أضف رابط النسخة قبل احتسابها جاهزة للطلب.</small>}
-            {doc&&<DocumentFileControl doc={doc} onUploaded={reloadWorkspace}/>}
-            {doc?.url&&<a className="inline-link" href={doc.url} target="_blank" rel="noopener noreferrer">فتح الملف <Icon name="external" size={13}/></a>}
-            {doc?.notes&&<small>{doc.notes}</small>}
-            <Button type="button" onClick={()=>{setError('');setModal(doc||{category:type,displayName:type,status:'غير متوفر'});}}>{doc?'تحديث بيانات الوثيقة':'تسجيل الوثيقة'}</Button>
-          </article>;
-        }}
-      </ShowMore>
       <div className="document-archive-head">
         <div><strong>سجل الوثائق والنسخ</strong><small>كل سنة محفوظة كسجل مستقل؛ مرجع الموقع لا يعني أن النسخة اعتُمدت للتقديم.</small></div>
         <Button variant="secondary" onClick={()=>{setError('');setModal({category:'القوائم المالية المعتمدة',displayName:'',status:'قيد التحديث'});}}>إضافة وثيقة أو سنة</Button>

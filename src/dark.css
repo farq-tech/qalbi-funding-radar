@@ -215,4 +215,18 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 :root .standing-figures .tone-sand{border-top-color:hsl(39,20%,36%)}
 :root .standing-line span{color:var(--q-muted,hsl(168,7%,68%))}
 :root .notice.muted{background:var(--sand-soft,hsl(39,18%,16%));color:var(--ink,hsl(177,42%,93%));border-inline-start-color:hsl(37,19%,31%)}
+:root .dir-card{border:1.5px solid hsl(161,20%,26%)}
+:root .dir-card.is-closed{border-inline-start-color:hsl(169,6%,35%)}
+:root .dir-card.is-contact{border-inline-start-color:hsl(39,20%,36%)}
+:root .dir-head>p:not(.standing-line){color:var(--q-muted,hsl(168,7%,68%))}
+:root .doc-kit-head span{color:var(--q-muted,hsl(168,7%,68%))}
+:root .doc-kit-row{border:1.5px solid hsl(161,20%,26%);background:hsl(168,20%,10%)}
+:root .doc-kit-row.is-expiring,:root .doc-kit-row.is-updating{border-inline-start-color:hsl(39,20%,36%)}
+:root .doc-kit-main small{color:var(--q-muted,hsl(168,7%,68%))}
+:root .doc-kit-funders small{color:var(--q-muted,hsl(168,7%,68%))}
+:root .doc-kit-outcome{background:hsl(168,20%,13%)}
+:root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
+:root .dir-card.is-closed{border-inline-start-color:#8A9896}
+:root .dir-card.is-contact{border-inline-start-color:#D9B776}
+:root .dir-card.is-nosite{border-inline-start-color:#E07A62}
 }

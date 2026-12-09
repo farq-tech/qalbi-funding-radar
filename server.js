@@ -19,6 +19,7 @@ const funders = require('./lib/funders');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
+const documentKit = require('./lib/document-kit');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
@@ -521,6 +522,13 @@ async function api(req,res,pathName) {
   }
 
   if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
+  if(pathName==='/api/document-kit'&&req.method==='GET'){
+    const db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db),names=new Map(donors.map(d=>[String(d.id),d['الجهة']]));
+    const funders=Object.entries(view.funders).filter(([,f])=>f.study?.requiredDocuments?.length).map(([id,f])=>({donorId:Number(id),name:names.get(String(id))||f.study.name,standing:f.standing?.key||'',requiredDocuments:f.study.requiredDocuments,applicationUrl:f.study.applicationUrl,officialSite:f.study.officialSite,checkedAt:f.study.checkedAt}));
+    const kit=documentKit.documentKit({funders,documents:db.documents||[]});
+    log.info('document_kit',{funders:kit.summary.funders,kinds:kit.summary.kinds,ready:kit.summary.ready});
+    return json(res,200,kit);
+  }
   if(pathName==='/api/standing'&&req.method==='GET'){const view=await directoryView(await readDb()),id=new URL(req.url,'http://localhost').searchParams.get('id');if(id!==null){const funder=view.funders[id];return funder?json(res,200,{standing:funder.standing}):json(res,404,{error:'الجهة غير موجودة.'});}return json(res,200,view.summary.standing);}
   if(pathName==='/api/directory/preview'&&req.method==='POST'){
     const parsed=directory.parseDirectory(await bodyBuffer(req,DIRECTORY_FILE_LIMIT));
