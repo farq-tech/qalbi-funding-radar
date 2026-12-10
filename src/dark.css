@@ -248,6 +248,9 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .fit-choice.fit-medium.is-on{background:hsl(168,20%,15%);color:hsl(38,60%,85%)}
 .fit-choice.fit-low.is-on{background:hsl(168,20%,15%);color:hsl(168,12%,73%)}
 .fit-queue-site{color:var(--teal,hsl(176,60%,89%))!important}
+.consistency-list li a{color:var(--teal,hsl(176,60%,89%))}
+.consistency-tag{color:hsl(38,60%,85%)}
+.consistency-list li.is-error .consistency-tag{color:hsl(10,60%,80%)}
 .pipe-totals div{background:hsl(168,20%,10%)}
 .pipe-totals div::before{background:hsl(37,6%,27%)}
 .pipe-totals .is-approved{background:hsl(168,20%,15%);border-color:hsl(42,20%,28%)}

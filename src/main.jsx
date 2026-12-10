@@ -1849,6 +1849,16 @@ function FitDecision({id,fit,onSaved,compact=false}){
     {error&&<p className="form-error" role="alert">{error}</p>}
   </div>;
 }
+// «سلامة الأرقام»: amounts that break their rule (received above approved, allocations above the gift, a Qalbi
+// remaining amount that is not goal minus raised…). Shown only when something is off; each line opens where it is fixed.
+function ConsistencyCard(){
+  const [data,setData]=useState(null);
+  useEffect(()=>{let on=true;api('/api/consistency').then(d=>{if(on)setData(d);}).catch(()=>{});return()=>{on=false;};},[]);
+  if(!data?.issues?.length)return null;
+  return <Card className="consistency-card" title={`سلامة الأرقام · ${formatNumber(data.issues.length)}`} description="أرقام لا تطابق قاعدتها أو مصدرها. لا يُعدَّل شيء تلقائيًا: افتح كل سطر وصحّحه من مكانه.">
+    <ul className="consistency-list">{data.issues.map((i,k)=><li key={k} className={`is-${i.level}`}><span className="consistency-tag">{i.level==='error'?'خطأ':'تنبيه'} · {i.area}</span><span>{i.text}</span>{i.href&&<a href={i.href}>فتح</a>}</li>)}</ul>
+  </Card>;
+}
 function FitReviewQueue({review,reload}){
   if(!review?.total)return null;
   return <Card title={`ملاءمة غير محسومة · ${formatNumber(review.total)}`} description="مواقع هذه الجهات لا تكفي للحكم. افتح الموقع، ثم احسم الملاءمة بضغطة؛ القرار يرتّب الجهات ويقترحها للحالات." action={<LinkButton href="/organizations.html?fit=unknown">كل القائمة</LinkButton>}>
@@ -1891,6 +1901,7 @@ function TodayFocus(props){
         {focus.pipeline.totals.requested>0&&<p className="q-card-line money-line"><span>المطلوب <b>{riyal(focus.pipeline.totals.requested)}</b></span><span className="is-approved">المعتمد <b>{riyal(focus.pipeline.totals.approved)}</b></span><span className="is-received">المستلم <b>{riyal(focus.pipeline.totals.received)}</b></span></p>}
       </Card>
     </div>
+    <ConsistencyCard/>
     <FitReviewQueue review={focus.review} reload={reload}/>
     <details className="q-disclosure focus-more"><summary>متابعات أخرى: التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
   </>;

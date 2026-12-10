@@ -22,6 +22,7 @@ const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
 const documentKit = require('./lib/document-kit');
 const focus = require('./lib/focus');
+const { checkConsistency } = require('./lib/consistency');
 const mergeLib = require('./lib/merge');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
@@ -584,6 +585,11 @@ async function api(req,res,pathName) {
     const q=await qalbiLink.fetchMonthSummary(qalbiLink.config(),month);
     if(!q.ok&&q.reason!=='off')log.warn('board_report_qalbi_unavailable',{reason:q.reason});
     return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
+  }
+  if(pathName==='/api/consistency'&&req.method==='GET'){
+    const db=await readDb(),result=checkConsistency({db,donors:await allDonorsWithUpdates(db)});
+    log.info('consistency_checked',{errors:result.errors,warnings:result.warnings});
+    return json(res,200,result);
   }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
@@ -1478,6 +1484,14 @@ function startDeadlineReminders() {
   setTimeout(()=>dispatchDeadlineReminders(),60_000).unref();
   setInterval(()=>dispatchDeadlineReminders(),60*60*1000).unref();
 }
+// Hourly «سلامة الأرقام»: counts and areas only in the log, never amounts or names.
+async function logConsistency() {
+  try {
+    const db=await readDb(),r=checkConsistency({db,donors:await allDonorsWithUpdates(db)});
+    log[r.errors?'warn':'info'](r.errors?'consistency_failed':'consistency_checked',{errors:r.errors,warnings:r.warnings,areas:[...new Set(r.issues.map(i=>i.area))]});
+  } catch(error) { log.error('consistency_error',{error}); }
+}
+function startConsistencyChecks() { setTimeout(logConsistency,2*60*1000).unref(); setInterval(logConsistency,60*60*1000).unref(); }
 function createAppServer() { return http.createServer(handler); }
 async function main() {
   await fs.mkdir(DATA_DIR,{recursive:true});
@@ -1489,6 +1503,7 @@ async function main() {
   configurePush();
   registerMonitorHandlers();
   startDeadlineReminders();
+  startConsistencyChecks();
   if(qalbiSync.start())log.info('qalbi_link',{on:true});
   createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
   if(process.env.MONITOR_DISABLED!=='1')monitor.start();

@@ -9,6 +9,9 @@
   .fit-choice.fit-medium.is-on{background:rgba(227,190,122,.14);color:#EBC98A;border-color:#EBC98A}
   .fit-choice.fit-low.is-on{background:rgba(255,255,255,.08);color:#B9C6C3;border-color:#B9C6C3}
   .fit-queue-copy a{color:#E6EEEC}
+  .consistency-tag{color:#EBC98A}
+  .consistency-list li.is-error .consistency-tag{color:#F2977D}
+  .consistency-list li a{color:#7FD6CB}
   .step-card{--tone:#5CC2B6;--tone-bg:rgba(92,194,182,.16)}
   .step-card.tone-green{--tone:#5FD39E;--tone-bg:rgba(95,211,158,.15)}
   .step-card.tone-red,.step-card.tone-rose{--tone:#F2977D;--tone-bg:rgba(242,151,125,.16)}
