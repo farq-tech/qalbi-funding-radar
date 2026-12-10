@@ -1387,7 +1387,7 @@ function QalbiCaseCard({r,grants,onEdit,onRetry,busy,match,onSuggest}) {
     {pct!==null&&<div className="progress" role="img" aria-label={`جُمع ${pct}% من الهدف`}><span style={{width:`${pct}%`}}/></div>}
     {grants.length>0&&<div className="qalbi-grants" aria-label="منح المرصد لهذه الحالة"><h4>منح المرصد لهذه الحالة</h4>{grants.map(g=><GrantStatus key={g.radar_id} grant={g} onRetry={onRetry} busy={busy}/>)}</div>}
     {r.notes&&<p className="record-notes">{r.notes}</p>}
-    <div className="record-actions">{q.state==='active'&&match?.funders?.length>0&&<Button variant="primary" onClick={()=>onSuggest(match)}>جهات مقترحة ({formatNumber(match.funders.length)}) ومسودة خطاب</Button>}{q.url&&<a className="button secondary" href={q.url} target="_blank" rel="noopener noreferrer">صفحة الحالة <Icon name="external" size={14}/></a>}<Button onClick={()=>onEdit(r)}>ملف الفريق</Button></div>
+    <div className="record-actions">{q.state==='active'&&match?.funders?.length>0&&<Button variant="primary" onClick={()=>onSuggest(match)}>جهات مقترحة ({formatNumber(match.funders.length)}) وملف التقديم</Button>}{q.url&&<a className="button secondary" href={q.url} target="_blank" rel="noopener noreferrer">صفحة الحالة <Icon name="external" size={14}/></a>}<Button onClick={()=>onEdit(r)}>ملف الفريق</Button></div>
   </article>;
 }
 const STATE_LABELS={active:'قيد الجمع',funded:'اكتمل تمويلها',closed:'مغلقة'};
