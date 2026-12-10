@@ -586,7 +586,12 @@ async function api(req,res,pathName) {
     const apps=focus.collectApplications({donors,db,monitored});
     const q=await qalbiLink.fetchMonthSummary(qalbiLink.config(),month);
     if(!q.ok&&q.reason!=='off')log.warn('board_report_qalbi_unavailable',{reason:q.reason});
-    return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
+    // Available now: funders whose door is open, plus monitored and recorded opportunities still open and not yet applied for.
+    const appliedAuto=new Set(Object.entries(db.opportunityApplications||{}).filter(([,r])=>r.status&&!['لم يقدم','غير موثق في ملف المتابعة'].includes(r.status)).map(([id])=>id));
+    const isOpen=w=>w!=='مغلق';
+    const openOpportunities={funders:funders.filter(f=>f.standing?.key==='apply').length,monitored:monitored.filter(o=>isOpen(db.opportunityApplications?.[o.id]?.windowStatus||o.windowStatus)&&!appliedAuto.has(o.id)&&!(o.deadline&&o.deadline<today)).length,manual:(db.manualOpportunities||[]).filter(o=>isOpen(o.windowStatus)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')&&!(o.deadline&&o.deadline<today)).length};
+    openOpportunities.total=openOpportunities.funders+openOpportunities.monitored+openOpportunities.manual;
+    return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null,openOpportunities}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
   }
   if(pathName==='/api/consistency'&&req.method==='GET'){
     const db=await readDb(),result=checkConsistency({db,donors:await allDonorsWithUpdates(db)});

@@ -301,3 +301,12 @@
 .app-file .board-table tr.is-total td{border-top:2px solid var(--line)}
 .app-file .board-table a{display:block}
 @media print{.app-file .file-letter{background:none;padding:0}.app-file .board-sec{break-inside:auto}}
+/* Board report cover: three numbers */
+.board-cover{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 20px}
+.board-cover div{display:flex;flex-direction:column;gap:4px;padding:18px 16px;border-radius:14px;background:var(--mint);color:var(--ink)}
+.board-cover div span{font-size:14px;font-weight:700;color:var(--teal)}
+.board-cover div b{font-size:30px;line-height:1.2;font-weight:800}
+.board-cover div small{font-size:12px;color:var(--ink2);line-height:1.6}
+.board-cover p{grid-column:1/-1;margin:0;font-size:12px;color:var(--muted)}
+@media (max-width:640px){.board-cover{grid-template-columns:1fr}}
+@media print{.board-cover{min-height:60vh;align-content:center}.board-cover div{background:#f1f7f5}.board-break{break-before:page}}

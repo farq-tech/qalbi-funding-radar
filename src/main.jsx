@@ -2011,7 +2011,13 @@ function BoardReport(){
       <Button variant="primary" onClick={()=>window.print()}>طباعة / حفظ PDF</Button>
     </div>
     <header className="board-head"><span className="eyebrow">جمعية رعاية مرضى القلب (قلبي)</span><h1>تقرير {r.name} {y} لمجلس الإدارة</h1><p className="board-line">{r.line.text}</p></header>
-    <section className="board-sec"><h2>منصة قلبي</h2>
+    {r.cover&&<section className="board-cover" aria-label="الأرقام الثلاثة">
+      <div><span>حصّلنا من المنح</span><b>{riyal(r.cover.received.amount)}</b><small>استُلم فعليًا من {formatNumber(r.cover.received.count)} طلب مقبول</small></div>
+      <div><span>في المسار</span><b>{riyal(r.cover.pipeline.amount)}</b><small>{formatNumber(r.cover.pipeline.count)} طلب ينتظر رد الجهة{r.cover.pipeline.unpriced?` (${formatNumber(r.cover.pipeline.unpriced)} بلا مبلغ مسجل)`:''}{r.cover.pipeline.preparing?` · ${formatNumber(r.cover.pipeline.preparing)} قيد التجهيز`:''}</small></div>
+      <div><span>فرص متاحة الآن</span><b>{formatNumber(r.cover.opportunities.total)}</b><small>{formatNumber(r.cover.opportunities.funders)} جهة بابها مفتوح · {formatNumber(r.cover.opportunities.monitored+r.cover.opportunities.manual)} فرصة مرصودة لم نتقدم لها</small></div>
+      <p>حتى {formatDate(r.generatedOn)}. من سجلات مسار الطلبات والمرصد؛ التفاصيل في الصفحات التالية.</p>
+    </section>}
+    <section className="board-sec board-break"><h2>منصة قلبي</h2>
       {q?<div className="board-kpis">
         <div><b>{riyal(q.donations.total)}</b><span>تبرعات مدفوعة في الموقع ({formatNumber(q.donations.count)})</span></div>
         <div><b>{riyal(q.grants.approvedAmount)}</b><span>منح جهات اعتُمدت ({formatNumber(q.grants.approved)})</span></div>
