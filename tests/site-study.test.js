@@ -204,3 +204,13 @@ test('API: the team settles an undecided fit, the queue shrinks, and clearing it
   assert.equal((await call('DELETE', `/api/donors/${id}/fit`)).status, 200);
   assert.equal((await call('GET', '/api/directory')).body.funders[id].fit.level, 'unknown');
 });
+
+test('API: the monthly board report gives the radar month; Qalbi totals are left out when the link is off', async () => {
+  const r = await call('GET', '/api/board-report');
+  assert.equal(r.status, 200);
+  assert.match(r.body.month, /^\d{4}-\d{2}$/);
+  for (const key of ['line', 'sent', 'accepted', 'rejected', 'totals', 'funders']) assert.ok(key in r.body, key);
+  assert.equal(r.body.qalbi, null); assert.equal(r.body.qalbiStatus, 'off');
+  assert.equal((await call('GET', '/api/board-report?month=2999-01')).status, 400);
+  assert.equal((await call('GET', '/api/board-report?month=2026-01')).body.month, '2026-01');
+});

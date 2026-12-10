@@ -1,5 +1,7 @@
 /* Dark appearance for the new screens: tones defined as custom properties are set here by hand. */
 @media (prefers-color-scheme: dark){
+  .board-sec{background:rgba(255,255,255,.03)}
+  .board-kpis div{background:rgba(255,255,255,.06)}
   .dup-option.is-on{background:rgba(95,211,158,.12)}
   .dup-option a{color:#E6EEEC}
   .fit-choice{background:rgba(255,255,255,.04);color:#E6EEEC;border-color:rgba(255,255,255,.14)}

@@ -461,3 +461,21 @@ test('the secret and grant data stay on the server: not in client responses, not
   assert.ok(!all.includes('متبرع لا يظهر في السجل'), 'donor names never logged');
   assert.ok(!/t=[\w-]+\.[\w-]+/.test(all), 'tokens never logged');
 });
+
+test('month summary from Qalbi: off without the link; totals turned into riyals; a failure is reported, not thrown', async () => {
+  const link = require('../lib/qalbi-link');
+  assert.deepEqual(await link.fetchMonthSummary({ on: false }, '2026-12'), { ok: false, reason: 'off' });
+  const http = require('node:http');
+  const srv = http.createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${'s'.repeat(40)}`) { res.statusCode = 401; return res.end('{}'); }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ donations: { count: 3, total_halalas: 150000, gifts: 1 }, cases: { added: 1, funded: 1, treatment_started: 0, completed: 0 }, grants: { approved: 1, approved_halalas: 500000 }, now: { raising: 4, urgent: 1, remaining_halalas: 2000000, raised_all_halalas: 9000000 } }));
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const ok = await link.fetchMonthSummary({ on: true, url, secret: 's'.repeat(40) }, '2026-12');
+  assert.equal(ok.ok, true); assert.equal(ok.data.donations.total, 1500); assert.equal(ok.data.grants.approvedAmount, 5000); assert.equal(ok.data.now.remaining, 20000);
+  const bad = await link.fetchMonthSummary({ on: true, url, secret: 'x'.repeat(40) }, '2026-12');
+  assert.deepEqual(bad, { ok: false, reason: 'status 401' });
+  srv.close();
+});

@@ -260,3 +260,28 @@
 .dup-option small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .dup-option a{color:var(--ink);text-decoration:none}
 .dup-list .button{justify-self:start}
+
+/* ---- The monthly board report (printable) */
+.board-report{display:grid;gap:18px;max-width:900px}
+.board-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.board-head h1{margin:4px 0 8px;font-size:26px}
+.board-line{margin:0;font-size:17px;line-height:1.8;color:var(--ink)}
+.board-sec{display:grid;gap:10px;padding:18px;border:1px solid var(--line);border-radius:16px;background:#fff}
+.board-sec h2{margin:0;font-size:19px}
+.board-sec h3{margin:8px 0 0;font-size:15px}
+.board-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.board-kpis div{display:grid;gap:2px;padding:12px;border-radius:12px;background:#F7F4EE}
+.board-kpis b{font-size:20px;font-variant-numeric:tabular-nums}
+.board-kpis span{font-size:13px;color:var(--muted);line-height:1.5}
+.board-table{width:100%;border-collapse:collapse;font-size:14px}
+.board-table th,.board-table td{padding:8px;border-bottom:1px solid var(--line);text-align:start}
+.board-list{margin:0;padding-inline-start:18px;line-height:1.8}
+.board-foot{font-size:12px;color:var(--muted)}
+@media print{
+  .no-print,.sidebar,.mobile-header,.mobile-nav,.more-sheet,.sheet-scrim,.section-tabs,.breadcrumbs,.page-footer,.push-slot,.mobile-search,header.topbar{display:none!important}
+  .app-shell,.main-area,.page-content{display:block!important;margin:0!important;padding:0!important;max-width:none!important;grid-template-columns:none!important}
+  body{background:#fff!important}
+  .board-report{max-width:none}
+  .board-sec{break-inside:avoid;border-color:#ddd}
+  .board-kpis div{background:#f4f4f4}
+}

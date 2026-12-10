@@ -22,13 +22,14 @@ const routes = [
   ['tasks','/tasks.html','المهام','check'],
   ['reports','/reports.html','التقارير','chart'],
   ['gifts','/gifts.html','التبرعات المقيدة','heart'],
+  ['board','/board.html','تقرير المجلس الشهري','document'],
 ];
 // Four places to go; every older page lives under one of them as a tab.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','gifts']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','board','gifts']},
 ];
 const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page))||SECTIONS[0];
 const routeOf = id => routes.find(([key])=>key===id);
@@ -440,6 +441,7 @@ function App() {
     {page==='partners'&&<Partners {...contentProps}/>}
     {page==='gifts'&&<Gifts {...contentProps}/>}
     {page==='reports'&&<Reports {...contentProps}/>}
+    {page==='board'&&<BoardReport/>}
     {page==='organization'&&<OrganizationDetail {...contentProps}/>}
     {!names[page]&&page!=='organization'&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
@@ -1965,6 +1967,52 @@ function CaseFunders({match,onClose}){
       <Button variant="primary" onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'مسودة خطاب'}</Button>
     </li>)}</ol>:<Empty>لا توجد جهة مدروسة تموّل العلاج أو الصحة بعد.</Empty>}
   </Modal>;
+}
+
+// ---- The monthly report for the board: printable; «حفظ PDF» from the browser's print dialog.
+function lastMonths(today,n=12){const out=[];let [y,m]=today.slice(0,7).split('-').map(Number);for(let i=0;i<n;i++){out.push(`${y}-${String(m).padStart(2,'0')}`);m--;if(!m){m=12;y--;}}return out;}
+function BoardReport(){
+  const params=new URLSearchParams(location.search);
+  const [month,setMonth]=useState(()=>/^\d{4}-\d{2}$/.test(params.get('month')||'')?params.get('month'):''),[r,setR]=useState(null),[error,setError]=useState('');
+  useEffect(()=>{setR(null);setError('');api(`/api/board-report${month?`?month=${month}`:''}`).then(setR).catch(e=>setError(e.message));},[month]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!r)return <div className="focus-skeleton" aria-busy="true"><span/><span/></div>;
+  const q=r.qalbi,[y]=r.month.split('-');
+  const pick=v=>{setMonth(v);history.replaceState(null,'',`/board.html?month=${v}`);};
+  return <article className="board-report">
+    <div className="board-tools no-print">
+      <label className="sort-select">الشهر<select value={r.month} onChange={e=>pick(e.target.value)}>{lastMonths(r.generatedOn).map(m=><option key={m} value={m}>{monthTitle(m)}</option>)}</select></label>
+      <Button variant="primary" onClick={()=>window.print()}>طباعة / حفظ PDF</Button>
+    </div>
+    <header className="board-head"><span className="eyebrow">جمعية رعاية مرضى القلب (قلبي)</span><h1>تقرير {r.name} {y} لمجلس الإدارة</h1><p className="board-line">{r.line.text}</p></header>
+    <section className="board-sec"><h2>منصة قلبي</h2>
+      {q?<div className="board-kpis">
+        <div><b>{riyal(q.donations.total)}</b><span>تبرعات مدفوعة في الموقع ({formatNumber(q.donations.count)})</span></div>
+        <div><b>{riyal(q.grants.approvedAmount)}</b><span>منح جهات اعتُمدت ({formatNumber(q.grants.approved)})</span></div>
+        <div><b>{formatNumber(q.cases.funded)}</b><span>حالة اكتمل تمويلها</span></div>
+        <div><b>{formatNumber(q.cases.completed)}</b><span>حالة تمّ علاجها</span></div>
+        <div><b>{formatNumber(q.cases.added)}</b><span>حالة جديدة نُشرت</span></div>
+        <div><b>{formatNumber(q.now.raising)}</b><span>حالة تجمع الآن{q.now.urgent?` (${formatNumber(q.now.urgent)} عاجلة)`:''}</span></div>
+        <div><b>{riyal(q.now.remaining)}</b><span>المتبقي لاكتمال الحالات المفتوحة</span></div>
+      </div>:<p className="q-muted">{r.qalbiStatus==='off'?'الربط مع منصة قلبي غير مفعّل، فلا تظهر أرقام المنصة هنا.':'تعذّر جلب أرقام منصة قلبي الآن؛ أعد المحاولة لاحقًا.'}</p>}
+      {q&&<small className="q-muted">تبرعات الموقع فقط؛ ما جُمع عبر المتجر يدخل في مجموع كل حالة ولا يُفصَّل شهريًا هنا.</small>}
+    </section>
+    <section className="board-sec"><h2>مرصد المنح</h2>
+      <div className="board-kpis">
+        <div><b>{formatNumber(r.sent.length)}</b><span>طلب قُدّم هذا الشهر</span></div>
+        <div><b>{formatNumber(r.accepted.length)}</b><span>طلب قُبل</span></div>
+        <div><b>{formatNumber(r.rejected.length)}</b><span>طلب رُفض</span></div>
+        <div><b>{formatNumber(r.openApplications)}</b><span>طلب ينتظر الرد الآن</span></div>
+        <div><b>{riyal(r.totals.approved)}</b><span>إجمالي المعتمد في المسار</span></div>
+        <div><b>{riyal(r.totals.received)}</b><span>إجمالي المستلم فعليًا</span></div>
+      </div>
+      {r.sent.length>0&&<><h3>الطلبات المقدمة</h3><table className="board-table"><thead><tr><th>الجهة</th><th>التاريخ</th><th>المطلوب</th></tr></thead><tbody>{r.sent.map((a,i)=><tr key={i}><td>{a.funder}</td><td>{formatDate(a.date)}</td><td>{a.requested?riyal(a.requested):'—'}</td></tr>)}</tbody></table></>}
+      {r.accepted.length>0&&<><h3>الطلبات المقبولة</h3><table className="board-table"><thead><tr><th>الجهة</th><th>المعتمد</th><th>المستلم</th></tr></thead><tbody>{r.accepted.map((a,i)=><tr key={i}><td>{a.funder}</td><td>{a.approved?riyal(a.approved):'—'}</td><td>{a.received?riyal(a.received):'—'}</td></tr>)}</tbody></table></>}
+      {r.rejected.length>0&&<><h3>الطلبات المرفوضة</h3><ul className="board-list">{r.rejected.map((a,i)=><li key={i}><b>{a.funder}</b>{a.reason?` — ${a.reason}`:''}</li>)}</ul></>}
+      <p className="q-muted">في الدليل {formatNumber(r.funders.total)} جهة: {formatNumber(r.funders.high)} ملاءمتها عالية، و{formatNumber(r.funders.apply)} بابها مفتوح الآن.</p>
+    </section>
+    <footer className="board-foot">أُعدّ من مرصد قلبي ومنصة قلبي في {formatDate(r.generatedOn)}. الأرقام مما سجّله الفريق والمنصة فقط، دون بيانات المتبرعين أو المرضى.</footer>
+  </article>;
 }
 
 // ---- Documents that end soon, on top of the documents page.

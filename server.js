@@ -573,6 +573,18 @@ async function api(req,res,pathName) {
 
   if(pathName==='/api/directory'&&req.method==='GET')return json(res,200,await directoryView(await readDb()));
   // «اليوم»: the steps closest to money, the month in one line, the pipeline, the calendar and the case matches.
+  // The monthly report for the board: the radar's month and Qalbi's totals (fetched over the link; omitted when off).
+  if(pathName==='/api/board-report'&&req.method==='GET'){
+    const params=new URL(req.url,'http://localhost').searchParams,today=core.riyadhDate();
+    const month=/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')||'')?params.get('month'):today.slice(0,7);
+    if(month>today.slice(0,7))return json(res,400,{error:'لا تقرير لشهر لم يأتِ بعد.'});
+    const db=await readDb(),[view,donors,monitored]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+    const funders=donors.map(d=>({id:d.id,name:d['الجهة'],...view.funders[d.id]}));
+    const apps=focus.collectApplications({donors,db,monitored});
+    const q=await qalbiLink.fetchMonthSummary(qalbiLink.config(),month);
+    if(!q.ok&&q.reason!=='off')log.warn('board_report_qalbi_unavailable',{reason:q.reason});
+    return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
+  }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
     log.info('focus_built',{steps:data.steps.length,events:data.calendar.events.length,cases:data.matches.length,alerts:data.alerts.length});
