@@ -17,6 +17,7 @@ const { buildSubmissionPackage, classifyChannel, funderBudget, proposalLetter } 
 const mailer = require('./lib/mailer');
 const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
+const eligibility = require('./lib/eligibility');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
@@ -814,6 +815,20 @@ async function api(req,res,pathName) {
   if(impactMatch&&req.method==='DELETE'){
     const ok=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const n=profile.impact.length;profile.impact=profile.impact.filter(item=>item.id!==impactMatch[1]);db.organizationProfile=profile;return n!==profile.impact.length;});
     return ok?json(res,200,{deleted:true}):json(res,404,{error:'المؤشر غير موجود.'});
+  }
+  // One readiness line per opportunity (auto, manual) and per funder, for the cards. Read-only.
+  if(pathName==='/api/verdicts'&&req.method==='GET'){
+    const db=await readDb(),[items,donors,permitStatus]=await Promise.all([monitor.getOpportunities(),allDonorsWithUpdates(db),currentPermitStatus()]);
+    const profile=profileLib.withProfileDefaults(db.organizationProfile),documents=db.documents||[];
+    const codesOf=donor=>String(donor?.['شروط الأهلية']||'').split(',').map(x=>x.trim()).filter(Boolean);
+    const verdict=(opportunity,donor)=>eligibility.opportunityVerdict({opportunity,funderCodes:codesOf(donor),profile,documents,context:{permitStatus,registrationStatus:donor?.['حالة التسجيل لدى الجهة']||'غير معروف'}});
+    const out={auto:{},manual:{},donor:{}};
+    for(const item of items){const record=db.opportunityApplications?.[item.id]||{};out.auto[item.id]=verdict({...item,windowStatus:record.windowStatus||item.windowStatus},funderForUrls(donors,[item.sourceUrl,item.opportunityUrl,item.applicationUrl]));}
+    for(const item of db.manualOpportunities||[])out.manual[item.id]=verdict(item,funderForUrls(donors,[item.sourceUrl,item.opportunityUrl,item.applicationUrl,item.formUrl]));
+    for(const donor of donors)out.donor[donor.id]=verdict({requirements:donor['أبرز المتطلبات'],windowStatus:donorWindow(donor)},donor);
+    const all=[...Object.values(out.auto),...Object.values(out.manual)];
+    log.info('verdicts_built',{opportunities:all.length,ready:all.filter(v=>v.level.startsWith('ready')).length});
+    return json(res,200,out);
   }
   const eligibilityMatch=pathName.match(/^\/api\/eligibility\/donor\/(\d+)$/);
   if(eligibilityMatch&&req.method==='GET'){

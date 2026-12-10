@@ -615,3 +615,14 @@
 :root .doc-kit-outcome p{margin:0;font-size:13px}
 :root .doc-kit-row>.button{min-width:84px}
 :root .doc-kit-more>summary{font-size:13px}
+/* «هل نحن جاهزون؟» line on every opportunity card */
+:root .verdict{margin:8px 0 0;padding:8px 10px;border-radius:10px;font-size:13px;line-height:1.6}
+:root .verdict.is-ready{background:var(--green-bg);color:var(--green)}
+:root .verdict.is-missing{background:var(--amber-bg);color:var(--ink)}
+:root .verdict-head{display:flex;align-items:center;gap:6px;margin:0}
+:root .verdict.is-missing .verdict-head{color:var(--amber)}
+:root .verdict-missing{margin:4px 0 0;padding-inline-start:18px}
+:root .verdict-missing li{margin:2px 0}
+:root .verdict-missing a{color:var(--teal);font-weight:700}
+:root .verdict-missing small{display:block;color:var(--muted);font-size:12px}
+:root .verdict-note{margin:4px 0 0;color:var(--muted);font-size:12px}
