@@ -75,3 +75,14 @@ test('displayed totals equal their parts: gifts summary and pipeline money line'
   for (const k of ['requested', 'approved', 'received']) assert.equal(p.totals[k], sum(k), k);
   assert.deepEqual(p.totals, { requested: 210, approved: 80, received: 50 });
 });
+
+test('the answer bank starts from qalbi.sa\'s own wording, and never overwrites what the team wrote', () => {
+  const { withProfileDefaults } = require('../lib/profile');
+  const fresh = withProfileDefaults({ answers: [{ key: 'about', label: 'نبذة عن الجمعية', text: '', status: 'فارغ' }] });
+  const about = fresh.answers.find(a => a.key === 'about');
+  assert.match(about.text, /برقم \(1119\)/);
+  assert.equal(about.status, 'مسودة');
+  assert.match(fresh.answers.find(a => a.key === 'vision').text, /النموذج المتميز في توفير الخدمات المتقدمة لمرضى القلب/);
+  const own = withProfileDefaults({ answers: [{ key: 'about', label: 'نبذة', text: 'نص الفريق', status: 'معتمد' }] });
+  assert.equal(own.answers.find(a => a.key === 'about').text, 'نص الفريق');
+});
