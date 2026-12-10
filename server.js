@@ -326,7 +326,8 @@ async function focusData(db) {
   const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,today});
   const pipe=focus.pipeline(apps);
   return {today,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
-    counts:{apply:view.summary.standing.counts.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length}};
+    counts:{apply:view.summary.standing.counts.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
+    review:focus.reviewQueue(funders)};
 }
 async function directoryView(db) {
   const donors=await allDonorsWithUpdates(db);
@@ -347,7 +348,7 @@ async function directoryView(db) {
   const kit=documentKit.documentKit({funders:kitFunders,documents:db.documents||[]}),kitById=new Map(kit.funders.map(f=>[String(f.id),f])),kindLabel=new Map(documentKit.KINDS.map(k=>[k.id,k.label]));
   for(const donor of donors){
     const f=fundersOut[donor.id],k=kitById.get(String(donor.id));
-    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k});
+    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null});
     f.missingLabels=(k?.missing||[]).map(id=>kindLabel.get(id)||id);f.kitKnown=Boolean(k?.kinds?.length);
   }
   const standingCounts=standing.countStanding(Object.values(fundersOut).map(f=>f.standing));
@@ -509,7 +510,7 @@ async function restoreFromParsed(res,parsed,confirmed) {
   const sourceWorkspace=parsed?.workspace,monitorState=parsed?.opportunityMonitor;
   if(parsed?.version!==1||!ws.isPlainObject(sourceWorkspace)||!ws.isPlainObject(monitorState))return json(res,400,{error:'صيغة النسخة الاحتياطية غير مدعومة.'});
   const arrayFields=['manualOpportunities','customDonors','partners','tasks','needs','documents','pushSubscriptions','gifts'];
-  const objectFields=['applications','opportunityApplications','donorUpdates','sourceReviews','pushEvents'];
+  const objectFields=['applications','opportunityApplications','donorUpdates','sourceReviews','pushEvents','fitReviews'];
   if(arrayFields.some(key=>sourceWorkspace[key]!==undefined&&!Array.isArray(sourceWorkspace[key]))||objectFields.some(key=>sourceWorkspace[key]!==undefined&&!ws.isPlainObject(sourceWorkspace[key])))return json(res,400,{error:'بنية بيانات العمل في النسخة غير صالحة.'});
   const {db:restoredWorkspace,notes}=ws.migrateWorkspace(sourceWorkspace);
   const counts={manualOpportunities:restoredWorkspace.manualOpportunities.length,customDonors:restoredWorkspace.customDonors.length,tasks:restoredWorkspace.tasks.length,needs:restoredWorkspace.needs.length,gifts:(restoredWorkspace.gifts||[]).length,documents:restoredWorkspace.documents.length,partners:restoredWorkspace.partners.length,monitoredOpportunities:Object.keys(monitorState.opportunities||{}).length};
@@ -629,6 +630,25 @@ async function api(req,res,pathName) {
     });
     log.info('funder_study_imported',{...result.counts,safetyBackup:safety.name});
     return json(res,200,{...result,safetyBackup:safety.name});
+  }
+  // The team settles a funder's fit for Qalbi when the official site leaves it undecided (or overrides it). DELETE clears it.
+  const fitMatch=pathName.match(/^\/api\/donors\/(\d+)\/fit$/);
+  if(fitMatch&&(req.method==='PUT'||req.method==='DELETE')){
+    const donorId=idOf(fitMatch[1]),body=req.method==='PUT'?await bodyJson(req):{};
+    if(!donorId)return json(res,404,{error:'الجهة غير موجودة.'});
+    const level=text(body.level,10),by=text(body.by,100),note=text(body.note,500);
+    if(req.method==='PUT'&&!focus.REVIEW_LEVELS.includes(level))return json(res,400,{error:'اختر مستوى الملاءمة.'});
+    const saved=await mutateDb(async db=>{
+      const donor=(await allDonorsWithUpdates(db)).find(item=>Number(item.id)===donorId);if(!donor)return null;
+      db.fitReviews=db.fitReviews||{};
+      if(req.method==='DELETE')delete db.fitReviews[String(donorId)];
+      else db.fitReviews[String(donorId)]={level,by,note,at:core.riyadhDate()};
+      ws.addActivity(db,{type:'donor',id:String(donorId),action:req.method==='DELETE'?'fit-cleared':'fit',summary:text(donor['الجهة'],160)});
+      return db.fitReviews[String(donorId)]||{cleared:true};
+    });
+    if(!saved)return json(res,404,{error:'الجهة غير موجودة.'});
+    log.info('fit_review_saved',{donorId,level:level||null,cleared:req.method==='DELETE'});
+    return json(res,200,saved);
   }
   // A team member confirms a funder's details: sets «آخر تحقق» (the same fields the full update form uses).
   const verifyMatch=pathName.match(/^\/api\/donors\/(\d+)\/verify$/);

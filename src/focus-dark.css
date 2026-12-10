@@ -1,5 +1,10 @@
 /* Dark appearance for the new screens: tones defined as custom properties are set here by hand. */
 @media (prefers-color-scheme: dark){
+  .fit-choice{background:rgba(255,255,255,.04);color:#E6EEEC;border-color:rgba(255,255,255,.14)}
+  .fit-choice.fit-high.is-on{background:rgba(95,211,158,.14);color:#7FE0B3;border-color:#7FE0B3}
+  .fit-choice.fit-medium.is-on{background:rgba(227,190,122,.14);color:#EBC98A;border-color:#EBC98A}
+  .fit-choice.fit-low.is-on{background:rgba(255,255,255,.08);color:#B9C6C3;border-color:#B9C6C3}
+  .fit-queue-copy a{color:#E6EEEC}
   .step-card{--tone:#5CC2B6;--tone-bg:rgba(92,194,182,.16)}
   .step-card.tone-green{--tone:#5FD39E;--tone-bg:rgba(95,211,158,.15)}
   .step-card.tone-red,.step-card.tone-rose{--tone:#F2977D;--tone-bg:rgba(242,151,125,.16)}

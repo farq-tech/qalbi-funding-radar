@@ -866,6 +866,9 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
         recordCheck(prior,{ok:false,startedAt,error:prior.lastError,robotsBlocked:!!error.robotsBlocked});
         prior.name=source.name; prior.url=source.url; prior.kind=source.kind;
         state.sources[source.id]=prior; failed++; await saveProgress();
+        // Names the failing page (public URL host and path only, no query) so the team can see which source to fix.
+        let where=''; try { const u=new URL(source.url); where=u.host+u.pathname.slice(0,80); } catch {}
+        log.warn('monitor_source_failed', {sourceId:source.id, where, code:error?.cause?.code||error?.code||(error?.status?`HTTP ${error.status}`:null), reason:String(prior.lastError).slice(0,160), robotsBlocked:!!error.robotsBlocked, failures:Number(prior.consecutiveFailures)||0});
       }
     }
   });

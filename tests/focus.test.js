@@ -73,3 +73,16 @@ test('document alerts, calendar and the monthly line come only from recorded dat
   assert.equal(line.text, 'في ديسمبر: قدّمنا على جهة واحدة، قُبل طلب واحد، واستلمنا 25,000 ريال لعلاج حالة واحدة.');
   assert.equal(focus.monthlyLine({ apps: [], today: TODAY }).empty, true);
 });
+
+test('fit: a team decision settles the level and keeps the evidence level beside it; the queue lists only undecided', () => {
+  const decided = focus.fitOf({ study: null, standing: {}, review: { level: 'medium', by: 'سارة', at: '2026-12-10' } });
+  assert.equal(decided.level, 'medium'); assert.equal(decided.evidenceLevel, 'unknown'); assert.match(decided.label, /قرار الفريق/);
+  assert.equal(focus.fitOf({ study: null, standing: {}, review: { level: 'none' } }).level, 'low');
+  assert.equal(focus.fitOf({ study: null, standing: {}, review: { level: 'bogus' } }).level, 'unknown', 'an unknown decision is ignored');
+  const q = focus.reviewQueue([
+    { id: 1, name: 'ب', fit: { level: 'unknown' }, tags: {} },
+    { id: 2, name: 'أ', fit: { level: 'unknown' }, tags: { health: true }, study: { officialSite: 'https://a.example/' } },
+    { id: 3, name: 'ج', fit: { level: 'high' } },
+  ]);
+  assert.equal(q.total, 2); assert.deepEqual(q.items.map(i => i.id), [2, 1]);
+});

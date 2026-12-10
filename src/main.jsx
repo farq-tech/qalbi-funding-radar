@@ -734,6 +734,7 @@ function FunderTracking({d,info,workspace,onSaved}){
   return <div className="dir-track">
     <form className="dir-inline" onSubmit={verify}><label>تحقق الفريق<input name="by" required placeholder="اسمك" autoComplete="name"/></label><Button type="submit" disabled={busy==='verify'}>{busy==='verify'?'جارٍ الحفظ…':'تحققت من بيانات الجهة'}</Button></form>
     <form className="dir-inline" onSubmit={status}><label>حالة المتابعة<select name="status" defaultValue={rec.status||d['حالة التقديم']||'غير موثق في ملف المتابعة'}>{applicationStatuses.map(x=><option key={x} value={x}>{stageText(x)}</option>)}</select></label><Button type="submit" disabled={busy==='status'}>حفظ الحالة</Button></form>
+    <FitDecision id={d.id} fit={info?.fit} onSaved={onSaved}/>
     <p className="dir-prov">الملاءمة لقلبي: «{d['ملاءمة قلبي']||'غير مسجلة'}» — تُغيَّر من <a href={`/organization.html?id=${d.id}`}>ملف الجهة</a> (تحديث بيانات الجهة).</p>
     {message&&<p className={message.tone==='red'?'form-error':'save-message'} role={message.tone==='red'?'alert':'status'}>{message.text}</p>}
   </div>;
@@ -1793,8 +1794,39 @@ function MiniPipeline({pipeline}){
   const max=Math.max(1,...pipeline.columns.map(c=>c.items.length));
   return <div className="mini-pipe">{pipeline.columns.map(c=><a key={c.key} href={`/applications.html#stage-${c.key}`} className={`mini-pipe-col stage-${c.key}`}><span className="mini-pipe-bar"><i style={{height:`${Math.max(8,c.items.length/max*100)}%`}}/></span><b>{formatNumber(c.items.length)}</b><small>{c.label}</small></a>)}</div>;
 }
+const FIT_CHOICES=[['high','عالية'],['medium','متوسطة'],['low','ضعيفة'],['none','لا تناسب']];
+const FIT_BY_KEY='radar-fit-by';
+/** The team settles a funder's fit: one tap per level. The name of who decided is remembered on this device. */
+function FitDecision({id,fit,onSaved,compact=false}){
+  const [busy,setBusy]=useState(''),[error,setError]=useState('');
+  const save=async level=>{
+    let by='';try{by=localStorage.getItem(FIT_BY_KEY)||'';}catch{}
+    if(!by){by=(window.prompt('اسمك (يُسجَّل مع قرار الملاءمة):')||'').trim();if(!by)return;try{localStorage.setItem(FIT_BY_KEY,by);}catch{}}
+    setBusy(level);setError('');
+    try{await api(`/api/donors/${id}/fit`,level?{method:'PUT',body:JSON.stringify({level,by})}:{method:'DELETE'});await onSaved?.();}
+    catch(e){setError(e.message);}finally{setBusy('');}
+  };
+  const review=fit?.review;
+  return <div className={`fit-decide${compact?' is-compact':''}`}>
+    {!compact&&<span className="fit-decide-label">قرار الفريق في الملاءمة{review?<small> · {[review.by,review.at&&formatDate(review.at)].filter(Boolean).join(' · ')}</small>:''}</span>}
+    <div className="fit-decide-row" role="group" aria-label="قرار الملاءمة">
+      {FIT_CHOICES.map(([k,label])=><button type="button" key={k} className={`fit-choice fit-${k==='none'?'low':k}${review?.level===k?' is-on':''}`} aria-pressed={review?.level===k} disabled={Boolean(busy)} onClick={()=>save(k)}>{busy===k?'…':label}</button>)}
+      {review&&!compact&&<button type="button" className="fit-choice is-clear" disabled={Boolean(busy)} onClick={()=>save('')}>إلغاء القرار</button>}
+    </div>
+    {error&&<p className="form-error" role="alert">{error}</p>}
+  </div>;
+}
+function FitReviewQueue({review,reload}){
+  if(!review?.total)return null;
+  return <Card title={`ملاءمة غير محسومة · ${formatNumber(review.total)}`} description="مواقع هذه الجهات لا تكفي للحكم. افتح الموقع، ثم احسم الملاءمة بضغطة؛ القرار يرتّب الجهات ويقترحها للحالات." action={<LinkButton href="/organizations.html?fit=unknown">كل القائمة</LinkButton>}>
+    <ul className="fit-queue">{review.items.map(f=><li key={f.id}>
+      <div className="fit-queue-copy"><a href={`/organization.html?id=${f.id}`}><strong>{f.name}</strong></a>{f.fundsWhat&&f.fundsWhat!=='غير معلن'&&<small>{f.fundsWhat}</small>}{f.site&&<a className="fit-queue-site" href={f.site} target="_blank" rel="noopener noreferrer">الموقع <Icon name="external" size={12}/></a>}</div>
+      <FitDecision id={f.id} onSaved={reload} compact/>
+    </li>)}</ul>
+  </Card>;
+}
 function TodayFocus(props){
-  const [focus,,error]=useFocus();
+  const [focus,reload,error]=useFocus();
   if(error)return <Notice tone="red">تعذّر تحميل خطوات اليوم: {error}</Notice>;
   if(!focus)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
   const soon=focus.calendar.events.filter(e=>e.daysLeft<=14).slice(0,6),c=focus.counts;
@@ -1826,6 +1858,7 @@ function TodayFocus(props){
         {focus.pipeline.totals.requested>0&&<p className="q-card-line money-line"><span>المطلوب <b>{riyal(focus.pipeline.totals.requested)}</b></span><span className="is-approved">المعتمد <b>{riyal(focus.pipeline.totals.approved)}</b></span><span className="is-received">المستلم <b>{riyal(focus.pipeline.totals.received)}</b></span></p>}
       </Card>
     </div>
+    <FitReviewQueue review={focus.review} reload={reload}/>
     <details className="q-disclosure focus-more"><summary>متابعات أخرى: التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
   </>;
 }

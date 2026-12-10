@@ -185,3 +185,22 @@ test('API: «اليوم» returns steps, the month line, the pipeline, the calen
   assert.ok(Object.values(dir.body.funders).every(f => f.fit && f.fit.level), 'every funder carries its fit');
   assert.equal((await call('GET', '/api/focus/letter?case=nope&funder=1')).status, 404);
 });
+
+test('API: the team settles an undecided fit, the queue shrinks, and clearing it brings the evidence back', async () => {
+  const before = (await call('GET', '/api/focus')).body.review;
+  assert.ok(before && Number.isInteger(before.total));
+  const dir = (await call('GET', '/api/directory')).body;
+  const id = Object.keys(dir.funders).find(k => dir.funders[k].fit.level === 'unknown');
+  assert.ok(id, 'there is an undecided funder');
+  assert.equal((await call('PUT', `/api/donors/${id}/fit`, { level: 'maybe' })).status, 400);
+  assert.equal((await call('PUT', `/api/donors/999999/fit`, { level: 'high' })).status, 404);
+  const saved = await call('PUT', `/api/donors/${id}/fit`, { level: 'high', by: 'سارة' });
+  assert.equal(saved.status, 200); assert.equal(saved.body.level, 'high');
+  const fit = (await call('GET', '/api/directory')).body.funders[id].fit;
+  assert.equal(fit.level, 'high'); assert.match(fit.label, /قرار الفريق/); assert.equal(fit.evidenceLevel, 'unknown'); assert.equal(fit.review.by, 'سارة');
+  assert.equal((await call('GET', '/api/focus')).body.review.total, before.total - 1);
+  assert.equal((await call('PUT', `/api/donors/${id}/fit`, { level: 'none', by: 'سارة' })).status, 200);
+  assert.equal((await call('GET', '/api/directory')).body.funders[id].fit.label, 'لا تناسب · قرار الفريق');
+  assert.equal((await call('DELETE', `/api/donors/${id}/fit`)).status, 200);
+  assert.equal((await call('GET', '/api/directory')).body.funders[id].fit.level, 'unknown');
+});

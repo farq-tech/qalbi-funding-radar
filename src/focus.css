@@ -136,6 +136,27 @@
 .sort-select{display:inline-flex;align-items:center;gap:8px;margin-inline-start:12px;font-size:13px;color:var(--muted)}
 .sort-select select{min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px;color:var(--ink)}
 
+/* ---- The team's fit decision */
+.fit-decide{display:grid;gap:6px;margin:6px 0}
+.fit-decide-label{font-size:13px;font-weight:700;color:var(--ink)}
+.fit-decide-label small{font-weight:500;color:var(--muted)}
+.fit-decide-row{display:flex;flex-wrap:wrap;gap:6px}
+.fit-choice{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;transition:transform .12s ease,background .15s ease}
+.fit-choice:active{transform:scale(.96)}
+.fit-choice:disabled{opacity:.6;cursor:default}
+.fit-choice.fit-high.is-on{background:#E5F4EC;border-color:#0E7A4F;color:#0E7A4F}
+.fit-choice.fit-medium.is-on{background:#FBF2E1;border-color:#946414;color:#946414}
+.fit-choice.fit-low.is-on{background:#F3EFE8;border-color:#857A6A;color:#6B6152}
+.fit-choice.is-clear{border-style:dashed;color:var(--muted)}
+.fit-queue{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.fit-queue li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.fit-queue li:last-child{border-bottom:0}
+.fit-queue-copy{display:grid;gap:2px;min-width:0;flex:1 1 260px}
+.fit-queue-copy small{font-size:13px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.fit-queue-copy a{color:var(--ink);text-decoration:none}
+.fit-queue-site{font-size:12px;color:var(--teal,#0F6E68)!important;display:inline-flex;align-items:center;gap:4px}
+.fit-decide.is-compact{margin:0}
+
 /* ---- The pipeline board */
 .pipe-board-wrap{display:grid;gap:12px}
 .pipe-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
