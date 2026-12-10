@@ -292,3 +292,12 @@
   .board-sec{break-inside:avoid;border-color:#ddd}
   .board-kpis div{background:#f4f4f4}
 }
+/* «ملف التقديم كاملًا» */
+.app-file .file-letter{white-space:pre-wrap;font:inherit;line-height:1.9;margin:0;background:var(--canvas,#fafaf7);padding:14px;border-radius:10px}
+.app-file .file-verdict.is-ready{border-inline-start:4px solid var(--green)}
+.app-file .file-verdict.is-missing{border-inline-start:4px solid var(--amber)}
+.app-file .file-answer h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;margin:12px 0 4px}
+.app-file .file-answer p{margin:0;white-space:pre-wrap;line-height:1.8}
+.app-file .board-table tr.is-total td{border-top:2px solid var(--line)}
+.app-file .board-table a{display:block}
+@media print{.app-file .file-letter{background:none;padding:0}.app-file .board-sec{break-inside:auto}}

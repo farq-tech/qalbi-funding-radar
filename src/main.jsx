@@ -28,9 +28,11 @@ const routes = [
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
-  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks']},
+  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file']},
   {id:'reports',label:'التقارير',icon:'chart',pages:['reports','board','gifts']},
 ];
+// Pages reached from a link, not from the tabs.
+const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
 const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page))||SECTIONS[0];
 const routeOf = id => routes.find(([key])=>key===id);
 // Inside a section, a tab whose page shares the section's name gets its own name.
@@ -416,7 +418,7 @@ function App() {
     root.addEventListener('input',onInput,true);
     return()=>{observer.disconnect();root.removeEventListener('input',onInput,true);};
   },[]);
-  useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||(page==='organization'?'تفاصيل الجهة':'الصفحة غير موجودة')} | مرصد فرص قلبي`;},[page]);
+  useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||EXTRA_PAGES[page]||'الصفحة غير موجودة'} | مرصد فرص قلبي`;},[page]);
   const reloadWorkspace=async()=>{const next=await api('/api/workspace');setWorkspace(next);return next;};
   const reloadDonors=async()=>{const next=await api('/api/donors');setData(next);return next;};
   const mutate=async(url,method='POST',body)=>api(url,{method,body:JSON.stringify(body)});
@@ -427,7 +429,7 @@ function App() {
   if(loading)return <main className="loading-page"><div className="splash-heart"><HeartArt level={0.45} size={150}/></div><strong className="splash-name">قلبي</strong><p>نبضٌ يستحق أن يستمر</p></main>;
   if(error)return <main className="loading-page"><h1>تعذّر تحميل المنصة</h1><p role="alert">{error}</p><button type="button" className="button secondary" onClick={()=>location.reload()}>إعادة المحاولة</button></main>;
   if(!auth?.authenticated){location.href='/login.html';return null;}
-  const title=names[page]||(page==='organization'?'تفاصيل الجهة':'الصفحة غير موجودة');
+  const title=names[page]||EXTRA_PAGES[page]||'الصفحة غير موجودة';
   const contentProps={data,workspace,setWorkspace,reloadWorkspace,reloadDonors,mutate};
   return <Shell page={page} title={title} moreOpen={moreOpen} setMoreOpen={setMoreOpen} auth={auth}>
     {page==='home'&&<TodayFocus {...contentProps}/>}
@@ -443,7 +445,8 @@ function App() {
     {page==='reports'&&<Reports {...contentProps}/>}
     {page==='board'&&<BoardReport/>}
     {page==='organization'&&<OrganizationDetail {...contentProps}/>}
-    {!names[page]&&page!=='organization'&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
+    {page==='application-file'&&<ApplicationFile/>}
+    {!names[page]&&!EXTRA_PAGES[page]&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
 }
 
@@ -1987,7 +1990,7 @@ function CaseFunders({match,onClose}){
         <div className="q-chip-row"><span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
         {f.missing.length>0&&<small className="match-missing">ينقصك: {f.missing.slice(0,3).join('، ')}{f.missing.length>3?` و${f.missing.length-3} أخرى`:''}</small>}
       </div>
-      <Button variant="primary" onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'مسودة خطاب'}</Button>
+      <div className="action-group"><a className="button primary" href={`/application-file.html?case=${encodeURIComponent(match.caseId)}&funder=${encodeURIComponent(f.id)}`}>جهّز ملف التقديم كاملًا</a><Button onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'الخطاب فقط'}</Button></div>
     </li>)}</ol>:<Empty>لا توجد جهة مدروسة تموّل العلاج أو الصحة بعد.</Empty>}
   </Modal>;
 }
@@ -2035,6 +2038,53 @@ function BoardReport(){
       <p className="q-muted">في الدليل {formatNumber(r.funders.total)} جهة: {formatNumber(r.funders.high)} ملاءمتها عالية، و{formatNumber(r.funders.apply)} بابها مفتوح الآن.</p>
     </section>
     <footer className="board-foot">أُعدّ من مرصد قلبي ومنصة قلبي في {formatDate(r.generatedOn)}. الأرقام مما سجّله الفريق والمنصة فقط، دون بيانات المتبرعين أو المرضى.</footer>
+  </article>;
+}
+
+// ---- «ملف التقديم كاملًا»: one case to one funder, printable. Nothing is sent from here.
+function ApplicationFile(){
+  const params=new URLSearchParams(location.search),[f,setF]=useState(null),[error,setError]=useState('');
+  useEffect(()=>{api(`/api/application-file?case=${encodeURIComponent(params.get('case')||'')}&funder=${encodeURIComponent(params.get('funder')||'')}`).then(setF).catch(e=>setError(e.message));},[]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!f)return <div className="focus-skeleton" aria-busy="true"><span/><span/></div>;
+  const b=f.budget;
+  const download=()=>{const blob=new Blob([f.letter],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`خطاب-${f.case.code}-${f.funder.name}.txt`;a.click();URL.revokeObjectURL(a.href);};
+  return <article className="board-report app-file">
+    <div className="board-tools no-print">
+      <Button variant="primary" onClick={()=>window.print()}>طباعة / حفظ PDF</Button>
+      <CopyButton text={f.letter} label="نسخ الخطاب"/><Button onClick={download}>تنزيل الخطاب</Button>
+      {f.channel.url&&<a className="button" href={f.channel.url} target="_blank" rel="noopener noreferrer">قناة التقديم <Icon name="external" size={14}/></a>}
+    </div>
+    <header className="board-head"><span className="eyebrow">جمعية رعاية مرضى القلب (قلبي) · ملف التقديم</span><h1>{f.case.label} <span dir="ltr">({f.case.code})</span></h1>
+      <p className="board-line">إلى {f.funder.officialName||f.funder.name}{f.case.urgent?' · حالة عاجلة':''}{f.case.deadline?` · الموعد المستهدف ${formatDate(f.case.deadline)}`:''}</p></header>
+    <section className={`board-sec file-verdict ${f.ready?'is-ready':'is-missing'}`}><h2>{f.ready?'جاهز للتقديم':'قبل التقديم'}</h2>
+      {f.ready?<p><b>{f.verdict.label}</b></p>:<p>أكمل هذه البنود، وكل بند يفتح مكان إصلاحه:</p>}
+      {f.todo.length>0&&<ol className="board-list">{f.todo.map((t,i)=><li key={i}>{t.href?<a href={t.href}>{t.text}</a>:t.text}</li>)}</ol>}
+      {f.verdict.ready.length>0&&<p className="q-muted">مستوفى: {f.verdict.ready.join('، ')}</p>}
+    </section>
+    <section className="board-sec"><h2>١. خطاب الطلب</h2><pre className="file-letter">{f.letter}</pre></section>
+    <section className="board-sec"><h2>٢. الميزانية بصيغة الجهة</h2>
+      <table className="board-table"><tbody>
+        {b.rows.map(r=><tr key={r.label}><td>{r.label}</td><td>{riyal(r.amount)}</td></tr>)}
+        {b.reference&&<tr><td>القيمة المرجعية لدى الجهة{b.reference.item?` (${b.reference.item})`:''}</td><td>{riyal(b.reference.amount)}{b.reference.unit?` — ${b.reference.unit}`:''}</td></tr>}
+        {b.requested!==null&&<tr className="is-total"><td><b>المطلوب من الجهة</b></td><td><b>{riyal(b.requested)}</b></td></tr>}
+        {b.gap>0&&<tr><td>الفرق من مصدر آخر</td><td>{riyal(b.gap)}</td></tr>}
+      </tbody></table>
+      <small className="q-muted">{b.note}{b.rows[0]?` المصدر: ${b.rows[0].source}.`:''}{b.reference?.note?` ${b.reference.note}`:''}</small>
+    </section>
+    <section className="board-sec"><h2>٣. إجابات الجمعية</h2>
+      {f.answers.length?f.answers.map(a=><div key={a.key} className="file-answer"><h3>{a.label} <Chip tone={a.approved?'teal':'warn'}>{a.approved?`معتمدة${a.approvedBy?` · ${a.approvedBy}`:''}`:'مسودة — تُعتمد قبل الإرسال'}</Chip></h3><p>{a.text}</p></div>):<p className="q-muted">لا إجابات في بنك الإجابات بعد.</p>}
+    </section>
+    <section className="board-sec"><h2>٤. المرفقات التي تطلبها الجهة</h2>
+      {f.attachments.length?<table className="board-table"><thead><tr><th>المطلوب</th><th>الحالة</th><th>الوثيقة</th></tr></thead><tbody>{f.attachments.map((a,i)=><tr key={i}><td>{a.requirement}</td><td>{a.status}</td><td>{a.documents.length?a.documents.map(d=>d.url?<a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer">{d.name}{d.period?` (${d.period})`:''}</a>:<span key={d.name}>{d.name}</span>):a.fix?<a href={a.fix} className="no-print">أضفها</a>:'—'}</td></tr>)}</tbody></table>
+        :<p className="q-muted">لم تُسجّل الوثائق التي تطلبها هذه الجهة بعد؛ راجع صفحتها الرسمية.</p>}
+    </section>
+    <section className="board-sec"><h2>٥. التقديم</h2>
+      <p>القناة: <b>{f.channel.label}</b>{f.channel.url&&<> · <a href={f.channel.url} target="_blank" rel="noopener noreferrer" dir="ltr">{f.channel.url}</a></>}</p>
+      {f.channel.cycle&&<p className="q-muted">الدورة: {f.channel.cycle}</p>}{f.channel.deadline&&<p className="q-muted">الموعد: {f.channel.deadline}</p>}{f.channel.notes&&<p className="q-muted">{f.channel.notes}</p>}
+      <ol className="board-list">{f.steps.map((s,i)=><li key={i}>{s}</li>)}</ol>
+    </section>
+    <footer className="board-foot">{f.privacy} يقدّمه {f.submittedBy}. أُعدّ في {formatDate(f.generatedOn)} من سجلات المرصد ومنصة قلبي فقط.</footer>
   </article>;
 }
 

@@ -18,6 +18,7 @@ const mailer = require('./lib/mailer');
 const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const eligibility = require('./lib/eligibility');
+const applicationFileLib = require('./lib/application-file');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
@@ -604,6 +605,17 @@ async function api(req,res,pathName) {
     const funder={id:donor.id,name:donor['الجهة'],study:view.funders[donor.id]?.study||null};
     log.info('case_letter_drafted',{funder:donor.id});
     return json(res,200,{text:focus.caseLetter({c,funder,documents:db.documents||[],today:core.riyadhDate()})});
+  }
+  // «جهّز ملف التقديم كاملًا»: one case, one funder, everything in one printable file. Read-only; nothing is sent.
+  if(pathName==='/api/application-file'&&req.method==='GET'){
+    const params=new URL(req.url,'http://localhost').searchParams,db=await readDb(),[view,donors,permitStatus]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),currentPermitStatus()]);
+    const c=(db.needs||[]).find(n=>n.qalbi?.code&&String(n.id)===String(params.get('case'))),donor=donors.find(d=>String(d.id)===String(params.get('funder')));
+    if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
+    const study=view.funders[donor.id]?.study||null,profile=profileLib.withProfileDefaults(db.organizationProfile),documents=db.documents||[],today=core.riyadhDate();
+    const verdict=eligibility.opportunityVerdict({opportunity:{requirements:[...(study?.requiredDocuments||[]),donor['أبرز المتطلبات']||''].join('\n'),windowStatus:donorWindow(donor)},funderCodes:String(donor['شروط الأهلية']||'').split(',').map(x=>x.trim()).filter(Boolean),profile,documents,context:{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف'}});
+    const file=applicationFileLib.applicationFile({c,donor,study,profile,documents,verdict,today});
+    log.info('application_file_built',{funder:donor.id,ready:file.ready,todo:file.todo.length,attachments:file.attachments.length});
+    return json(res,200,file);
   }
   if(pathName==='/api/document-kit'&&req.method==='GET'){
     const db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db),names=new Map(donors.map(d=>[String(d.id),d['الجهة']]));
