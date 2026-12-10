@@ -8,6 +8,7 @@ const log = require('./lib/log');
 const { store } = require('./lib/store');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
+const newsWatch = require('./lib/news-watch');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
 const STATE_FILE = path.join(DATA_DIR, 'opportunity-monitor.json');
@@ -374,9 +375,11 @@ function buildSources(donors, workspace={}) {
   };
   const known = new Set(fixed.map(x => sourceKey(x.url)));
   const directoryRecords = directory.recordsByDonor(workspace);
+  const healthNames = [];
   for (const donor of allDonors) {
     const linked = directoryRecords.get(String(donor.id)) || [];
     const study = siteStudy.studyForRecords(workspace, linked);
+    if (siteStudy.isHealth(linked, study) && donor['الجهة']) healthNames.push(donor['الجهة']);
     // A URL the team entered wins; a funder the team already had keeps its own page and the normal cycle. The study's
     // monitor_url replaces the directory home page; the directory site is used only when there is nothing better.
     const { url, from } = siteStudy.monitoringUrl({ donor, records: linked, entry: study, teamUpdate: workspace.donorUpdates?.[String(donor.id)] || {} });
@@ -392,6 +395,10 @@ function buildSources(donors, workspace={}) {
     if (tiered) { source.tier = siteStudy.isHealth(linked, study) ? 'health' : 'weekly'; source.donorId = donor.id; source.urlFrom = from; }
     fixed.push(source);
   }
+  // Press coverage (and X, when a token is set) of the national funds, platforms, CSR programs and the radar's health funders.
+  const news=makeSource('news-watch','الجهات المانحة في الأخبار والمنصات الاجتماعية','https://www.bing.com/news','news-watch');
+  news.watch=newsWatch.watchList(healthNames);
+  fixed.push(news);
   return fixed;
 }
 function emptyState() { return { opportunities: {}, sources: {}, aliases: {}, status: { lastRunAt:null, nextRunAt:null, running:false, scanned:0, succeeded:0, failed:0, error:null } }; }
@@ -826,6 +833,37 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;prior.permitStatus=permitStatus;prior.permitExpiryDate=expiryDate;prior.permitReportsStatus=permitReportsStatus;prior.contentHash=digest(`${permitStatus}|${expiryDate}|${permitReportsStatus}`);
           recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
+        if(source.kind==='news-watch'){
+          const {items:watches,next}=newsWatch.batch(source.watch||[],Number(prior.newsCursor)||0);
+          let kept=0,searched=0,xNote='';
+          for(const watch of watches){
+            const page=await fetchPage(newsWatch.bingUrl(newsWatch.query(watch)),{});searched++;
+            for(const item of newsWatch.parseRss(page.html).filter(item=>newsWatch.relevant(item,watch))){
+              const o=newsWatch.toOpportunity(item,watch);
+              if(recordOpportunity(state,{...source,name:o.sourceName},o.link,o.extra))discovered++;
+              kept++;
+            }
+          }
+          if(process.env.X_BEARER_TOKEN){
+            try{
+              const url=`https://api.x.com/2/tweets/search/recent?max_results=50&tweet.fields=created_at,author_id&expansions=author_id&user.fields=username&query=${encodeURIComponent(newsWatch.xQuery(watches))}`;
+              const response=await fetcher.politeFetch(url,{headers:{authorization:`Bearer ${process.env.X_BEARER_TOKEN}`}},{checkRobots:false,timeoutMs:FETCH_TIMEOUT_MS});
+              if(!response.ok)throw new Error(`X API HTTP ${response.status}`);
+              for(const item of newsWatch.parseX(await response.json())){
+                const watch=watches.find(w=>newsWatch.fold(item.description).includes(newsWatch.fold(w.name)));
+                if(!watch||!newsWatch.relevant(item,watch))continue;
+                const o=newsWatch.toOpportunity(item,watch,'x');
+                if(recordOpportunity(state,{...source,name:o.sourceName},o.link,o.extra))discovered++;
+                kept++;
+              }
+              xNote='X مفعّل';
+            }catch(error){xNote=`تعذر فحص X: ${errorMessage(error)}`;}
+          }else xNote='X غير مفعّل: يلزم مفتاح X API (X_BEARER_TOKEN) في إعدادات الخادم';
+          prior.newsCursor=next;prior.newsSearched=searched;prior.newsKept=kept;prior.newsWatchCount=(source.watch||[]).length;prior.xNote=xNote;
+          prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;
+          log.info('news_watch_checked',{searched,kept,watching:(source.watch||[]).length,x:Boolean(process.env.X_BEARER_TOKEN)});
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+        }
         if(source.kind==='store-catalog'){
           prior.catalogSnapshot=await scanQalbiStoreCatalog();
           prior.lastCheckedAt=prior.catalogSnapshot.checkedAt;
@@ -979,7 +1017,7 @@ async function getStatus() {
   health.note=health.complete?'':'بعض المصادر لم تُفحص بنجاح؛ غياب فرص منها لا يعني عدم وجود فرص.';
   return { ...state.status, ...health, intervalHours:INTERVAL_MS/3600000, opportunityCount:fundingOpportunities.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length, serviceOfferCount:serviceOffers.filter(item=>!isExpired(item.deadline)&&item.windowStatus!=='مغلق').length,
     directory:directoryHealth,
-    sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
+    sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'X مفعّل':'X غير مفعّل: يلزم مفتاح X API (X_BEARER_TOKEN) في إعدادات الخادم')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):sourceState[source.id]?.lastError||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
 module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
   _test:{candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
