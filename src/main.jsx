@@ -914,6 +914,36 @@ function DirectoryImport({onClose,onImported,initial='directory'}){
     {mode==='directory'?<DirectoryFileImport onClose={onClose} onImported={onImported}/>:<StudyImport onClose={onClose} onImported={onImported}/>}
   </Modal>;
 }
+/** Funders recorded twice. The team picks which record stays; the other is hidden and its links move over. */
+function DuplicateFunders({onMerged}){
+  const [state,setState]=useState(null),[busy,setBusy]=useState(''),[msg,setMsg]=useState(null),[keep,setKeep]=useState({});
+  const load=useCallback(()=>api('/api/donors/duplicates').then(setState).catch(()=>setState({groups:[],total:0})),[]);
+  useEffect(()=>{load();},[load]);
+  if(!state?.total)return msg?<Notice tone={msg.tone}>{msg.text}</Notice>:null;
+  const merge=async(g,i)=>{
+    const keepId=keep[i]??g.funders[0].id,others=g.funders.filter(f=>f.id!==keepId);
+    let by='';try{by=localStorage.getItem(FIT_BY_KEY)||'';}catch{}
+    if(!by){by=(window.prompt('اسمك (يُسجَّل مع قرار الدمج):')||'').trim();if(!by)return;try{localStorage.setItem(FIT_BY_KEY,by);}catch{}}
+    const kept=g.funders.find(f=>f.id===keepId);
+    if(!window.confirm(`تبقى «${kept.name}»، وتُخفى ${others.map(f=>`«${f.name}»`).join(' و')} وتنتقل متابعتها إليها. تُحفظ نسخة أمان قبل الدمج. متابعة؟`))return;
+    setBusy(String(i));setMsg(null);
+    try{for(const f of others)await api('/api/donors/merge',{method:'POST',body:JSON.stringify({keep:keepId,merge:f.id,by})});setMsg({tone:'green',text:`دُمجت السجلات في «${kept.name}».`});await load();await onMerged?.();}
+    catch(e){setMsg({tone:'red',text:e.message});}finally{setBusy('');}
+  };
+  return <details className="q-disclosure dup-funders">
+    <summary>جهات مسجلة مرتين محتملًا · {formatNumber(state.total)}</summary>
+    <p className="q-muted">اختر السجل الذي يبقى. السجل الآخر لا يُحذف: يُخفى وتنتقل إليه حالة الطلب وقرار الملاءمة والمهام وسجلات الدليل. تأكد أنهما الجهة نفسها قبل الدمج.</p>
+    {msg&&<Notice tone={msg.tone}>{msg.text}</Notice>}
+    <ol className="dup-list">{state.groups.slice(0,30).map((g,i)=><li key={g.funders.map(f=>f.id).join('-')}>
+      <small className="dup-why">{g.why}</small>
+      <div className="dup-options" role="radiogroup" aria-label="السجل الذي يبقى">{g.funders.map(f=><label key={f.id} className={`dup-option${(keep[i]??g.funders[0].id)===f.id?' is-on':''}`}>
+        <input type="radio" name={`dup-${i}`} checked={(keep[i]??g.funders[0].id)===f.id} onChange={()=>setKeep(k=>({...k,[i]:f.id}))}/>
+        <span><a href={`/organization.html?id=${f.id}`} target="_blank" rel="noopener noreferrer"><strong>{f.name}</strong></a><small>{[f.site&&f.site.replace(/^https?:\/\//,''),f.records?`${formatNumber(f.records)} سجل في الدليل`:''].filter(Boolean).join(' · ')||'—'}</small></span>
+      </label>)}</div>
+      <Button onClick={()=>merge(g,i)} disabled={Boolean(busy)}>{busy===String(i)?'جارٍ الدمج…':'ادمج في السجل المختار'}</Button>
+    </li>)}</ol>
+  </details>;
+}
 function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
   const params=new URLSearchParams(location.search);
   const [query,setQuery]=useState(()=>params.get('q')||''),[view,setView]=useState(()=>['directory','health','supports','studied'].includes(params.get('view'))?params.get('view'):''),[type,setType]=useState(''),[region,setRegion]=useState(''),[verification,setVerification]=useState(''),[filtersOpen,setFiltersOpen]=useState(false),[standingKey,setStandingKey]=useState(()=>STANDING_KEYS.includes(params.get('standing'))?params.get('standing'):''),[fitLevel,setFitLevel]=useState(()=>['high','medium','low','unknown'].includes(params.get('fit'))?params.get('fit'):''),[sortBy,setSortBy]=useState('fit');
@@ -947,6 +977,7 @@ function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
       </div>
       <p className="q-count-line">{countLabel(filtered.length,'جهة')}{activeFilters||standingKey||fitLevel||query?<> · <button type="button" className="dir-clear" onClick={()=>{setQuery('');setView('');setType('');setRegion('');setVerification('');setStandingKey('');setFitLevel('');}}>مسح التصفية</button></>:null}<label className="sort-select">الترتيب<select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="fit">الأنسب لقلبي أولًا</option><option value="name">أبجديًا</option></select></label></p>
     </section>
+    <DuplicateFunders onMerged={async()=>{await Promise.all([reloadDonors(),reloadDirectory(),reloadWorkspace?.()]);}}/>
     <ShowMore className="org-list" items={filtered} limit={12}>{row=><FunderCard key={row.d.id} row={row} dir={dir} workspace={workspace} onSaved={onSaved}/>}</ShowMore>
     {!filtered.length&&<Empty>لا توجد جهات تطابق البحث.</Empty>}
     {importOpen&&<DirectoryImport onClose={()=>setImportOpen(false)} onImported={async()=>{await Promise.all([reloadDonors(),reloadDirectory()]);}}/>}

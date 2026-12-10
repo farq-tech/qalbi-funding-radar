@@ -332,7 +332,7 @@ function makeSource(id, name, url, kind='website') { return {id,name,url,kind}; 
 async function sources() { return buildSources(await readDonors(), await readWorkspace()); }
 /** The monitor's source list for the given donors file and workspace (no I/O). */
 function buildSources(donors, workspace={}) {
-  const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})}));
+  const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})})).filter(donor=>!donor.mergedInto);
   const fixed = [
     makeSource('asf-calendar','صندوق دعم الجمعيات · تقويم المنح','https://asf.gov.sa/ar/grants-calendar','calendar'),
     makeSource('asf-regular','صندوق دعم الجمعيات · المنح الاعتيادية','https://asf.gov.sa/ar/services/regular-grant-products','grant-list'),

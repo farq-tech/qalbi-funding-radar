@@ -384,3 +384,41 @@ test('gifts: a received gift dated in the future is refused, and an allocated gi
   assert.equal(kept.allocations.length, 1);
   assert.equal(kept.restriction, 'عام');
 });
+
+test('duplicate funders: suggested by name core, merged after a safety backup, hidden not deleted, links moved', async () => {
+  const a = await call('POST', '/api/donors', { 'الجهة': 'مؤسسة دلتا الخيرية', 'رابط الموقع الرسمي': 'https://delta-one.example/' });
+  const b = await call('POST', '/api/donors', { 'الجهة': 'وقف دلتا', 'رابط الموقع الرسمي': 'https://delta-two.example/' });
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  const dups = (await call('GET', '/api/donors/duplicates')).body;
+  const group = dups.groups.find(g => g.funders.some(f => f.id === a.body.id) && g.funders.some(f => f.id === b.body.id));
+  assert.ok(group, 'the two records are suggested as one funder');
+  await call('PUT', `/api/donors/${b.body.id}/fit`, { level: 'high', by: 'سارة' });
+  assert.equal((await call('POST', '/api/donors/merge', { keep: a.body.id, merge: a.body.id, by: 'سارة' })).status, 400);
+  assert.equal((await call('POST', '/api/donors/merge', { keep: a.body.id, merge: b.body.id })).status, 400, 'who decided is required');
+  const merged = await call('POST', '/api/donors/merge', { keep: a.body.id, merge: b.body.id, by: 'سارة' });
+  assert.equal(merged.status, 200); assert.ok(merged.body.safetyBackup); assert.equal(merged.body.fit, true);
+  const donors = (await call('GET', '/api/donors')).body;
+  assert.ok(donors.some(d => d.id === a.body.id)); assert.ok(!donors.some(d => d.id === b.body.id), 'the merged record is hidden');
+  assert.equal((await call('GET', '/api/directory')).body.funders[a.body.id].fit.review.level, 'high', 'the fit decision moved over');
+  assert.equal((await call('POST', '/api/donors/merge', { keep: a.body.id, merge: b.body.id, by: 'سارة' })).status, 404, 'cannot merge twice');
+  const ws = (await call('GET', '/api/workspace')).body;
+  assert.equal(ws.donorUpdates[String(b.body.id)].mergedInto, a.body.id, 'the record itself is kept');
+});
+
+test('built files: brotli when the browser accepts it, gzip otherwise; React in its own long-cached file', async () => {
+  const dist = path.join(__dirname, '..', 'dist');
+  if (!fs.existsSync(path.join(dist, 'index.html'))) return;
+  const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const asset = (html.match(/src="(\/assets\/index-[^"]+\.js)"/) || [])[1];
+  assert.ok(asset, 'the page loads the main bundle');
+  assert.match(html, /modulepreload[^>]+\/assets\/react-/, 'React is a separate preloaded file');
+  const http = require('node:http');
+  const get = enc => new Promise((resolve, reject) => { const req = http.get({ host: '127.0.0.1', port: server.address().port, path: asset, headers: { 'accept-encoding': enc } }, res => { const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(chunks) })); }); req.on('error', reject); });
+  const br = await get('gzip, deflate, br');
+  assert.equal(br.headers['content-encoding'], 'br'); assert.match(br.headers['cache-control'], /immutable/);
+  const raw = zlib.brotliDecompressSync(br.body);
+  const gz = await get('gzip');
+  assert.equal(gz.headers['content-encoding'], 'gzip');
+  assert.ok(zlib.gunzipSync(gz.body).equals(raw), 'both encodings carry the same file');
+  assert.ok(br.body.length < gz.body.length);
+});

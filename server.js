@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const util = require('node:util');
 const monitor = require('./monitor');
 const webPush = require('web-push');
 const core = require('./lib/core');
@@ -21,6 +22,7 @@ const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
 const documentKit = require('./lib/document-kit');
 const focus = require('./lib/focus');
+const mergeLib = require('./lib/merge');
 const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
@@ -406,8 +408,9 @@ function studyPreview(db,parsed) {
     sampleNew:pick('new',item=>item.name,8),
   };
 }
-async function allDonorsWithUpdates(db) {
-  return [...await readDonors(),...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})}));
+async function allDonorsWithUpdates(db,{withMerged=false}={}) {
+  const all=[...await readDonors(),...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})}));
+  return withMerged?all:all.filter(item=>!item.mergedInto);
 }
 /**
  * Duplicate rules for manually entered opportunities: same canonical announcement
@@ -650,6 +653,30 @@ async function api(req,res,pathName) {
     log.info('fit_review_saved',{donorId,level:level||null,cleared:req.method==='DELETE'});
     return json(res,200,saved);
   }
+  // Two records of the same funder: the team keeps one. The other is hidden (never deleted) and its links move over.
+  if(pathName==='/api/donors/merge'&&req.method==='POST'){
+    const body=await bodyJson(req),keepId=idOf(body.keep),mergeId=idOf(body.merge),by=text(body.by,100);
+    if(!keepId||!mergeId||keepId===mergeId)return json(res,400,{error:'اختر جهتين مختلفتين: الجهة التي تبقى والجهة المكررة.'});
+    if(!by)return json(res,400,{error:'اكتب اسم من قرر الدمج.'});
+    const all=await allDonorsWithUpdates(await readDb());
+    if(!all.some(d=>Number(d.id)===keepId)||!all.some(d=>Number(d.id)===mergeId))return json(res,404,{error:'إحدى الجهتين غير موجودة أو مدموجة من قبل.'});
+    const safety=await createBackup({force:true});
+    const result=await mutateDb(async db=>{
+      const donors=await allDonorsWithUpdates(db);
+      const keep=donors.find(d=>Number(d.id)===keepId),merge=donors.find(d=>Number(d.id)===mergeId);
+      if(!keep||!merge)return null;
+      const moved=mergeLib.mergeDonors(db,{keep,merge,by,today:core.riyadhDate()});
+      ws.addActivity(db,{type:'donor',id:String(keepId),action:'merge',summary:text(`دمج «${merge['الجهة']}» في «${keep['الجهة']}»`,160)});
+      return moved;
+    });
+    if(!result)return json(res,404,{error:'إحدى الجهتين غير موجودة.'});
+    log.info('donors_merged',{keepId,mergeId,...result,safetyBackup:safety.name});
+    return json(res,200,{...result,safetyBackup:safety.name});
+  }
+  if(pathName==='/api/donors/duplicates'&&req.method==='GET'){
+    const db=await readDb();
+    return json(res,200,mergeLib.duplicateGroups(await allDonorsWithUpdates(db),directory.recordsByDonor(db)));
+  }
   // A team member confirms a funder's details: sets «آخر تحقق» (the same fields the full update form uses).
   const verifyMatch=pathName.match(/^\/api\/donors\/(\d+)\/verify$/);
   if(verifyMatch&&req.method==='POST'){
@@ -669,15 +696,14 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/donors'&&req.method==='GET') {
     const db=await readDb();
-    const records=[...await readDonors(),...(db.customDonors||[])];
-    return json(res,200,records.map(record=>({...record,...(db.donorUpdates?.[String(record.id)]||{})})));
+    return json(res,200,await allDonorsWithUpdates(db));
   }
   if(pathName==='/api/donors'&&req.method==='POST') {
     const body=await bodyJson(req),input=donorInput(body);
     if(!input.valid)return json(res,400,{error:'أدخل اسم الجهة ورابطًا رسميًا صالحًا، وتحقق من حالة النافذة والتاريخ.'});
     const fixed=await readDonors();
     const record=await mutateDb(db=>{
-      const all=[...fixed,...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})}));
+      const all=[...fixed,...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})})).filter(item=>!item.mergedInto);
       const duplicate=ws.findDuplicateDonor(all,{'الجهة':input.name,'رابط الموقع الرسمي':input.website});
       if(duplicate)throw conflict(`الجهة مسجلة من قبل باسم «${duplicate['الجهة']}»؛ حدّث سجلها بدل إنشاء سجل جديد.`,{existingId:duplicate.id});
       const id=Math.max(31,...all.map(item=>Number(item.id)||0))+1;
@@ -693,7 +719,7 @@ async function api(req,res,pathName) {
     if(!Array.isArray(body.records)||body.records.length>2000)return json(res,400,{error:'أرسل records كمصفوفة (حتى 2000 جهة).'});
     const fixed=await readDonors();
     const plan=db=>{
-      const all=[...fixed,...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})}));
+      const all=[...fixed,...(db.customDonors||[])].map(item=>({...item,...(db.donorUpdates?.[String(item.id)]||{})})).filter(item=>!item.mergedInto);
       let nextId=Math.max(31,...all.map(item=>Number(item.id)||0))+1;
       const accepted=[],skipped=[];
       body.records.forEach((record,index)=>{
@@ -1248,20 +1274,23 @@ async function api(req,res,pathName) {
   return json(res,404,{error:'المسار غير موجود.'});
 }
 
-// Built files do not change while the server runs; their gzipped form is made once per file.
-const gzippedStatic=new Map();
-async function staticContent(target,gzip) {
-  if(!gzip)return {body:await fs.readFile(target),gzip:false};
-  const info=await fs.stat(target),key=`${target}|${info.mtimeMs}|${info.size}`;
-  let body=gzippedStatic.get(key);
+// Built files do not change while the server runs; their compressed form is made once per file and encoding.
+// Brotli (smaller, for browsers that accept it) is made off the main thread so the first request does not stall others.
+const compressedStatic=new Map();
+const brotli=util.promisify(zlib.brotliCompress);
+function acceptedEncoding(req) { const v=String(req?.headers?.['accept-encoding']||''); return /\bbr\b/i.test(v)?'br':/\bgzip\b/i.test(v)?'gzip':''; }
+async function staticContent(target,encoding) {
+  if(!encoding)return {body:await fs.readFile(target),encoding:''};
+  const info=await fs.stat(target),key=`${target}|${info.mtimeMs}|${info.size}|${encoding}`;
+  let body=compressedStatic.get(key);
   if(!body){
     const raw=await fs.readFile(target);
-    if(raw.length<COMPRESS_MIN_BYTES)return {body:raw,gzip:false};
-    body=zlib.gzipSync(raw,{level:9});
-    if(gzippedStatic.size>200)gzippedStatic.clear();
-    gzippedStatic.set(key,body);
+    if(raw.length<COMPRESS_MIN_BYTES)return {body:raw,encoding:''};
+    body=encoding==='br'?await brotli(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:raw.length}}):zlib.gzipSync(raw,{level:9});
+    if(compressedStatic.size>200)compressedStatic.clear();
+    compressedStatic.set(key,body);
   }
-  return {body,gzip:true};
+  return {body,encoding};
 }
 // What stays reachable without a session while the Qalbi link is on: sign-in, health, the bundle and fonts the
 // sign-in page needs, and the PWA manifest, icons and service worker.
@@ -1325,9 +1354,10 @@ async function handler(req,res) {
     // Vite names files under /assets/ by content hash, so they never change under the same name.
     const cache=ext==='.html'?'no-store':routeFile.startsWith('assets/')?'public, max-age=31536000, immutable':'public, max-age=3600';
     const headers={'Content-Type':type,'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",'Cache-Control':cache};
-    let content=await staticContent(target,/^(?:text\/|application\/(?:json|manifest))|svg/.test(type)&&acceptsGzip(req));
-    if(content.gzip)Object.assign(headers,{'Content-Encoding':'gzip','Vary':'Accept-Encoding'});
-    else if(/^(?:text\/|application\/(?:json|manifest))|svg/.test(type))headers.Vary='Accept-Encoding';
+    const compressible=/^(?:text\/|application\/(?:json|manifest))|svg|javascript/.test(type);
+    let content=await staticContent(target,compressible?acceptedEncoding(req):'');
+    if(content.encoding)Object.assign(headers,{'Content-Encoding':content.encoding,'Vary':'Accept-Encoding'});
+    else if(compressible)headers.Vary='Accept-Encoding';
     headers['Content-Length']=content.body.length;
     res.writeHead(200,headers);
     if(req.method==='HEAD')return res.end();
@@ -1390,7 +1420,7 @@ async function dispatchDeadlineReminders() {
   deadlineDispatchRunning=true;
   try {
     const db=await readDb();if(!(db.pushSubscriptions||[]).length)return;
-    const opportunities=await monitor.getOpportunities(),donors=[...await readDonors(),...(db.customDonors||[])].map(donor=>({...donor,...(db.donorUpdates?.[String(donor.id)]||{})}));
+    const opportunities=await monitor.getOpportunities(),donors=await allDonorsWithUpdates(db);
     const candidates=[
       ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},windowStatus=record.windowStatus||item.windowStatus||'يحتاج تحقق';return {id:`auto-${item.id}`,title:item.title,deadline:item.deadline,status:record.status||item.status,windowStatus,verified:windowStatus==='مفتوح'&&Boolean(String(record.windowVerifiedBy||'').trim())&&isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
       ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,windowStatus:item.windowStatus,verified:item.windowStatus==='مفتوح'&&Boolean(String(item.windowVerifiedBy||'').trim())&&isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
