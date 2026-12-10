@@ -285,3 +285,16 @@ test('donation permit expiry is judged on the Riyadh date, not the UTC date', as
   assert.equal(permit.permitExpiryDate, '2026-12-08');
   assert.equal(permit.permitStatus, 'منتهٍ بحسب تاريخ الانتهاء');
 });
+
+test('funder sites broken on their side go to manual review with the reason, whichever record points at them', () => {
+  const monitor = require('../monitor');
+  const sources = monitor.buildSources([
+    { id: 901, 'الجهة': 'جهة أ', 'رابط مصدر الرصد': 'https://www.s-alsadlan.com/' },
+    { id: 902, 'الجهة': 'جهة ب', 'رابط مصدر الرصد': 'https://abh.org.sa/' },
+    { id: 903, 'الجهة': 'جهة ج', 'رابط مصدر الرصد': 'https://working-funder.example/' },
+  ], {});
+  const by = id => sources.find(s => s.id === `donor-${id}`);
+  assert.equal(by(901).manualOnly, true); assert.match(by(901).manualReason, /ENOTFOUND/);
+  assert.equal(by(902).manualOnly, true); assert.match(by(902).manualReason, /robots/);
+  assert.equal(by(903).manualOnly, false);
+});

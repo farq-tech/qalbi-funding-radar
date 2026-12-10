@@ -331,6 +331,16 @@ function windowStatusFromText(text) {
 function makeSource(id, name, url, kind='website') { return {id,name,url,kind}; }
 async function sources() { return buildSources(await readDonors(), await readWorkspace()); }
 /** The monitor's source list for the given donors file and workspace (no I/O). */
+// Funder sites the radar cannot check for reasons on the site's side (seen in the December 2026 logs). They go to
+// manual review with the reason instead of failing on every run; the team contacts the funder directly.
+const MANUAL_SITES = {
+  's-alsadlan.com': 'نطاق موقع الجهة لم يعد موجودًا (ENOTFOUND، ديسمبر 2026). تواصل مع الجهة هاتفيًا أو عبر سجل المركز الوطني لمعرفة موقعها الجديد.',
+  'mhf.org.sa': 'نطاق موقع الجهة لا يعمل (ENOTFOUND، ديسمبر 2026). تواصل مع الجهة عبر بياناتها في سجل المركز الوطني.',
+  'sssf.org.sa': 'شهادة الأمان في موقع الجهة لا تطابق اسم الموقع (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا أو تواصل مع الجهة.',
+  'aldabbagh-foundation.com': 'شهادة الأمان في موقع الجهة لا تعمل (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا أو تواصل مع الجهة.',
+  'abh.org.sa': 'موقع الجهة يمنع الفحص الآلي (robots.txt) ويحجب الطلبات الآلية. راجعه من المتصفح يدويًا.',
+};
+const manualSiteReason = url => { try { return MANUAL_SITES[new URL(url).hostname.replace(/^www\./, '')] || ''; } catch { return ''; } };
 function buildSources(donors, workspace={}) {
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})})).filter(donor=>!donor.mergedInto);
   const fixed = [
@@ -376,8 +386,9 @@ function buildSources(donors, workspace={}) {
     if (known.has(key)) continue;
     known.add(key);
     const source=makeSource(`donor-${donor.id}`, donor['الجهة'], url, 'website');
-    source.manualOnly=donor['طريقة الرصد']==='يدوي';
-    source.manualReason=donor['ملاحظة الرصد']||'';
+    const siteReason=manualSiteReason(url);
+    source.manualOnly=donor['طريقة الرصد']==='يدوي'||Boolean(siteReason);
+    source.manualReason=donor['ملاحظة الرصد']||siteReason;
     if (tiered) { source.tier = siteStudy.isHealth(linked, study) ? 'health' : 'weekly'; source.donorId = donor.id; source.urlFrom = from; }
     fixed.push(source);
   }
