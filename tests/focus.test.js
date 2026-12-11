@@ -49,7 +49,8 @@ test('case matches and letter: treatment funders first, no patient identity, amo
   assert.deepEqual(m.funders.map(f => f.name), ['علاج', 'صحية']);
   const letter = focus.caseLetter({ c, funder: funders[1], documents: [{ status: 'جاهز', displayName: 'شهادة التسجيل', expiresAt: '2027-05-01' }], today: TODAY });
   assert.ok(!letter.includes('اسم المريض الحقيقي'), 'the letter never names the patient');
-  assert.match(letter, /المبلغ المتبقي المطلوب: 60,000 ريال/);
+  assert.match(letter, /نتقدم إليكم بطلب دعم بمبلغ 60,000 ريال/);
+  assert.match(letter, /برقم \(1119\)/);
   assert.match(letter, /C-7/);
   assert.match(letter, /شهادة التسجيل/);
 });

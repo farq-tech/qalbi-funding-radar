@@ -621,7 +621,9 @@ async function api(req,res,pathName) {
     if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
     const funder={id:donor.id,name:donor['الجهة'],study:view.funders[donor.id]?.study||null};
     log.info('case_letter_drafted',{funder:donor.id});
-    return json(res,200,{text:focus.caseLetter({c,funder,documents:db.documents||[],today:core.riyadhDate()})});
+    // Same ask as the application file's budget: the funder's reference value caps it when it publishes one.
+    const ask=applicationFileLib.budget({q:c.qalbi||{},unitCosts:donor.unitCosts,today:core.riyadhDate()});
+    return json(res,200,{text:focus.caseLetter({c,funder,documents:db.documents||[],today:core.riyadhDate(),requested:ask.requested,gap:ask.gap})});
   }
   // «جهّز ملف التقديم كاملًا»: one case, one funder, everything in one printable file. Read-only; nothing is sent.
   if(pathName==='/api/application-file'&&req.method==='GET'){

@@ -37,3 +37,13 @@ test('file: letter without patient identity, todo lists what is missing, draft a
   assert.equal(f.attachments.length, 2);
   assert.ok(f.attachments.every(a => a.status !== 'جاهز'));
 });
+
+test('editor and expert panel: the letter asks exactly what the budget asks, and says where the rest comes from', () => {
+  const donor = { id: 6, 'الجهة': 'صندوق اختبار', unitCosts: [{ item: 'عملية جراحية', amount: 10000, unit: 'ريال للحالة' }] };
+  const verdict = opportunityVerdict({ opportunity: {}, profile: {}, documents: [], now });
+  const f = applicationFile({ c, donor, study: null, profile: {}, documents: [], verdict, today, now });
+  assert.equal(f.budget.requested, 10000);
+  assert.match(f.letter, /نتقدم إليكم بطلب دعم بمبلغ 10,000 ريال/);
+  assert.match(f.letter, /ونغطي الفرق 30,000 ريال من مصادر أخرى/);
+  assert.ok(f.letter.split('\n').findIndex(l => l.includes('بمبلغ')) < 6, 'the ask comes first');
+});
