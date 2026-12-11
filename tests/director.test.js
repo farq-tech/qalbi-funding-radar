@@ -47,3 +47,13 @@ test('week: open treatment funders not yet applied to, then relationship calls; 
   assert.equal(d.reality.apply + d.reality.contact + d.reality.nosite, funders.length);
   assert.ok(d.week.length <= 5);
 });
+
+test('pre-mortem: a suitable funder whose site keeps refusing the monitor is flagged, on Today and for the director', () => {
+  const { todaySteps } = require('../lib/focus');
+  const f = { id: 9, name: 'جمعية س', fit: { level: 'high', score: 70 }, standing: { key: 'contact' }, monitor: { status: 'monitored', failures: 3, lastError: 'HTTP 403' } };
+  const steps = todaySteps({ funders: [f], today });
+  assert.ok(steps.some(s => s.kind === 'monitor' && s.href === '/organization.html?id=9'));
+  const d = directorView({ today, profile: { facts }, funders: [f], activity: [{ at: '2026-12-10T08:00:00Z', type: 'task' }] });
+  assert.ok(d.warnings.some(w => w.title === 'الرصد الآلي متوقف لـجمعية س'));
+  assert.equal(todaySteps({ funders: [{ ...f, monitor: { ...f.monitor, failures: 2 } }], today }).filter(s => s.kind === 'monitor').length, 0);
+});

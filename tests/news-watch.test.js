@@ -51,3 +51,15 @@ test('X: one search for a group of names, posts read with their author link', ()
   const [p] = nw.parseX({ data: [{ id: '9', text: 'فتح باب التقديم', author_id: '1', created_at: '2026-12-08T10:00:00Z' }], includes: { users: [{ id: '1', username: 'saudihef' }] } });
   assert.equal(p.url, 'https://x.com/saudihef/status/9');
 });
+
+test('pre-mortem: every dropped item has a reason; the funder named without a cue is a near miss', () => {
+  const { dropReason, DROP_LABELS } = require('../lib/news-watch');
+  const now = new Date('2026-12-11T00:00:00Z');
+  const watch = { name: 'مؤسسة الراجحي', type: 'grant' };
+  const item = (title, published = '2026-12-05T00:00:00Z') => ({ title, description: '', url: 'https://example.org/n', published, outlet: '' });
+  assert.equal(dropReason(item('مؤسسة الراجحي تحتفي بيوم التطوع'), watch, now), 'no-cue');
+  assert.equal(dropReason(item('مؤسسة الراجحي تطلق منحة لدعم الجمعيات'), watch, now), '');
+  assert.equal(dropReason(item('مؤسسة الراجحي تطلق منحة', '2026-08-01T00:00:00Z'), watch, now), 'old');
+  assert.equal(dropReason(item('جهة أخرى تطلق منحة'), watch, now), 'unnamed');
+  for (const r of ['invalid', 'old', 'abroad', 'off-topic', 'unnamed', 'no-cue']) assert.ok(DROP_LABELS[r]);
+});
