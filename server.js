@@ -318,7 +318,7 @@ function funderMonitorInfo(donor,records,sourceStates,bySourceUrl,{entry=null,te
   let sharedWith='';
   if(!source){const key=core.canonicalUrl(url);source=bySourceUrl.get(key)||null;if(source)sharedWith=source.name;}
   if(!source)return {status:'not-scheduled',url};
-  return {status:source.manualOnly?'manual':'monitored',failures:Number(source.consecutiveFailures)||0,lastError:source.lastError?String(source.lastError).slice(0,160):'',url,urlFrom:from,sourceId:source.id,tier:source.tier||'normal',sharedWith,lastAttemptAt:source.lastAttemptAt,lastSuccessAt:source.lastSuccessAt,lastResult:source.lastResult||(source.lastAttemptAt?(source.lastError?'error':'success'):'never-checked'),lastError:source.lastError,nextDueAt:source.nextDueAt};
+  return {status:source.manualOnly?'manual':'monitored',failures:Number(source.consecutiveFailures)||0,lastError:source.lastError?String(source.lastError).slice(0,160):'',url,urlFrom:from,sourceId:source.id,tier:source.tier||'normal',sharedWith,lastAttemptAt:source.lastAttemptAt,lastSuccessAt:source.lastSuccessAt,lastResult:source.lastResult||(source.lastAttemptAt?(source.lastError?'error':'success'):'never-checked'),nextDueAt:source.nextDueAt};
 }
 /** Directory records, each funder's tags and monitoring, and figures for the funders page. */
 async function focusData(db) {

@@ -114,9 +114,9 @@ test('a scan records robots.txt refusals and HTTP failures per source instead of
   const blocked = status.sources.find(item => item.id === 'donor-40');
   const down = status.sources.find(item => item.id === 'donor-41');
   assert.equal(blocked.lastResult, 'blocked-by-robots');
-  assert.match(blocked.error, /robots\.txt/);
+  assert.equal(blocked.error, 'الموقع لا يسمح بالفحص الآلي؛ افتحه يدويًا', 'staff see what to do, not robots.txt');
   assert.equal(down.lastResult, 'error');
-  assert.match(down.error, /HTTP 503/);
+  assert.equal(down.error, 'موقع الجهة متعطل الآن؛ يُعاد الفحص تلقائيًا', 'staff see a plain reason, not HTTP 503');
   assert.equal(down.consecutiveFailures, 1);
   assert.ok(down.nextRetryAt, 'failed source gets an automatic retry time');
   assert.equal(blocked.nextRetryAt, null, 'robots refusals are not retried automatically');
