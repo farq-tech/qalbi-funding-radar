@@ -19,6 +19,7 @@ const giftsLib = require('./lib/gifts');
 const funders = require('./lib/funders');
 const eligibility = require('./lib/eligibility');
 const applicationFileLib = require('./lib/application-file');
+const directorLib = require('./lib/director');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
@@ -592,6 +593,17 @@ async function api(req,res,pathName) {
     const openOpportunities={funders:funders.filter(f=>f.standing?.key==='apply').length,monitored:monitored.filter(o=>isOpen(db.opportunityApplications?.[o.id]?.windowStatus||o.windowStatus)&&!appliedAuto.has(o.id)&&!(o.deadline&&o.deadline<today)).length,manual:(db.manualOpportunities||[]).filter(o=>isOpen(o.windowStatus)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')&&!(o.deadline&&o.deadline<today)).length};
     openOpportunities.total=openOpportunities.funders+openOpportunities.monitored+openOpportunities.manual;
     return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null,openOpportunities}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
+  }
+  // «لوحة المدير التنفيذي»: the road to the first grant, early warnings, unknowns and this week's priorities. Read-only.
+  if(pathName==='/api/director'&&req.method==='GET'){
+    const db=await readDb(),today=core.riyadhDate(),[view,donors,monitored,permitStatus]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[]),currentPermitStatus()]);
+    const funders=donors.map(d=>({id:d.id,name:d['الجهة'],registration:d['حالة التسجيل لدى الجهة']||'غير معروف',...view.funders[d.id]}));
+    const apps=focus.collectApplications({donors,db,monitored});
+    const cases=(db.needs||[]).filter(n=>n.qalbi?.code&&n.qalbi.state==='active'&&n.qalbi.missing!==true);
+    const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,today});
+    const out=directorLib.directorView({funders,apps,profile:profileLib.withProfileDefaults(db.organizationProfile),documents:db.documents||[],alerts,monitored,cases,activity:db.activity||[],today,context:{permitStatus}});
+    log.info('director_view_built',{roadDone:out.roadDone,warnings:out.warnings.length,unknowns:out.unknowns.length,week:out.week.length});
+    return json(res,200,out);
   }
   if(pathName==='/api/consistency'&&req.method==='GET'){
     const db=await readDb(),result=checkConsistency({db,donors:await allDonorsWithUpdates(db)});

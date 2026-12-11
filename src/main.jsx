@@ -23,13 +23,14 @@ const routes = [
   ['reports','/reports.html','التقارير','chart'],
   ['gifts','/gifts.html','التبرعات المقيدة','heart'],
   ['board','/board.html','تقرير المجلس الشهري','document'],
+  ['director','/director.html','لوحة المدير التنفيذي','chart'],
 ];
 // Four places to go; every older page lives under one of them as a tab.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','board','gifts']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['director','reports','board','gifts']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
@@ -446,6 +447,7 @@ function App() {
     {page==='board'&&<BoardReport/>}
     {page==='organization'&&<OrganizationDetail {...contentProps}/>}
     {page==='application-file'&&<ApplicationFile/>}
+    {page==='director'&&<DirectorView/>}
     {!names[page]&&!EXTRA_PAGES[page]&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
 }
@@ -2091,6 +2093,45 @@ function ApplicationFile(){
       <ol className="board-list">{f.steps.map((s,i)=><li key={i}>{s}</li>)}</ol>
     </section>
     <footer className="board-foot">{f.privacy} يقدّمه {f.submittedBy}. أُعدّ في {formatDate(f.generatedOn)} من سجلات المرصد ومنصة قلبي فقط.</footer>
+  </article>;
+}
+
+// ---- «لوحة المدير التنفيذي»: where we stand, what threatens us, what we don't know, what to do this week.
+function DirectorView(){
+  const [d,setD]=useState(null),[error,setError]=useState('');
+  useEffect(()=>{api('/api/director').then(setD).catch(e=>setError(e.message));},[]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!d)return <div className="focus-skeleton" aria-busy="true"><span/><span/></div>;
+  const r=d.reality;
+  return <article className="board-report director">
+    <div className="board-tools no-print"><Button variant="primary" onClick={()=>window.print()}>طباعة / حفظ PDF</Button></div>
+    <header className="board-head"><span className="eyebrow">جمعية رعاية مرضى القلب (قلبي)</span><h1>أين نحن من أول منحة؟</h1>
+      <p className="board-line">{d.current<0?'اكتمل الطريق: استُلمت أول منحة عبر المرصد.':`${formatNumber(d.roadDone)} من ${formatNumber(d.road.length)} خطوات مكتملة. الخطوة الحالية: ${d.road[d.current].label}.`}</p></header>
+    <section className="board-sec"><h2>الطريق إلى أول منحة</h2>
+      <ol className="road">{d.road.map((s,i)=><li key={s.key} className={s.done?'is-done':i===d.current?'is-now':''}>
+        <span className="road-mark" aria-hidden="true">{s.done?'✓':formatNumber(i+1)}</span>
+        <div><strong>{s.label}</strong><small>{s.done?'مكتملة':i===d.current?'الخطوة الحالية':'لاحقًا'} · {s.detail}</small>{i===d.current&&<a href={s.href} className="no-print">{s.action}</a>}</div>
+      </li>)}</ol>
+    </section>
+    <section className="board-sec"><h2>هذا الأسبوع: ما يصنع الفرق</h2>
+      {d.week.length?<ol className="board-list week-list">{d.week.map((w,i)=><li key={i}><a href={w.href}><b>{w.text}</b></a><small>{w.why}</small></li>)}</ol>:<p className="q-muted">لا خطوات مقترحة الآن.</p>}
+    </section>
+    <section className="board-sec"><h2>إنذار مبكر</h2>
+      {d.warnings.length?<ul className="warn-list">{d.warnings.map((w,i)=><li key={i} className={`is-${w.level}`}><span className="warn-level">{w.level==='high'?'عاجل':'انتبه'}</span><div><a href={w.href}><b>{w.title}</b></a><small>{w.why}</small></div></li>)}</ul>:<p>لا إنذارات: كل المؤشرات سليمة.</p>}
+    </section>
+    <section className="board-sec"><h2>الواقع: أبواب مفتوحة أم علاقات؟</h2>
+      <div className="board-kpis">
+        <div><b>{formatNumber(r.studied)}</b><span>جهة دُرس موقعها الرسمي</span></div>
+        <div><b>{formatNumber(r.treatment)}</b><span>تموّل العلاج ({formatNumber(r.treatmentApply)} بابها مفتوح)</span></div>
+        <div><b>{formatNumber(r.apply)}</b><span>يمكن التقديم لها الآن</span></div>
+        <div><b>{formatNumber(r.contact+r.nosite)}</b><span>بالتواصل المباشر فقط</span></div>
+      </div>
+      {r.contact+r.nosite>r.apply&&<p className="q-muted">أغلب الجهات لا تعلن بابًا للتقديم: الطريق إليها علاقة يبنيها الفريق، والمرصد يرتب من نتصل به أولًا.</p>}
+    </section>
+    {d.unknowns.length>0&&<section className="board-sec"><h2>ما لا نعرفه بعد</h2>
+      <table className="board-table"><tbody>{d.unknowns.map(u=><tr key={u.label}><td><a href={u.href}>{u.label}</a></td><td><b>{formatNumber(u.count)}</b> من {formatNumber(u.of)}</td></tr>)}</tbody></table>
+    </section>}
+    <footer className="board-foot">{d.basis} أُعدّ في {formatDate(d.generatedOn)}{d.lastTeamActivity?` · آخر نشاط للفريق ${formatDate(d.lastTeamActivity)}`:''}.</footer>
   </article>;
 }
 
