@@ -854,7 +854,7 @@ async function api(req,res,pathName) {
     const out={auto:{},manual:{},donor:{}};
     for(const item of items){const record=db.opportunityApplications?.[item.id]||{};out.auto[item.id]=verdict({...item,windowStatus:record.windowStatus||item.windowStatus},funderForUrls(donors,[item.sourceUrl,item.opportunityUrl,item.applicationUrl]));}
     for(const item of db.manualOpportunities||[])out.manual[item.id]=verdict(item,funderForUrls(donors,[item.sourceUrl,item.opportunityUrl,item.applicationUrl,item.formUrl]));
-    for(const donor of donors)out.donor[donor.id]=verdict({requirements:donor['أبرز المتطلبات'],windowStatus:donorWindow(donor)},donor);
+    for(const donor of donors)out.donor[donor.id]=verdict({requirements:donor['أبرز المتطلبات'],windowStatus:donorWindow(donor),deadline:donor['الموعد النهائي']},donor);
     const all=[...Object.values(out.auto),...Object.values(out.manual)];
     log.info('verdicts_built',{opportunities:all.length,ready:all.filter(v=>v.level.startsWith('ready')).length});
     return json(res,200,out);
