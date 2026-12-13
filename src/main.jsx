@@ -793,6 +793,7 @@ function FunderCard({row,dir,workspace,onSaved}){
         {info?.standing&&<p className={`standing-line standing-${info.standing.key}`}><b>{info.standing.label}</b><span>{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</span></p>}
       </header>
       {what&&<ClampText className="dir-what"><b>{what[0]}:</b> {what[1]}</ClampText>}
+      {what&&<p className="fact-source">{st&&stated(st.fundsWhat)?<>المصدر: {(st.basisUrl||st.sources?.[0]||st.officialSite)?<a href={st.basisUrl||st.sources?.[0]||st.officialSite} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={11}/></a>:'الموقع الرسمي'}{st.checkedAt?` · فُحص ${formatDate(st.checkedAt)}`:' · تاريخ الفحص غير مسجل'}{st.checkStatus==='failed'?' · تعذّر الفحص الأخير':''}</>:<>المصدر: دليل الجهات المانحة (غير متحقق من الموقع الرسمي)</>}</p>}
       <div className="q-chip-row">
         {studyChips(st)}
         {tags.health&&st?.health!=='yes'&&<Chip tone="teal" qicon="clinic" title={tags.health.source}>مجال صحي</Chip>}

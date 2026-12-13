@@ -72,3 +72,18 @@ test('report rows count checked, failed and never-checked funders; the CSV has a
   const csv = fc.reportCsv(rows).trim().split('\r\n');
   assert.equal(csv.length, 4); assert.match(csv[0], /رابط الحكم/); assert.match(csv[2], /فشل/);
 });
+
+test('the letter states what a funder funds only when it is sourced, dated and not in dispute', () => {
+  const focus = require('../lib/focus');
+  const base = { fundsWhat: 'علاج المرضى المحتاجين', checkedAt: '2026-12-13', basisUrl: 'https://example.org/grants', checkStatus: 'ok', siteStatus: 'ok' };
+  assert.equal(focus.sourcedFundsWhat(base), 'علاج المرضى المحتاجين');
+  assert.equal(focus.sourcedFundsWhat({ ...base, checkStatus: 'failed' }), '', 'failed check');
+  assert.equal(focus.sourcedFundsWhat({ ...base, siteStatus: 'not-official' }), '', 'not the funder site');
+  assert.equal(focus.sourcedFundsWhat({ ...base, checkedAt: '' }), '', 'no date');
+  assert.equal(focus.sourcedFundsWhat({ ...base, basisUrl: '', sources: [], officialSite: null }), '', 'no source');
+  assert.equal(focus.sourcedFundsWhat({ ...base, fundsWhat: 'غير معلن' }), '', 'unstated');
+  assert.equal(focus.sourcedFundsWhat(base, ['تعارض']), '', 'in conflict with the directory');
+  const c = { id: 'n1', qalbi: { code: 'Q-1', categoryLabel: 'قسطرة قلبية', remaining: 1000 } };
+  const letter = focus.caseLetter({ c, funder: { name: 'جهة', study: { ...base, checkStatus: 'failed' } }, today: '2026-12-13' });
+  assert.ok(!letter.includes('تعلن في موقعها الرسمي'));
+});

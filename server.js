@@ -636,7 +636,7 @@ async function api(req,res,pathName) {
     const params=new URL(req.url,'http://localhost').searchParams,db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db);
     const c=(db.needs||[]).find(n=>n.qalbi?.code&&String(n.id)===String(params.get('case'))),donor=donors.find(d=>String(d.id)===String(params.get('funder')));
     if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
-    const funder={id:donor.id,name:donor['الجهة'],study:view.funders[donor.id]?.study||null};
+    const funder={id:donor.id,name:donor['الجهة'],study:view.funders[donor.id]?.study||null,conflicts:view.funders[donor.id]?.check?.conflicts||[]};
     log.info('case_letter_drafted',{funder:donor.id});
     // Same ask as the application file's budget: the funder's reference value caps it when it publishes one.
     const ask=applicationFileLib.budget({q:c.qalbi||{},unitCosts:donor.unitCosts,today:core.riyadhDate()});
@@ -649,7 +649,7 @@ async function api(req,res,pathName) {
     if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
     const study=view.funders[donor.id]?.study||null,profile=profileLib.withProfileDefaults(db.organizationProfile),documents=db.documents||[],today=core.riyadhDate();
     const verdict=eligibility.opportunityVerdict({opportunity:{requirements:[...(study?.requiredDocuments||[]),donor['أبرز المتطلبات']||''].join('\n'),windowStatus:donorWindow(donor)},funderCodes:String(donor['شروط الأهلية']||'').split(',').map(x=>x.trim()).filter(Boolean),profile,documents,context:{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف'}});
-    const file=applicationFileLib.applicationFile({c,donor,study,profile,documents,verdict,today});
+    const file=applicationFileLib.applicationFile({c,donor,study,conflicts:view.funders[donor.id]?.check?.conflicts||[],profile,documents,verdict,today});
     log.info('application_file_built',{funder:donor.id,ready:file.ready,todo:file.todo.length,attachments:file.attachments.length});
     return json(res,200,file);
   }
