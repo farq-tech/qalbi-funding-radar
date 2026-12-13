@@ -618,3 +618,26 @@ test('operations: the log names who did what, each request shows its path, and a
   assert.ok(late.id);
   assert.ok(!ops.missed.items.some(x => x.title === 'مؤسسة المتابعة'), 'a request already sent is never missed');
 });
+
+test('review items 1–3: full backup is admin-only, unknown Qalbi roles open nothing, production closes when the link is off', async () => {
+  linkOn();
+  const viewer = await sessionAs('radar_oversight', 'متابع تجريبي');
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  assert.equal((await callAs(viewer, 'GET', '/api/backup')).status, 403, 'oversight cannot download the full backup');
+  assert.equal((await callAs(monitor, 'GET', '/api/backup')).status, 403, 'monitor cannot download the full backup');
+  const admin = await sessionAs('admin', 'مدير تجريبي');
+  assert.equal((await callAs(admin, 'GET', '/api/backup')).status, 200, 'admin still can');
+  // An unknown role: the hand-off is refused and no session cookie is set.
+  const r = await fetch(base + `/sso?t=${token({ role: 'volunteer', name: 'دور غير معروف', sub: 's-x' })}`, { redirect: 'manual' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('set-cookie'), null);
+  assert.equal(app.radarRoleOf('volunteer'), '');
+  assert.equal(app.radarRoleOf('radar_oversight'), 'viewer');
+  // Access when the link is off.
+  const off = { on: false };
+  assert.equal(app.accessMode(off, {}), 'open', 'local work stays open');
+  assert.equal(app.accessMode(off, { RAILWAY_ENVIRONMENT_NAME: 'production' }), 'closed');
+  assert.equal(app.accessMode(off, { NODE_ENV: 'production', ADMIN_PASSWORD: 'x' }), 'password');
+  assert.equal(app.accessMode(off, { NODE_ENV: 'production', RADAR_OPEN_ACCESS: '1' }), 'open', 'open only on purpose');
+  assert.equal(app.accessMode({ on: true }, { NODE_ENV: 'production' }), 'link');
+});

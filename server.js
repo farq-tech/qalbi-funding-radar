@@ -563,7 +563,9 @@ async function api(req,res,pathName) {
   // With the Qalbi link on, the radar is entered with the Qalbi admin login (SSO) only; ADMIN_PASSWORD applies only without the link.
   if(pathName==='/api/auth/status'&&req.method==='GET'){
     const link=qalbiLink.config();
-    if(!link.on)return json(res,200,{authenticated:true,configured:true,open:true});
+    const mode=accessMode(link);
+    if(mode==='open')return json(res,200,{authenticated:true,configured:true,open:true});
+    if(mode==='password'){const session=sessionFor(req);return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',passwordLogin:true});}
     const session=sessionFor(req);
     return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false});
   }
@@ -1473,15 +1475,27 @@ async function staticContent(target,encoding) {
 // sign-in page needs, and the PWA manifest, icons and service worker.
 // Radar roles. Qalbi's radar-only roles map to «موظف رصد» (does the work) and «متابعة» (sees everything, changes
 // nothing). Every other Qalbi staff role keeps the full access it had before these roles existed.
+let closedLogged=false;
 const RADAR_ROLES={admin:'مدير',monitor:'موظف رصد',viewer:'متابعة'};
-function radarRoleOf(qalbiRole){return qalbiRole==='radar_oversight'?'viewer':qalbiRole==='radar_monitor'?'monitor':'admin';}
+// An allow-list: a Qalbi role not named here opens nothing (it used to fall through to admin).
+const QALBI_TO_RADAR={admin:'admin',cases:'admin',medical:'admin',finance:'admin',comms:'admin',radar_monitor:'monitor',radar_oversight:'viewer'};
+function radarRoleOf(qalbiRole){return Object.hasOwn(QALBI_TO_RADAR,String(qalbiRole))?QALBI_TO_RADAR[qalbiRole]:'';}
+// Who may enter when the Qalbi link is off. Outside production nothing changes (open, for local work and tests).
+// In production a broken or missing link no longer opens the radar to everyone: the team password is asked for,
+// and with no password set the radar stays closed. RADAR_OPEN_ACCESS=1 restores open access on purpose.
+function accessMode(link,env=process.env){
+  if(link.on)return 'link';
+  const production=env.NODE_ENV==='production'||Boolean(env.RAILWAY_ENVIRONMENT_NAME||env.RAILWAY_ENVIRONMENT);
+  if(!production||env.RADAR_OPEN_ACCESS==='1')return 'open';
+  return env.ADMIN_PASSWORD?'password':'closed';
+}
 // What a role may not do. The oversight account only reads (it may still sign out, report page timings and turn
 // notifications on for its own device); bulk imports, merges and backups stay with the admin.
 const VIEWER_WRITES=new Set(['/api/auth/logout','/api/timing','/api/push/subscriptions']);
-const ADMIN_ONLY=[/^\/api\/backups(?:\/|$)/,/^\/api\/directory\/(?:import|study\/import)$/,/^\/api\/donors\/(?:import|merge)$/];
+const ADMIN_ONLY=[/^\/api\/backup$/,/^\/api\/backups(?:\/|$)/,/^\/api\/directory\/(?:import|study\/import)$/,/^\/api\/donors\/(?:import|merge)$/];
 function roleRefusal(role,method,pathname){
   if(role==='viewer'&&method!=='GET'&&!VIEWER_WRITES.has(pathname))return 'حساب المتابعة للاطلاع فقط؛ التعديل من حساب موظف الرصد.';
-  if(role!=='admin'&&ADMIN_ONLY.some(re=>re.test(pathname))&&(method!=='GET'||/^\/api\/backups\/./.test(pathname)))return 'هذا الإجراء لمدير المرصد فقط.';
+  if(role!=='admin'&&ADMIN_ONLY.some(re=>re.test(pathname))&&(method!=='GET'||/^\/api\/backup$|^\/api\/backups\/./.test(pathname)))return 'هذا الإجراء لمدير المرصد فقط.';
   return '';
 }
 const OPEN_PATHS=new Set(['/sso','/healthz','/login.html','/manifest.webmanifest','/sw.js','/apple-touch-icon.png','/logo.jpg','/favicon.ico','/api/auth/status','/api/auth/login','/api/auth/logout']);
@@ -1502,8 +1516,10 @@ function ssoLogin(req,res,link) {
     const message=result.reason==='expired'?'انتهت صلاحية رابط الدخول. ادخل من جديد من لوحة قلبي.':result.reason==='replay'?'استُخدم رابط الدخول هذا من قبل. ادخل من جديد من لوحة قلبي.':'رابط الدخول غير صالح. ادخل من لوحة قلبي.';
     return ssoPage(res,403,'تعذّر الدخول إلى المرصد',message,`${link.url}/admin/radar`);
   }
+  const role=radarRoleOf(result.claims.role);
+  if(!role){log.warn('sso_rejected',{reason:'unknown_role'});return ssoPage(res,403,'تعذّر الدخول إلى المرصد','دورك في لوحة قلبي لا يمنح دخول المرصد. راجع مدير المنصة.',`${link.url}/admin`);}
   const token=crypto.randomBytes(32).toString('base64url');
-  sessions.set(token,{role:radarRoleOf(result.claims.role),name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
+  sessions.set(token,{role,name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
   log.info('sso_login',{via:'qalbi'});
   const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
   // Lax (not Strict): the hand-off arrives as a top-level navigation from the Qalbi admin panel.
@@ -1514,8 +1530,15 @@ async function handler(req,res) {
   const pathname=requestPath(req);
   if(!pathname)return send(res,400,'Bad request',{'Content-Type':'text/plain; charset=utf-8'});
   if(pathname==='/healthz'&&req.method==='GET')return json(res,200,{ok:true});
-  const link=qalbiLink.config();
+  const link=qalbiLink.config(),mode=accessMode(link);
   if(pathname==='/sso')return link.on?ssoLogin(req,res,link):send(res,404,'Not found',{'Content-Type':'text/plain; charset=utf-8'});
+  if(mode==='closed'){
+    if(!closedLogged){closedLogged=true;log.error('radar_closed',{reason:'qalbi_link_off_and_no_password'});}
+    if(pathname.startsWith('/api/'))return json(res,503,{error:'المرصد مغلق مؤقتاً: الربط مع لوحة قلبي غير مهيأ. راجع مسؤول المنصة.'});
+    return ssoPage(res,503,'المرصد مغلق مؤقتاً','الربط مع لوحة قلبي غير مهيأ، فأُغلق المرصد حمايةً للبيانات. راجع مسؤول المنصة.',link.url?`${link.url}/admin`:'/');
+  }
+  // Password mode (production, link off): the app shell loads and shows the sign-in; every API but sign-in needs a session.
+  if(mode==='password'&&pathname.startsWith('/api/')&&!openWithoutSession(pathname)&&!sessionFor(req))return json(res,401,{error:'سجّل الدخول بكلمة مرور الفريق.'});
   // Link on: every page and API needs a session, except what the sign-in itself needs.
   if(link.on&&!openWithoutSession(pathname)&&!sessionFor(req)) {
     if(pathname.startsWith('/api/'))return json(res,401,{error:'سجّل الدخول إلى المرصد من لوحة إدارة قلبي.',loginUrl:qalbiLink.loginUrl(link,'/')});
@@ -1523,10 +1546,10 @@ async function handler(req,res) {
     return send(res,302,'',{'Location':qalbiLink.loginUrl(link,`${url.pathname}${url.search}`)});
   }
   if(pathname.startsWith('/api/')) {
-    const started=Date.now(),session=link.on?sessionFor(req):null,role=session?.role||'admin';
+    const started=Date.now(),session=mode==='open'?null:sessionFor(req),role=session?.role||(mode==='open'||openWithoutSession(pathname)?'admin':'viewer');
     const refused=roleRefusal(role,req.method,pathname);
     if(refused){log.warn('role_refused',{role,method:req.method,path:pathname});return json(res,403,{error:refused,role});}
-    try { await ws.actorStore.run({name:session?.name||(link.on?'':'حساب الفريق'),role},()=>api(req,res,pathname)); }
+    try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role},()=>api(req,res,pathname)); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
     if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
@@ -1689,9 +1712,14 @@ async function main() {
   startDeadlineReminders();
   startConsistencyChecks();
   if(qalbiSync.start())log.info('qalbi_link',{on:true});
-  createAppServer().listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
+  const server=createAppServer();
+  server.listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
+  // A deploy sends SIGTERM: stop taking new connections, let requests in flight finish (at most 8 s), then exit 0.
+  let stopping=false;
+  const stop=signal=>{if(stopping)return;stopping=true;log.info('shutdown',{signal});server.close(()=>process.exit(0));server.closeIdleConnections?.();setTimeout(()=>process.exit(0),8000).unref();};
+  process.on('SIGTERM',()=>stop('SIGTERM'));process.on('SIGINT',()=>stop('SIGINT'));
   if(process.env.MONITOR_DISABLED!=='1')monitor.start();
   scheduleBackups();
 }
 if(require.main===module)main().catch(error=>{log.error('startup_failed',{error});process.exit(1);});
-module.exports={qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,importBundledStudies,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
+module.exports={accessMode,radarRoleOf,qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,importBundledStudies,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
