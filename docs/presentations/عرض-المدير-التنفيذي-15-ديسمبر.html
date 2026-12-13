@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>قلبي — عرض المدير التنفيذي، اجتماع 15 ديسمبر 2026</title>
+<!--
+  مصدر العرض. عدّل النص هنا ثم أعد إنشاء الـPDF:
+    node build-pdf.cjs
+  الخط: خط «هوية» من public/fonts (هوية قلبي). الصور من docs/evidence.
+  كل رقم في العرض مصدره مذكور في تذييل الشريحة أو في السطر تحته.
+-->
+<style>
+@font-face{font-family:'Huwiya';src:url('../../public/fonts/huwiya-Regular.woff2') format('woff2');font-weight:400}
+@font-face{font-family:'Huwiya';src:url('../../public/fonts/huwiya-Bold.woff2') format('woff2');font-weight:700}
+@font-face{font-family:'Huwiya';src:url('../../public/fonts/huwiya-Black.woff2') format('woff2');font-weight:900}
+:root{
+  --ink:#0E1F1D;--soft:#3D4F4C;--muted:#5E6E6B;
+  --teal:#0B5D57;--teal-dark:#073B37;--mint:#E7F1EF;
+  --coral:#B5432B;--coral-bg:#FBEDE8;
+  --paper:#FBF9F6;--sand:#F5F0E8;--line:#E3DBCD;--card:#FFFDFA;
+  --done:#0E7A4F;--done-bg:#E5F4EC;--wip:#B0611A;--wip-bg:#FBF0E3;--todo:#5E6866;--todo-bg:#ECEDEC;
+}
+@page{size:1920px 1080px;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;background:#D9D4CC}
+body{font-family:'Huwiya',Tahoma,sans-serif;color:var(--ink)}
+section{width:1920px;height:1080px;position:relative;overflow:hidden;background:var(--paper);
+  padding:88px 112px 150px;display:flex;flex-direction:column;gap:28px;break-after:page;margin:0 auto 24px}
+@media print{section{margin:0}}
+section.dark{background:var(--teal-dark);color:#F5F0E8}
+section.sand{background:var(--sand)}
+.eyebrow{font-size:24px;font-weight:700;color:var(--coral);margin:0}
+section.dark .eyebrow{color:#F2977D}
+h1{font-size:48px;font-weight:900;line-height:1.3;margin:0}
+h2{font-size:44px;font-weight:900;line-height:1.3;margin:0}
+p{margin:0;font-size:26px;line-height:1.55;color:var(--soft)}
+section.dark p{color:#C3D1CE}
+b{font-weight:700;color:var(--ink)}
+section.dark b{color:#F5F0E8}
+.foot{position:absolute;bottom:52px;right:112px;left:112px;display:flex;justify-content:space-between;gap:40px;
+  font-size:24px;color:var(--muted);border-top:2px solid var(--line);padding-top:16px}
+section.dark .foot{color:#A9C4BF;border-top-color:#1E5A54}
+.logo{position:absolute;top:56px;left:112px;width:96px;height:96px;border-radius:22px;background:#FFFDFA;padding:6px;object-fit:contain}
+table{width:100%;border-collapse:collapse}
+th{font-size:24px;font-weight:700;text-align:right;padding:12px 16px;border-bottom:3px solid var(--teal);vertical-align:bottom}
+td{font-size:24px;line-height:1.45;text-align:right;padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--soft)}
+td.name{font-weight:700;color:var(--ink)}
+td.name small{display:block;font-weight:400;color:var(--muted);font-size:24px}
+section.dark th{color:#F5F0E8;border-bottom-color:#4E8C86}
+section.dark td{color:#C3D1CE;border-bottom-color:#1E5A54}
+section.dark td.name{color:#F5F0E8}
+section.dark td.name small{color:#A9C4BF}
+.verdict{display:inline-block;font-size:24px;font-weight:700;border-radius:999px;padding:2px 16px;margin-bottom:6px}
+.v-ok{background:#D7EEE2;color:#0A5C3B}
+.v-cond{background:#FBE3CF;color:#8A4510}
+.v-wait{background:#E2E4E3;color:#3F4847}
+.askline{font-size:27px;font-weight:700;line-height:1.5;color:#FBF9F6;background:var(--coral);border-radius:16px;padding:18px 28px;margin:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:26px 40px}
+.pane{border-top:6px solid var(--teal);padding-top:16px;display:flex;flex-direction:column;gap:8px}
+.pane.hot{border-top-color:var(--coral)}
+.pane .k{font-size:24px;font-weight:700;color:var(--muted)}
+.pane .big{font-size:54px;font-weight:900;line-height:1.2;color:var(--ink)}
+.pane .src{font-size:24px;color:var(--muted)}
+.meter{position:relative;height:22px;background:#E3DBCD;border-radius:11px;width:100%;margin:6px 0 2px}
+.meter i{position:absolute;right:0;top:0;bottom:0;border-radius:11px;background:var(--teal)}
+.meter u{position:absolute;top:-8px;bottom:-8px;width:4px;background:var(--coral);text-decoration:none}
+.meter-lbl{display:flex;justify-content:space-between;font-size:24px;color:var(--muted)}
+.st{display:inline-block;font-size:24px;font-weight:700;border-radius:999px;padding:2px 14px;white-space:nowrap}
+.st.done{background:var(--done-bg);color:var(--done)}
+.st.wip{background:var(--wip-bg);color:var(--wip)}
+.st.todo{background:var(--todo-bg);color:var(--todo)}
+.cols{display:grid;grid-template-columns:520px 1fr;gap:44px;align-items:start}
+.box{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:22px 26px;display:flex;flex-direction:column;gap:10px}
+.box h3{font-size:28px;font-weight:700;margin:0}
+.box ul{margin:0;padding:0 28px 0 0;display:flex;flex-direction:column;gap:8px}
+.box li{font-size:24px;line-height:1.45;color:var(--soft)}
+.box.done{border-right:8px solid var(--done)}
+.box.warn{border-right:8px solid var(--coral);background:var(--coral-bg);border-color:#F1D3C9}
+.shot{display:grid;grid-template-columns:560px 1fr;gap:44px;align-items:start;flex:1;min-height:0}
+.shot img{width:100%;height:690px;object-fit:contain;object-position:top;background:#EFE9DF;border-radius:14px;border:2px solid var(--line)}
+.shot .txt{display:flex;flex-direction:column;gap:18px}
+.mini{font-size:24px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<!-- ============ الشريحة 1: القرار المطلوب ============ -->
+<section class="dark">
+<img class="logo" src="../../logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)">
+<p class="eyebrow">جمعية رعاية مرضى القلب (قلبي) · اجتماع الثلاثاء 15 ديسمبر 2026، الساعة 12:00 ظهرًا</p>
+<h1 style="color:#F5F0E8;max-width:1580px">التوصية: اعتماد المرصد وواجهة التبرع بشروط، وتأجيل التطبيق حتى يتحدد نطاقه</h1>
+<table>
+<tr><th style="width:300px">المشروع</th><th style="width:560px">الحالة الآن</th><th>القرار المطلوب</th><th style="width:330px">الموعد</th></tr>
+<tr>
+<td class="name">مرصد قلبي<small>يرصد منح الجهات المانحة ويجهّز ملفات التقديم</small></td>
+<td>أول ثلاثة أجزاء من تسعة اكتملت ونجحت تجربتها على نسخة تجريبية. <b>لم يُنشر في المنصة الحية بعد</b>، ولم يراجع أي موظف قائمة الجهات.</td>
+<td><span class="verdict v-cond">يُعتمد بشروط</span><br>نشر التحديث، وتسمية موظف يراجع كل جهة قبل احتسابها. لا يُستخدم لتمويل حالة قبل اكتمال ربط الطلب بالحالة.</td>
+<td>النشر: اليوم التالي للموافقة.<br>ربط الطلب بالحالة: 20 ديسمبر.</td>
+</tr>
+<tr>
+<td class="name">واجهة التبرع<small><bdi dir="ltr">qalbi.farq.sa</bdi> مع متجر الجمعية</small></td>
+<td>تعرض 6 حالات، والتبرع يتم عبر متجر الجمعية. <b>فيها أخطاء تمس الثقة</b>: المبلغ المجموع لا يطابق عدد المتبرعين، وسياسة الخصوصية ناقصة.</td>
+<td><span class="verdict v-cond">يُعتمد بشروط</span><br>لا تُعلن للجمهور قبل تصحيح الأرقام وسياسة الخصوصية، ونقلها إلى نطاق الجمعية، وحسم طريقة الدفع.</td>
+<td>يُحدَّد في الاجتماع.</td>
+</tr>
+<tr>
+<td class="name">التطبيق<small>خدمات الجمعية على الجوال</small></td>
+<td>نسخة لأجهزة آيفون فقط. <b>لم تُجرَّب مع مستخدمين</b>، ولم تُرفع إلى المتجر.</td>
+<td><span class="verdict v-wait">يؤجل</span><br>حتى يُحدَّد نطاقه (آيفون فقط أم أندرويد أيضًا)، ويُفتح حساب مطوّر باسم الجمعية.</td>
+<td>يُحدَّد في الاجتماع.</td>
+</tr>
+</table>
+<p class="askline">المطلوب منكم في اجتماع الثلاثاء: قرار لكل مشروع، وتسمية موظف يراجع جهات المرصد، وتحديد مسؤول وموعد لإصلاح واجهة التبرع، وتحديد نطاق التطبيق.</p>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصادر: خطة الإصلاح في المستودع، ومنصة <bdi dir="ltr">qalbi.farq.sa</bdi>.</span><span>1</span></div>
+</section>
+
+<!-- ============ الشريحة 2: لماذا الآن ============ -->
+<section>
+<p class="eyebrow">لماذا الآن</p>
+<h2>التسجيل في بوابة الماجد مفتوح الآن، والرصد نجح في 94% من مصادره المهمة</h2>
+<div class="grid2">
+<div class="pane hot">
+<span class="k">فرصة قائمة: مؤسسة الماجد</span>
+<span class="big">التسجيل مفتوح الآن</span>
+<p>أطلقت المؤسسة بوابة منح جديدة («أثر ماجد») في 16 نوفمبر 2026. التسجيلات القديمة <b>لا تنتقل</b> إليها، فيجب تسجيل الجمعية من جديد في <bdi dir="ltr">grants.almajed.org.sa</bdi>. موعد فتح التقديم سيُعلن لاحقًا.</p>
+<span class="src">المصدر: إعلان المؤسسة <bdi dir="ltr">almajed.org.sa/news/29</bdi></span>
+</div>
+<div class="pane">
+<span class="k">الرصد يعمل</span>
+<span class="big">94.3%</span>
+<div class="meter" aria-label="94.3% من 100%، والهدف 90%"><i style="width:94.3%"></i><u style="right:90%"></u></div>
+<div class="meter-lbl"><span>99 من 105 مصادر مهمة نجح فحصها</span><span>الهدف 90%</span></div>
+<p>القياس ليوم واحد على نسخة تجريبية. ثباته يُثبت بعد التشغيل على المنصة الحية.</p>
+<span class="src">المصدر: سجل تشغيل الرصد، 13 ديسمبر 2026. الهدف من خطة الإصلاح.</span>
+</div>
+<div class="pane">
+<span class="k">التحقق من الجهات المانحة</span>
+<span class="big">4 مفتوحة · 17 موسمية</span>
+<p>105 جهات تذكر دعم الصحة، منها 42 تذكر علاج المرضى. <b>لم يراجعها موظف بعد</b>، فهي لا تُحسب في الأرقام حتى تُراجع.</p>
+<span class="src">المصدر: نتائج فحص المواقع الرسمية، 13 ديسمبر 2026 (371 جهة من 433، والتفصيل في الملحق).</span>
+</div>
+<div class="pane">
+<span class="k">المتبقي على الحالات المفتوحة</span>
+<span class="big">259,118 ريال</span>
+<p>على 6 حالات مفتوحة للتبرع. المستهدف 261,455 ريال، والمجموع المعروض 2,337 ريال.</p>
+<span class="src">المصدر: منصة <bdi dir="ltr">qalbi.farq.sa</bdi>، أُخذ في 13 ديسمبر 2026 الساعة 11:25 بتوقيت الرياض.</span>
+</div>
+</div>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. لا يتضمن العرض أي تقدير لإيرادات أو توفير، لأن قيم المنح غير معلنة.</span><span>2</span></div>
+</section>
+
+<!-- ============ الشريحة 3: المخاطر وما سيُصلح ============ -->
+<section class="sand">
+<p class="eyebrow">المخاطر وما سيُصلح ومتى</p>
+<h2>اكتمل الرصد والتحقق، ويبقى ربط الطلب بالحالة قبل استخدام المرصد في تمويل أي حالة</h2>
+<div class="cols">
+<div style="display:flex;flex-direction:column;gap:20px">
+<div class="box done">
+<h3>ما اكتمل</h3>
+<ul>
+<li>محرك الرصد: يتابع صفحات المنح يوميًا.</li>
+<li>التحقق من الجهات من مواقعها الرسمية.</li>
+<li>تصحيح قراءة مواعيد التقديم.</li>
+</ul>
+<span class="mini">اكتملت على نسخة تجريبية، ولم تُنشر في المنصة الحية بعد.</span>
+</div>
+<div class="box warn">
+<h3>غير المتحقق منه لا يُعتمد</h3>
+<p style="font-size:24px">كل جهة أو فرصة لم يراجعها موظف تظهر بوسم «غير متحقق». لا تُحسب في الأرقام، ولا ترسل تنبيهات.</p>
+</div>
+</div>
+<table>
+<tr><th>ما لم يكتمل، وأثره</th><th style="width:150px">الحالة</th><th style="width:330px">الموعد</th></tr>
+<tr><td><b>ربط الطلب بالحالة ومنع التمويل المزدوج.</b><br>بدونه قد تُطلب الحالة نفسها من جهتين فتُموَّل مرتين.</td><td><span class="st wip">قيد العمل</span></td><td>20 ديسمبر<br><span class="mini">فريق التطوير</span></td></tr>
+<tr><td><b>حساب لكل موظف وسجل للتعديلات.</b><br>اليوم يعمل الفريق بحساب مشترك، فلا يُعرف من غيّر ماذا.</td><td><span class="st todo">لم يبدأ</span></td><td>23 ديسمبر، بعد قراركم إلغاء الدخول المفتوح<br><span class="mini">فريق التطوير</span></td></tr>
+<tr><td><b>العمل من الجوال والتنبيهات.</b><br>لا يمكن إكمال طلب من الجوال، ولا تصل تنبيهات المواعيد.</td><td><span class="st todo">لم يبدأ</span></td><td>30 ديسمبر، والتجربة على أجهزة حقيقية تحتاج فريق الجمعية<br><span class="mini">فريق التطوير</span></td></tr>
+</table>
+</div>
+<p class="mini">المواعيد محسوبة من مدد خطة الإصلاح (الحد الأعلى لكل بند)، إذا بدأ العمل في 16 ديسمبر، بأيام العمل من الأحد إلى الخميس.</p>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: خطة الإصلاح قبل التسليم، في مستودع المرصد.</span><span>3</span></div>
+</section>
+
+<!-- ============ الملحق ============ -->
+<section class="dark" style="justify-content:center">
+<img class="logo" src="../../logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)">
+<h1 style="font-size:96px;color:#F5F0E8">ملحق: تفاصيل</h1>
+<p style="font-size:30px;max-width:1400px">للرجوع إليه عند السؤال. يحتوي: خطة البنود التسعة، وتفصيل فحص الجهات، ولقطتين من المرصد، وملاحظات واجهة التبرع، وملاحظات التطبيق.</p>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026.</span><span>4</span></div>
+</section>
+
+<!-- ملحق 1: البنود التسعة -->
+<section>
+<p class="eyebrow">ملحق: تفاصيل · خطة البنود التسعة للمرصد</p>
+<h2>ثلاثة بنود من تسعة منجزة، والبقية تنتهي بحلول 3 يناير 2027 إذا بدأ العمل في 16 ديسمبر</h2>
+<table>
+<tr><th style="width:70px">م</th><th>البند</th><th style="width:190px">الحالة</th><th style="width:640px">الموعد والملاحظة</th></tr>
+<tr><td>1</td><td class="name">محرك الرصد</td><td><span class="st done">منجز</span></td><td>نجح اختبار القبول في 13 ديسمبر. لم يُنشر بعد.</td></tr>
+<tr><td>2</td><td class="name">التوصيات المتعارضة مع بيانات الجهة</td><td><span class="st done">منجز</span></td><td>نجح اختبار القبول. لم يُنشر بعد.</td></tr>
+<tr><td>3</td><td class="name">النطاق الجغرافي للجهات</td><td><span class="st done">منجز</span></td><td>نجح اختبار القبول. لم يُنشر بعد.</td></tr>
+<tr><td>4</td><td class="name">ربط الطلب بالحالة ومنع التمويل المزدوج</td><td><span class="st wip">قيد العمل</span></td><td>20 ديسمبر. القواعد مكتوبة ولم تُربط بالمرصد بعد.</td></tr>
+<tr><td>5</td><td class="name">الحسابات والمساءلة</td><td><span class="st todo">لم يبدأ</span></td><td>23 ديسمبر. يحتاج قرارًا بإلغاء الدخول المفتوح (قرار 7 ديسمبر).</td></tr>
+<tr><td>6</td><td class="name">جودة الدليل (دمج المكررات)</td><td><span class="st todo">لم يبدأ</span></td><td>27 ديسمبر.</td></tr>
+<tr><td>7</td><td class="name">الأرقام المضللة في اللوحات</td><td><span class="st todo">لم يبدأ</span></td><td>28 ديسمبر.</td></tr>
+<tr><td>8</td><td class="name">الجوال والتنبيهات</td><td><span class="st todo">لم يبدأ</span></td><td>30 ديسمبر. التجربة على جهاز حقيقي تحتاج فريق الجمعية.</td></tr>
+<tr><td>9</td><td class="name">المسارات غير المختبرة</td><td><span class="st todo">لم يبدأ</span></td><td>3 يناير 2027.</td></tr>
+</table>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: خطة الإصلاح قبل التسليم، وأدلة القبول في <bdi dir="ltr">docs/evidence</bdi>.</span><span>5</span></div>
+</section>
+
+<!-- ملحق 2: فحص الجهات -->
+<section class="sand">
+<p class="eyebrow">ملحق: تفاصيل · فحص الجهات المانحة</p>
+<h2>فُحصت مواقع 433 جهة: قُرئ 250 موقعًا وتعذّرت قراءة 183</h2>
+<div class="grid2" style="grid-template-columns:1fr 1fr">
+<table>
+<tr><th>في ملف نتائج الدمج (371 جهة)</th><th style="width:160px">العدد</th></tr>
+<tr><td class="name">بابها مفتوح</td><td>4</td></tr>
+<tr><td class="name">موسمية (تفتح في وقت محدد)</td><td>17</td></tr>
+<tr><td class="name">مغلقة</td><td>6</td></tr>
+<tr><td class="name">لم تذكر حالة التقديم</td><td>344</td></tr>
+<tr><td class="name">تذكر دعم الصحة</td><td>105</td></tr>
+<tr><td class="name">منها تذكر علاج المرضى</td><td>42</td></tr>
+</table>
+<table>
+<tr><th>سبب تعذّر القراءة (183 جهة)</th><th style="width:160px">العدد</th></tr>
+<tr><td class="name">الموقع لا يعمل</td><td>72</td></tr>
+<tr><td class="name">لا يوجد موقع رسمي</td><td>69</td></tr>
+<tr><td class="name">الموقع لا يذكر الدعم أو المنح</td><td>31</td></tr>
+<tr><td class="name">النطاق معروض للبيع</td><td>8</td></tr>
+<tr><td class="name">يحوّل إلى جهة أخرى</td><td>2</td></tr>
+<tr><td class="name">لم يكتمل الفحص</td><td>1</td></tr>
+</table>
+</div>
+<p>ملف نتائج الدمج فيه 371 جهة: 62 جهة تعذّر فحصها هذه المرة، فبقيت دراستها السابقة (9 و10 ديسمبر) ولم تُستبدل. لم يراجع موظف هذه النتائج بعد.</p>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: <bdi dir="ltr">studies/qalbi-verify-2026-12-13.jsonl</bdi>، وتقرير «نتائج فحص المواقع الرسمية» في مجلد docs.</span><span>6</span></div>
+</section>
+
+<!-- ملحق 3: لقطة حالة المصادر -->
+<section>
+<p class="eyebrow">ملحق: تفاصيل · لقطة من المرصد</p>
+<div class="shot">
+<div class="txt">
+<h2>صفحة «حالة المصادر» تعرض نسبة نجاح الفحص اليومي</h2>
+<p>تُظهر أن 99 من 105 مصادر مهمة نجح فحصها يوم 13 ديسمبر (94%)، والهدف 90%.</p>
+<p>ولكل مصدر: آخر محاولة، وآخر نجاح، وعدد الإخفاقات المتتالية.</p>
+<p class="mini">من نسخة تجريبية ببيانات وهمية، وليست المنصة الحية.</p>
+</div>
+<img src="../evidence/item1/1-sources.png" alt="لقطة صفحة حالة المصادر في مرصد قلبي">
+</div>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: <bdi dir="ltr">docs/evidence/item1/1-sources.png</bdi>.</span><span>7</span></div>
+</section>
+
+<!-- ملحق 4: لقطة فرصة الماجد -->
+<section>
+<p class="eyebrow">ملحق: تفاصيل · لقطة من المرصد</p>
+<div class="shot">
+<div class="txt">
+<h2>فرصة الماجد تظهر بمصدرها، وموعدها «غير معلن» لأنه لم يُعلن بعد</h2>
+<p>البطاقة تربط بإعلان المؤسسة الأصلي (زر «راجع المصدر»)، وتذكر ما ينقص ملف الجمعية للتقديم.</p>
+<p>وفي أسفلها اسم من راجعها وتاريخ المراجعة.</p>
+<p class="mini">من نسخة تجريبية ببيانات وهمية، والمراجع فيها حساب تجريبي.</p>
+</div>
+<img src="../evidence/item1/3-opportunity.png" alt="لقطة بطاقة فرصة مؤسسة الماجد في مرصد قلبي">
+</div>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: <bdi dir="ltr">docs/evidence/item1/3-opportunity.png</bdi>، و<bdi dir="ltr">almajed.org.sa/news/29</bdi>.</span><span>8</span></div>
+</section>
+
+<!-- ملحق 5: واجهة التبرع -->
+<section class="sand">
+<p class="eyebrow">ملحق: تفاصيل · واجهة التبرع <bdi dir="ltr">qalbi.farq.sa</bdi></p>
+<h2>الواجهة تحمي هوية المرضى، لكن أرقامها متناقضة وسياستها ناقصة</h2>
+<div class="grid2">
+<div class="box done">
+<h3>الجيد</h3>
+<ul>
+<li>الحالات تُعرض بدون بيانات تعرّف بالمريض.</li>
+<li>فيها الإهداء: التبرع باسم شخص آخر مع رسالة له.</li>
+<li>فيها صفحة «تتبّع تبرعك».</li>
+</ul>
+</div>
+<div class="box warn">
+<h3>المشاكل</h3>
+<ul>
+<li>الأرقام متناقضة: المجموع المعروض 2,337 ريال، وعدد المتبرعين المعروض 0.</li>
+<li>لا يوجد تبرع دوري، ولا إيصالات من الواجهة لأن الدفع المباشر غير مفعّل.</li>
+<li>سياسة الخصوصية بلا تاريخ، ولا تذكر مكان استضافة البيانات.</li>
+<li>العنوان تابع لشركة «فرق» (<bdi dir="ltr">qalbi.farq.sa</bdi>)، وليس لنطاق الجمعية.</li>
+</ul>
+</div>
+</div>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026، 11:25 بتوقيت الرياض. المصدر: <bdi dir="ltr">qalbi.farq.sa</bdi> وصفحة <bdi dir="ltr">/privacy</bdi> فيه.</span><span>9</span></div>
+</section>
+
+<!-- ملحق 6: التطبيق -->
+<section>
+<p class="eyebrow">ملحق: تفاصيل · التطبيق</p>
+<h2>التطبيق يبدو نسخة آيفون فقط، ونطاقه يحتاج تحديدًا قبل أي عمل إضافي</h2>
+<div class="grid2">
+<div class="box">
+<h3>ما نعرفه</h3>
+<ul>
+<li>في المستودع نسخة لأجهزة آيفون فقط، ولا توجد نسخة أندرويد.</li>
+<li>لم يُرفع إلى متجر التطبيقات، ولم يُجرَّب مع مستخدمين.</li>
+<li>الرفع يحتاج حساب مطوّر لدى Apple باسم الجمعية.</li>
+<li>الزكاة والتبرع الشهري معطّلان حتى قرار الجمعية.</li>
+</ul>
+</div>
+<div class="box warn">
+<h3>ما يحتاج قراركم</h3>
+<ul>
+<li>هل التطبيق لآيفون فقط، أم لأندرويد أيضًا؟</li>
+<li>ما الخدمات التي يقدمها في الإصدار الأول؟</li>
+<li>من يملك حساب المطوّر باسم الجمعية؟</li>
+<li>الموعد: يُحدَّد في الاجتماع.</li>
+</ul>
+</div>
+</div>
+<div class="foot"><span>تاريخ البيانات: 13 ديسمبر 2026. المصدر: مستودع منصة قلبي (مجلد ios وملف README).</span><span>10</span></div>
+</section>
+
+</body>
+</html>
