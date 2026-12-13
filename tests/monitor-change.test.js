@@ -64,3 +64,23 @@ test('an application period written as a range closes on its last end date (two-
   assert.equal(t.extractExplicitDeadline(x), '2026-11-19');
   assert.equal(t.extractExplicitDeadline('نُشر الخبر في 2026-11-01 عن برنامج المنح'), null);
 });
+
+test('a PDF basis page is not watched (the monitor reads web pages); the next page is used', () => {
+  const study = siteStudy.normalizeStudy({ no: '1', name: 'س', check_status: 'ok', basis_url: 'https://example.org/policy.pdf', official_site: 'https://example.org/', checked_at: '2026-12-13' });
+  assert.equal(study.monitorUrl, 'https://example.org/');
+});
+
+test('a source page that is itself a grants announcement is recognised with its title and publish date', () => {
+  const a = t.pageAnnouncement('<html><body><h1>مؤسسة س الأهلية تطلق التسجيل في بوابة المنح الجديدة</h1><p>16/11/2026</p><p>أطلقت المؤسسة بوابة المنح، وتدعو الجهات غير الربحية إلى التسجيل. موعد استقبال الطلبات سيُعلن لاحقًا.</p></body></html>');
+  assert.equal(a.title, 'مؤسسة س الأهلية تطلق التسجيل في بوابة المنح الجديدة');
+  assert.equal(a.publishedOn, '2026-11-16');
+  assert.equal(t.extractExplicitDeadline(a.text), null);
+  assert.equal(t.pageAnnouncement('<html><body><h1>من نحن</h1><p>مؤسسة خيرية تدعم المجتمع</p></body></html>'), null);
+  assert.equal(t.pageAnnouncement('<html><body><h1>المؤسسة تحتفي بيوم التطوع</h1><p>منح المتطوعين شهادات</p></body></html>'), null);
+});
+
+test('named HTML entities in announcement text are decoded', () => {
+  const a = t.pageAnnouncement('<html><body><h1>المؤسسة تطلق التسجيل في بوابة المنح &laquo;أثر&raquo;</h1><p>الرياض &ndash; أعلنت المؤسسة.</p></body></html>');
+  assert.match(a.title, /«أثر»/);
+  assert.doesNotMatch(a.excerpt, /&ndash;|&laquo;/);
+});

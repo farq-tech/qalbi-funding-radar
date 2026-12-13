@@ -27,7 +27,7 @@ const DIRECTORY_TICK_MS = Math.max(1, Number(process.env.MONITOR_DIRECTORY_TICK_
 const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://rased.farq.sa)', accept: 'text/html,application/xhtml+xml' };
 const fetcher = createFetcher({ headers: HEADERS });
 const SUPPORT = /منح|دعم|تمويل|رعاية|فرص|فرصة|جائزة|مبادرة|إغاث|صحي/;
-const ACTION = /فتح\s*باب|(?:سيتم\s+)?فتح\s+(?:باب\s+)?(?:التقديم|الطلبات|الترشيح|استقبال)|استقبال\s+(?:طلبات|الطلبات)|بدء\s+التقديم|بدأ\s+التقديم|التقديم\s+(?:مفتوح|متاح)|آخر\s*موعد|دعوة.{0,35}(?:للتقديم|بطلبات|للجمعيات|للجهات)|سجل.{0,45}(?:جهتك|الجمعية|الجهات).{0,35}(?:فرص|دعم|منح)|فرص\s+(?:المنح|الدعم).{0,35}(?:متاحة|جديدة|لعام|للعام)|تعلن.{0,50}(?:استقبال|فتح|بدء).{0,30}(?:الطلبات|التقديم|المنح)|ابدأ\s+الخدمة|تقدم\s+(?:بطلبك|الآن)|اطلب\s+الخدمة/;
+const ACTION = /(?:تطلق|إطلاق|اطلاق|فتح)\s+(?:باب\s+)?التسجيل\s+في\s+(?:بوابة|منصة)\s+(?:المنح|الدعم)|فتح\s*باب|(?:سيتم\s+)?فتح\s+(?:باب\s+)?(?:التقديم|الطلبات|الترشيح|استقبال)|استقبال\s+(?:طلبات|الطلبات)|بدء\s+التقديم|بدأ\s+التقديم|التقديم\s+(?:مفتوح|متاح)|آخر\s*موعد|دعوة.{0,35}(?:للتقديم|بطلبات|للجمعيات|للجهات)|سجل.{0,45}(?:جهتك|الجمعية|الجهات).{0,35}(?:فرص|دعم|منح)|فرص\s+(?:المنح|الدعم).{0,35}(?:متاحة|جديدة|لعام|للعام)|تعلن.{0,50}(?:استقبال|فتح|بدء).{0,30}(?:الطلبات|التقديم|المنح)|ابدأ\s+الخدمة|تقدم\s+(?:بطلبك|الآن)|اطلب\s+الخدمة/;
 const RULE_VERSION = 18;
 const CLOSED = /(?:مغلق|انتهى|انتهت|أغلق|أُغلق|نفد المخصص)/;
 const OPEN = /(?:مفتوح|متاح|متاحة|يستقبل الطلبات|استقبال الطلبات|التقديم مستمر)/;
@@ -35,12 +35,12 @@ const OPEN = /(?:مفتوح|متاح|متاحة|يستقبل الطلبات|اس
 const NEGATED_OPEN = /(?:غير|ليس|ليست)\s+(?:مفتوح|مفتوحة|متاح|متاحة)|لا\s+(?:يستقبل|تستقبل|يتم\s+استقبال)\s+(?:الطلبات|طلبات)|(?:توقف|إيقاف|أوقف)\s+(?:استقبال|التقديم)/g;
 
 function decodeEntities(value) {
-  return String(value).replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (all, entity) => {
+  return String(value).replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|laquo|raquo|ndash|mdash|hellip|lsquo|rsquo|ldquo|rdquo);/gi, (all, entity) => {
     if (entity[0] === '#') {
       const cp = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
       return Number.isFinite(cp) ? String.fromCodePoint(cp) : all;
     }
-    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '})[entity.toLowerCase()] || all;
+    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',laquo:'«',raquo:'»',ndash:'–',mdash:'—',hellip:'…',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'})[entity.toLowerCase()] || all;
   });
 }
 function plain(value) {
@@ -180,7 +180,9 @@ function extractExplicitDeadline(text) {
     if(/^\s*م?\s*(?:إلى|الى|حتى|لغاية|ولغاية|[-–—])\s*$/.test(gap))chosen=dates[i];
     else break;
   }
-  return chosen.date;
+  // A later phase written as a period («المرحلة الثانية … خلال الفترة من … إلى …») closes the call.
+  const period=periodEnd(text);
+  return period&&period>chosen.date?period:chosen.date;
 }
 /** A deadline cue whose only date is Hijri: not converted, so the window needs a human check. */
 function hasHijriOnlyDeadline(text) {
@@ -544,6 +546,20 @@ function relevantSentences(html) {
   const seen = new Set();
   return plain(html).split(/(?<=[.!؟:])\s+|\s{2,}|\s[|•·]\s/).map(x => x.trim()).filter(x => x.length >= 12 && x.length <= 400 && CHANGE_CUE.test(x) && !seen.has(x) && seen.add(x)).slice(0, 200);
 }
+/**
+ * A source page that is itself an announcement (its main heading announces a grant call or a grants-portal
+ * registration): the page is the opportunity. Returns { title, excerpt, text, publishedOn } or null.
+ */
+function pageAnnouncement(html) {
+  const h1 = plain((String(html).match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '');
+  if (!h1 || h1.length < 12 || h1.length > 240) return null;
+  const body = plain(html);
+  const at = body.indexOf(h1);
+  const text = at >= 0 ? body.slice(at, at + 2400) : body.slice(0, 2400);
+  if (!(SUPPORT.test(h1) && ACTION.test(`${h1} ${text.slice(0, 900)}`))) return null;
+  const published = datesIn(text.slice(h1.length, h1.length + 60))[0]?.date || null;
+  return { title: h1, excerpt: text.slice(0, 680), text, publishedOn: published };
+}
 function noteChange(state, source, prior, html, links, now = new Date()) {
   const sentences = relevantSentences(html);
   const hash = digest(sentences.join('\n'));
@@ -588,6 +604,7 @@ function recordOpportunity(state, source, link, extra={}) {
     evidence:`${extra.evidence||'ظهر إعلان يتضمن دعمًا أو تمويلًا وخطوة تسجيل أو تقديم في مصدر الجهة.'}${hijriOnly?' الموعد النهائي مذكور في المصدر بتاريخ هجري فقط ولم يُحوَّل؛ راجع النص المقتبس وتحقق منه يدويًا.':''}`,
     eligibility:extra.eligibility||old?.eligibility||null, requirements:extra.requirements||old?.requirements||null, amount:extra.amount||old?.amount||null,
     benefitType:extra.benefitType||old?.benefitType||null,
+    publishedOn:extra.publishedOn||old?.publishedOn||null,
     serviceCategory:extra.serviceCategory||old?.serviceCategory||null,
     sourceId:source.id,
     deadlineBasis:finalDeadline?'مذكور صراحة في المصدر':'غير معلن في المصدر',
@@ -937,6 +954,13 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           const html = page.html;
           const pageLinks = linksIn(html, page.finalUrl);
           if (source.kind === 'website' || source.kind === 'grant-list') noteChange(state, source, prior, html, candidateLinks(pageLinks));
+          const own = source.kind === 'website' ? pageAnnouncement(html) : null;
+          if (own) {
+            const deadline = extractExplicitDeadline(own.text);
+            const appLink = pageLinks.find(link => /(?:بوابة المنح|منصة المنح|رابط التسجيل|رابط التقديم|تسجيل جهة)/.test(link.title) && link.url !== page.finalUrl);
+            const urlInText = own.text.match(/https?:\/\/[^\s"'<>،]+/)?.[0] || null;
+            if (recordOpportunity(state, source, { title: own.title, url: page.finalUrl, excerpt: own.excerpt }, { currentOpen: true, sourceUrl: source.url, opportunityUrl: page.finalUrl, deadline, applicationUrl: urlInText || appLink?.url || null, windowStatus: isExpired(deadline) ? 'مغلق' : windowStatusFromText(own.text), excerpt: own.excerpt, publishedOn: own.publishedOn, evidence: 'الصفحة الرسمية نفسها إعلان عن منح أو تسجيل في بوابة منح.' })) discovered++;
+          }
           const knownItems = [...(prior.known||[]), ...pageLinks.map(link=>digest(`${link.url}|${link.title}`))];
           prior.known = [...new Set(knownItems)].slice(-500);
           prior.monitorLinks = candidateLinks(pageLinks).map(({title,url,excerpt})=>({title,url,excerpt})).slice(0,150);
@@ -1113,4 +1137,4 @@ async function getStatus() {
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
 module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
-  _test:{periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
+  _test:{pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

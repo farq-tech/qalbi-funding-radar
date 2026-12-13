@@ -1111,7 +1111,7 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
       <dl className="q-facts">
         {!catalogOffer&&<div><dt>الموعد</dt><dd>{deadlineMessage(item.deadline)}</dd></div>}
         <div><dt>{catalogOffer?'التكلفة أو قيمة العرض':'قيمة الدعم'}</dt><dd>{item.amount||'غير محددة في المصدر'}</dd></div>
-        <div><dt>آخر تحديث للرصد</dt><dd>{formatDate(item.lastSeen||item.firstSeen)}</dd></div>
+        {item.publishedOn&&<div><dt>تاريخ النشر في المصدر</dt><dd>{formatDate(item.publishedOn)}</dd></div>}<div><dt>آخر تحديث للرصد</dt><dd>{formatDate(item.lastSeen||item.firstSeen)}</dd></div>
       </dl>
     </DetailSection>
     <DetailSection title="الصلة بقلبي" icon="impact">
@@ -2195,7 +2195,7 @@ function ReviewQueue(){
     </article>)}</div>:<p className="q-muted">لا تغييرات بانتظار المراجعة. يُقارن الفحص اليومي نصوص المنح والتقديم في كل صفحة بآخر فحص لها.</p>}
     <h2 className="q-section-title">فرص رصدها الفحص الآلي</h2>
     {data.opportunities.length?<div className="check-list">{data.opportunities.map(o=><article key={o.id} className="card check-row">
-      <div className="dir-title-row"><strong>{o.title}</strong><small className="q-muted">{o.sourceName} · أول ظهور {formatDate(o.firstSeen)}</small></div>
+      <div className="dir-title-row"><strong>{o.title}</strong><small className="q-muted">{o.sourceName}{o.publishedOn?` · تاريخ النشر في المصدر ${formatDate(o.publishedOn)}`:''} · رصده الفحص {formatDate(o.firstSeen)}</small></div>
       {o.excerpt&&<p className="q-muted">{o.excerpt}</p>}
       <p className="q-muted">الحالة المستنتجة آليًا: {o.detectedWindowStatus||'يحتاج تحقق'} · الموعد: {o.deadline?formatDate(o.deadline):'غير معلن'}</p>
       <div className="q-chip-row"><a className="button primary" href={`/opportunities.html#auto-${encodeURIComponent(o.id)}`}>راجعها واعتمدها</a><a className="button secondary" href={o.opportunityUrl||o.sourceUrl} target="_blank" rel="noopener noreferrer">المصدر <Icon name="external" size={12}/></a></div>

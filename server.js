@@ -1236,7 +1236,7 @@ async function api(req,res,pathName) {
     const [db,opportunities,changes]=await Promise.all([readDb(),monitor.getOpportunities(),monitor.getChanges()]);
     const today=riyadhDate();
     const pending=opportunities.filter(o=>!String(o.confidence||'').includes('دليل خدمات ممكني القطاع')&&o.windowStatus!=='مغلق'&&!(o.deadline&&o.deadline<today)).filter(o=>{const r=db.opportunityApplications?.[o.id]||{};return !(String(r.windowVerifiedBy||'').trim()&&r.windowStatus&&r.windowStatus!=='يحتاج تحقق');})
-      .map(o=>({id:o.id,title:o.title,sourceName:o.sourceName,sourceUrl:o.sourceUrl,opportunityUrl:o.opportunityUrl,detectedWindowStatus:o.windowStatus,deadline:o.deadline||null,firstSeen:o.firstSeen,lastSeen:o.lastSeen,excerpt:String(o.excerpt||'').slice(0,400)}));
+      .map(o=>({id:o.id,title:o.title,sourceName:o.sourceName,sourceUrl:o.sourceUrl,opportunityUrl:o.opportunityUrl,detectedWindowStatus:o.windowStatus,deadline:o.deadline||null,publishedOn:o.publishedOn||null,applicationUrl:o.applicationUrl||null,firstSeen:o.firstSeen,lastSeen:o.lastSeen,excerpt:String(o.excerpt||'').slice(0,400)}));
     return json(res,200,{opportunities:pending,changes:changes.filter(c=>c.status==='تحتاج تحقق'),decided:changes.filter(c=>c.status!=='تحتاج تحقق').slice(0,30)});
   }
   const changeMatch=pathName.match(/^\/api\/monitor\/changes\/([a-f\d]{20})$/i);
