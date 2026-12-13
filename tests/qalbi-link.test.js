@@ -675,6 +675,29 @@ test('review item 38: the same Qalbi payload pulled again is «unchanged» for e
   assert.equal(moved.unchanged, 1);
 });
 
+test('Rasid: a pull is «unchanged» after the store reorders the saved keys (Postgres JSONB), and logs which field moved', () => {
+  // JSONB sorts keys by length, then bytes: the saved copy no longer has the order the pull built.
+  const jsonbOrder = v => Array.isArray(v) ? v.map(jsonbOrder) : v && typeof v === 'object'
+    ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)).map(k => [k, jsonbOrder(v[k])])) : v;
+  const db = { needs: [], activity: [] };
+  const payload = at => ({ generated_at: at, cases: [caseItem('QJ-1'), caseItem('QJ-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] });
+  link.applyCases(db, payload('2026-12-13T10:00:00Z'), new Date('2026-12-13T10:00:00Z'));
+  const saved = JSON.parse(JSON.stringify(jsonbOrder(db)));
+  assert.notEqual(JSON.stringify(saved.needs[0].qalbi), JSON.stringify(db.needs[0].qalbi), 'the reorder is real');
+  const again = link.applyCases(saved, payload('2026-12-13T10:15:00Z'), new Date('2026-12-13T10:15:00Z'));
+  assert.deepEqual({ updated: again.updated, unchanged: again.unchanged }, { updated: 0, unchanged: 2 });
+  const lines = [];
+  const orig = console.log, silent = process.env.LOG_SILENT;
+  console.log = (...a) => lines.push(a.join(' '));
+  delete process.env.LOG_SILENT;
+  try {
+    const moved = link.applyCases(jsonbOrder(saved), { ...payload('2026-12-13T10:30:00Z'), cases: [caseItem('QJ-1', { raised_halalas: 2_000_000, remaining_halalas: 3_000_000 }), caseItem('QJ-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] }, new Date('2026-12-13T10:30:00Z'));
+    assert.deepEqual({ updated: moved.updated, unchanged: moved.unchanged }, { updated: 1, unchanged: 1 });
+  } finally { console.log = orig; if (silent !== undefined) process.env.LOG_SILENT = silent; }
+  const changedLine = lines.find(l => l.includes('qalbi_case_changed'));
+  assert.ok(changedLine && /availableAmount/.test(changedLine) && /QJ-1/.test(changedLine), changedLine);
+});
+
 test('review item 46: role matrix, one row per action, for the three radar accounts and an unknown Qalbi role', async () => {
   linkOn();
   const who = { admin: await sessionAs('admin', 'مدير تجريبي'), monitor: await sessionAs('radar_monitor', 'موظفة رصد تجريبية'), viewer: await sessionAs('radar_oversight', 'متابع تجريبي') };
