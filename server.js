@@ -333,7 +333,7 @@ async function focusData(db) {
   const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,today});
   const pipe=focus.pipeline(apps);
   return {today,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
-    counts:{apply:view.summary.standing.counts.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
+    counts:{apply:view.summary.standing.counts.apply||0,unverifiedApply:view.summary.standing.unverifiedCounts?.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
     review:focus.reviewQueue(funders),monitorHealth:view.summary.monitorHealth,conflicts:view.summary.conflicts};
 }
 async function directoryView(db) {
@@ -349,11 +349,13 @@ async function directoryView(db) {
     const entry=siteStudy.studyForRecords(db,records);
     fundersOut[donor.id]={relevance:donor['ملاءمة قلبي']||'',tags:directory.tagsForRecords(records),monitor:funderMonitorInfo(donor,records,states.bySourceId||{},bySourceUrl,{entry,teamUpdate:db.donorUpdates?.[String(donor.id)]||{}}),directoryKeys:records.map(record=>record.key),
       ...(entry?{study:{...entry.study,importedAt:entry.importedAt,label:siteStudy.STUDY_LABEL,confirmation:siteStudy.studyConfirmation(donor,entry)}}:{})};
-    fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate(),openVisible:monitorHealth.working});
+    fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate(),openVisible:true});
     const scope=funderCheck.geoScope(records,entry?.study||null);
     fundersOut[donor.id].scope=scope;
     const gate=funderCheck.conditions(entry?.study||null,{scope});
     fundersOut[donor.id].check={...gate,conflicts:funderCheck.conflicts(records,entry?.study||null)};
+    // Shown either way; «غير متحقق» until a named team member approves it (never counted, never «ملاءمة عالية»).
+    fundersOut[donor.id].verification=funderCheck.funderVerification({study:entry?.study||null,confirmation:fundersOut[donor.id].study?.confirmation||null,review:db.fitReviews?.[String(donor.id)]||null,standing:fundersOut[donor.id].standing,conflicts:fundersOut[donor.id].check.conflicts});
   }
   const {records,imports}=directory.directoryOf(db);
   // Fit for Qalbi: from the study, the team's own priority, where the funder stands, and the documents it asks for.
@@ -361,10 +363,12 @@ async function directoryView(db) {
   const kit=documentKit.documentKit({funders:kitFunders,documents:db.documents||[]}),kitById=new Map(kit.funders.map(f=>[String(f.id),f])),kindLabel=new Map(documentKit.KINDS.map(k=>[k.id,k.label]));
   for(const donor of donors){
     const f=fundersOut[donor.id],k=kitById.get(String(donor.id));
-    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null,gate:f.check});
+    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null,gate:{...f.check,verified:f.verification.verified}});
     f.missingLabels=(k?.missing||[]).map(id=>kindLabel.get(id)||id);f.kitKnown=Boolean(k?.kinds?.length);
   }
-  const standingCounts=standing.countStanding(Object.values(fundersOut).map(f=>f.standing));
+  // «بابها مفتوح» and every other standing count include verified funders only; unverified ones are counted apart.
+  const standingCounts=standing.countStanding(Object.values(fundersOut).filter(f=>f.verification.verified).map(f=>f.standing));
+  const unverifiedCounts=standing.countStanding(Object.values(fundersOut).filter(f=>!f.verification.verified).map(f=>f.standing));
   const linked=[...byDonor.keys()].filter(id=>fundersOut[id]);
   const count=fn=>linked.filter(id=>fn(fundersOut[id])).length;
   const sites=new Map();for(const id of linked){const m=fundersOut[id].monitor;if(m.status==='monitored'&&m.sourceId)sites.set(m.sourceId,m.tier);}
@@ -374,7 +378,8 @@ async function directoryView(db) {
   const studied=linked.filter(id=>fundersOut[id].study),studyCount=fn=>studied.filter(id=>fn(fundersOut[id].study)).length;
   summary.monitorHealth=monitorHealth;
   summary.conflicts=Object.values(fundersOut).filter(f=>f.check?.conflicts?.length).length;
-  summary.standing={total:donors.length,counts:standingCounts,labels:standing.LABELS,next:standing.NEXT};
+  summary.verification={verified:Object.values(fundersOut).filter(f=>f.verification.verified).length,unverified:Object.values(fundersOut).filter(f=>!f.verification.verified).length};
+  summary.standing={total:donors.length,counts:standingCounts,unverifiedCounts,labels:standing.LABELS,next:standing.NEXT};
   summary.fit=['high','medium','low','unknown'].reduce((acc,level)=>({...acc,[level]:Object.values(fundersOut).filter(f=>f.fit.level===level).length}),{});
   summary.study={funders:studied.length,health:studyCount(x=>x.health==='yes'),treatment:studyCount(x=>x.treatment==='yes'),portal:studyCount(x=>x.channel==='portal'),openNow:studyCount(x=>x.openNow==='yes'),confirmed:studyCount(x=>x.confirmation?.confirmed),monitorUrl:count(f=>f.monitor.urlFrom==='study')};
   return {kit,provenance:directory.PROVENANCE,typoNote:directory.TYPO_NOTE,unverified:directory.UNVERIFIED,relevant:directory.RELEVANT,batch:monitor.DIRECTORY_BATCH,imports,studyImports:siteStudy.studiesOf(db).studyImports,summary,funders:fundersOut,records:Object.values(records)};
@@ -599,7 +604,7 @@ async function api(req,res,pathName) {
     // Available now: funders whose door is open, plus monitored and recorded opportunities still open and not yet applied for.
     const appliedAuto=new Set(Object.entries(db.opportunityApplications||{}).filter(([,r])=>r.status&&!['لم يقدم','غير موثق في ملف المتابعة'].includes(r.status)).map(([id])=>id));
     // Only opportunities a named team member approved as open from the official source are counted; detected ones wait in «تحتاج تحقق».
-    const openOpportunities={funders:funders.filter(f=>f.standing?.key==='apply').length,monitored:monitored.filter(o=>{const r=db.opportunityApplications?.[o.id]||{};return isApprovedOpen(r.windowStatus,r.windowVerifiedBy,r.windowVerifiedAt)&&!appliedAuto.has(o.id)&&!(o.deadline&&o.deadline<today);}).length,manual:(db.manualOpportunities||[]).filter(o=>isApprovedOpen(o.windowStatus,o.windowVerifiedBy,o.windowVerifiedAt)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')&&!(o.deadline&&o.deadline<today)).length};
+    const openOpportunities={funders:funders.filter(funderCheck.countsAsOpen).length,unverifiedFunders:funders.filter(f=>f.standing?.key==='apply'&&!funderCheck.countsAsOpen(f)).length,monitored:monitored.filter(o=>{const r=db.opportunityApplications?.[o.id]||{};return isApprovedOpen(r.windowStatus,r.windowVerifiedBy,r.windowVerifiedAt)&&!appliedAuto.has(o.id)&&!(o.deadline&&o.deadline<today);}).length,manual:(db.manualOpportunities||[]).filter(o=>isApprovedOpen(o.windowStatus,o.windowVerifiedBy,o.windowVerifiedAt)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')&&!(o.deadline&&o.deadline<today)).length};
     openOpportunities.total=openOpportunities.funders+openOpportunities.monitored+openOpportunities.manual;
     return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null,openOpportunities}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
   }
@@ -649,11 +654,17 @@ async function api(req,res,pathName) {
     const params=new URL(req.url,'http://localhost').searchParams,db=await readDb(),[view,donors,permitStatus]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),currentPermitStatus()]);
     const c=(db.needs||[]).find(n=>n.qalbi?.code&&String(n.id)===String(params.get('case'))),donor=donors.find(d=>String(d.id)===String(params.get('funder')));
     if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
+    // An unverified funder: a clear warning comes first; the file is prepared only once the team acknowledges it.
+    const verification=view.funders[donor.id]?.verification||{verified:false,reasons:[]};
+    if(!verification.verified&&params.get('acknowledgeUnverified')!=='1'){
+      log.info('application_file_unverified_warning',{funder:donor.id,reasons:verification.reasons.map(r=>r.key)});
+      return json(res,409,{unverified:true,funder:{id:donor.id,name:donor['الجهة']},reasons:verification.reasons,error:'هذه الجهة غير متحقق منها: لم يعتمدها أحد من الفريق. راجع الأسباب قبل تجهيز الملف.'});
+    }
     const study=view.funders[donor.id]?.study||null,profile=profileLib.withProfileDefaults(db.organizationProfile),documents=db.documents||[],today=core.riyadhDate();
     const verdict=eligibility.opportunityVerdict({opportunity:{requirements:[...(study?.requiredDocuments||[]),donor['أبرز المتطلبات']||''].join('\n'),windowStatus:donorWindow(donor)},funderCodes:String(donor['شروط الأهلية']||'').split(',').map(x=>x.trim()).filter(Boolean),profile,documents,context:{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف'}});
     const file=applicationFileLib.applicationFile({c,donor,study,conflicts:view.funders[donor.id]?.check?.conflicts||[],profile,documents,verdict,today});
     log.info('application_file_built',{funder:donor.id,ready:file.ready,todo:file.todo.length,attachments:file.attachments.length});
-    return json(res,200,file);
+    return json(res,200,{...file,verification});
   }
   if(pathName==='/api/document-kit'&&req.method==='GET'){
     const db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db),names=new Map(donors.map(d=>[String(d.id),d['الجهة']]));
@@ -1565,6 +1576,8 @@ async function dispatchDeadlineReminders() {
       if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||item.windowStatus==='مغلق'||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
       const days=Math.round((Date.parse(`${item.deadline}T12:00:00Z`)-todayMs)/86400000);
       if(![7,1,0].includes(days))continue;
+      // No alert about anything a team member has not approved; it stays visible, tagged «غير متحقق».
+      if(!item.verified)continue;
       const key=`${item.id}|${item.deadline}|${days}|${item.verified?'verified':'check'}`;if(db.pushEvents?.[key])continue;
       const dayLabel=days===0?'اليوم':days===1?'غدًا':'بعد ٧ أيام';
       const sent=await deliverPush(item.verified?{title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.`,url:item.url}:{title:`تحقق من الموعد قبل الإغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,100)} · لم يوثق الفريق نافذة تقديم مفتوحة حديثًا؛ افتح المصدر الرسمي للتحقق قبل التقديم.`,url:item.url});
@@ -1579,7 +1592,7 @@ async function dispatchDeadlineReminders() {
       if(sent)events.push(key);
     }
     for(const cycle of focusNow.calendar.cycles){
-      if(!cycle.opens||![30,7].includes(cycle.opensIn))continue;
+      if(!cycle.opens||![30,7].includes(cycle.opensIn)||!cycle.verified)continue;
       const key=`season|${cycle.id}|${cycle.opens}|${cycle.opensIn}`;if(db.pushEvents?.[key])continue;
       const sent=await deliverPush({title:`تقترب دورة ${String(cycle.name).slice(0,60)}`,body:`حسب موقعها الرسمي: ${String(cycle.cycle).replace(/[«»]/g,'').slice(0,120)}. جهّز وثائقك الآن.`,url:cycle.href});
       if(sent)events.push(key);

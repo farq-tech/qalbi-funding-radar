@@ -60,6 +60,8 @@ function windowStatusTone(value) { const state=normalizedWindowStatus(value);ret
 // announced future deadline with no stated status is open. Nothing is downgraded for want of a team check; the card
 // shows the source and the date it was read.
 function effectiveWindowStatus(item) { const deadline=/^20\d{2}-\d{2}-\d{2}$/.test(item.deadline||'')?item.deadline:'';if(deadline&&deadline<today())return 'مغلق';const status=normalizedWindowStatus(item.windowStatus||item['نافذة مفتوحة الآن؟']);return status==='يحتاج تحقق'&&deadline?'مفتوح':status; }
+/** A named team member approved the window (auto: the server's verification; recorded: the card's own fields), or the deadline passed. */
+function isVerifiedOpportunity(item) { if(item.verification)return item.verification.state!=='needs-verification';return Boolean(String(item.windowVerifiedBy||'').trim()&&normalizedWindowStatus(item.windowStatus)!=='يحتاج تحقق'&&isRecentTeamCheck(item.windowVerifiedAt,30)); }
 function hasFreshDonorVerification(d) { return Boolean(String(d['آخر تحقق بواسطة الجمعية']||'').trim()&&isRecentTeamCheck(d['آخر تحقق'])); }
 function hasOpenMonitorSourceTask(tasks,sourceId) { const target=String(sourceId||''),donorId=target.match(/^donor-([1-9]\d{0,4})$/)?.[1];return tasks.some(task=>task.status!=='مكتملة'&&(task.relatedType==='مصدر رصد'&&String(task.relatedId)===target||donorId&&task.relatedType==='جهة دعم'&&String(task.relatedId)===donorId)); }
 function donorWindowStatus(d) { if(/^20\d{2}-\d{2}-\d{2}$/.test(d['الموعد النهائي']||'')&&d['الموعد النهائي']<today())return 'مغلق';const status=normalizedWindowStatus(d['نافذة مفتوحة الآن؟']);return status==='مفتوح'&&!hasFreshDonorVerification(d)?'يحتاج تحقق':status; }
@@ -159,7 +161,7 @@ async function api(url, options={}) {
   catch{throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');}
   const payload=await response.json().catch(()=>({}));
   if(response.status===401&&payload.loginUrl){const next=`${location.pathname}${location.search}${location.hash}`;location.href=`${payload.loginUrl}${next&&next!=='/'?`?next=${encodeURIComponent(next)}`:''}`;}
-  if(!response.ok) throw new Error(payload.error||'تعذّر إتمام العملية.');
+  if(!response.ok){const error=new Error(payload.error||'تعذّر إتمام العملية.');error.status=response.status;error.payload=payload;throw error;}
   return payload;
 }
 const esc=(value)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -487,8 +489,8 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const onSearch=e=>setSearch(e);
   useEffect(()=>{const desktop=document.getElementById('desktop-push-slot'),mobile=document.getElementById('mobile-push-slot'),query=window.matchMedia('(max-width: 840px)');const update=()=>setPushTarget(query.matches?mobile:desktop);update();query.addEventListener?.('change',update);return()=>query.removeEventListener?.('change',update);},[]);
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
-  // «الفرص المرصودة» is hidden until the automatic check really works (it showed «0 من 17 مصدرًا» before).
-  const monitorWorking=useMonitorHealth()?.working===true,shown=id=>id!=='opportunities'||monitorWorking||page==='opportunities';
+  // Every page is shown; what no team member approved carries «غير متحقق» instead of being hidden.
+  const shown=()=>true;
   const current=sectionOf(page),tabs=current.pages.filter(shown).map(routeOf).filter(Boolean);
   return <div className="app-shell">
     <aside className="sidebar">
@@ -754,6 +756,12 @@ function FunderTracking({d,info,workspace,onSaved}){
     {message&&<p className={message.tone==='red'?'form-error':'save-message'} role={message.tone==='red'?'alert':'status'}>{message.text}</p>}
   </div>;
 }
+/** «غير متحقق»: shown, never hidden, in its own colour; the reasons say what is missing for a team member to approve it. */
+function UnverifiedTag({reasons=[]}){return <span className="unverified-tag" title={reasons.map(r=>r.text||r).join(' · ')||'لم يعتمدها مراجع من الفريق بعد'}>غير متحقق</span>;}
+function UnverifiedWhy({reasons=[],what='الجهة'}){
+  if(!reasons.length)return null;
+  return <div className="unverified-why" role="note"><b>لماذا {what} غير متحقق منها:</b><ul>{reasons.map((r,i)=><li key={i}>{r.text||r}</li>)}</ul><small>لا تُحسب في «بابها مفتوح» ولا في لوحة المدير ولا في تقرير المجلس، ولا تأخذ «ملاءمة عالية»، ولا يُرسل عنها تنبيه حتى يعتمدها أحد الفريق باسمه.</small></div>;
+}
 function FunderCard({row,dir,workspace,onSaved}){
   const {d,info,records}=row,tags=info?.tags||{},m=info?.monitor,st=info?.study||null,first=records[0]?.fields||{},relevance=String(d['ملاءمة قلبي']||'');
   const place=[first['المدينة'],first['المنطقة']&&first['المنطقة']!==first['المدينة']?first['المنطقة']:''].filter(Boolean).join('، ')||(records.length?'':d['المدينة']||'');
@@ -786,8 +794,9 @@ function FunderCard({row,dir,workspace,onSaved}){
   return <article className={`org-card org-row dir-card${sk?` is-${sk}`:''}`}>
     <div className="org-main">
       <header className="dir-head">
-        <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
+        <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.verification&&!info.verification.verified&&<UnverifiedTag reasons={info.verification.reasons}/>}{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
         {info?.scope&&info.scope.kind!=='not-stated'&&<p className={`scope-line${info.scope.excludesRiyadh?' is-out':''}`}><b>نطاق الدعم الجغرافي:</b> {info.scope.label}{info.scope.text?` — ${info.scope.text}`:''} · المصدر: {info.scope.basis==='official'?(info.scope.sourceUrl?<a href={info.scope.sourceUrl} target="_blank" rel="noopener noreferrer">الموقع الرسمي</a>:'الموقع الرسمي'):'دليل الجهات المانحة'}{info.scope.checkedAt?` ${formatDate(info.scope.checkedAt)}`:''}{info.scope.excludesRiyadh?' · مستبعدة من توصيات الحالات':''}</p>}
+        {info?.verification&&!info.verification.verified&&<UnverifiedWhy reasons={info.verification.reasons}/>}
         {info?.check?.conflicts?.length>0&&<p className="check-conflict" role="note"><Icon name="bell" size={14}/> تعارض بين الدليل والموقع الرسمي: {info.check.conflicts[0]}. خارج الترشيح حتى يحسمه الفريق.</p>}
         {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
         {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
@@ -971,7 +980,8 @@ function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
   const rows=useMemo(()=>data.map(d=>{const records=recordsByDonor.get(String(d.id))||[],info=dir?.funders?.[d.id];return {d,records,info,region:records.find(r=>r.fields?.['المنطقة'])?.fields['المنطقة']||'',health:Boolean(info?.tags?.health),supports:Boolean(info?.tags?.supportsCharities)};}),[data,dir,recordsByDonor]);
   const VIEWS={directory:row=>row.records.length>0,health:row=>row.health,supports:row=>row.supports,studied:row=>Boolean(row.info?.study)};
   const matches=(row,skip)=>(skip==='query'||!query||textSearch([row.d['الجهة'],row.d['التصنيف'],row.d['مجالات الدعم'],...row.records.map(r=>Object.values(r.fields||{}).join(' '))],query))&&(skip==='view'||!view||VIEWS[view](row))&&(skip==='standing'||!standingKey||row.info?.standing?.key===standingKey)&&(skip==='fit'||!fitLevel||row.info?.fit?.level===fitLevel)&&(skip==='type'||!type||row.d['التصنيف']===type)&&(skip==='region'||!region||(region==='none'?!row.region:row.region===region))&&(!verification||(verification==='verified'?Boolean(String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()):!String(row.d['آخر تحقق بواسطة الجمعية']||'').trim()));
-  const filtered=rows.filter(row=>matches(row)).sort((a,b)=>sortBy==='fit'?(b.info?.fit?.score??-99)-(a.info?.fit?.score??-99):String(a.d['الجهة']).localeCompare(String(b.d['الجهة']),'ar'));
+  // Verified funders (approved by a named team member) always come first, whatever the sort.
+  const filtered=rows.filter(row=>matches(row)).sort((a,b)=>((b.info?.verification?.verified===true)-(a.info?.verification?.verified===true))||(sortBy==='fit'?(b.info?.fit?.score??-99)-(a.info?.fit?.score??-99):String(a.d['الجهة']).localeCompare(String(b.d['الجهة']),'ar')));
   const countBy=(skip,fn)=>rows.filter(row=>matches(row,skip)&&fn(row)).length;
   const types=[...new Set(rows.map(row=>row.d['التصنيف']).filter(Boolean))].sort((a,b)=>countBy('type',r=>r.d['التصنيف']===b)-countBy('type',r=>r.d['التصنيف']===a));
   const regions=[...new Set(rows.map(row=>row.region).filter(Boolean))].sort((a,b)=>countBy('region',r=>r.region===b)-countBy('region',r=>r.region===a));
@@ -1055,19 +1065,19 @@ function VerdictLine({verdict}){
     {verdict.manualReview>0&&<p className="verdict-note">{formatNumber(verdict.manualReview)} من بنود الإعلان تحتاج مراجعة يدوية.</p>}
   </div>;
 }
-function OppCard({id,source,kind,title,status,deadline,amount,next,primary,message,children,verdict}) {
+function OppCard({id,source,kind,title,status,deadline,amount,next,primary,message,children,verdict,unverified=null}) {
   const [open,setOpen]=useState(()=>location.hash===`#${id}`),detailsId=`${id}-details`;
   return <article id={id} className={`opp-card${open?' is-open':''}`}>
     <div className="opp-card-main">
       <p className="opp-source"><QIcon name={kind==='manual'?'follow':'cases'} size={15}/><span>{source}</span>{kind==='manual'&&<span className="opp-kind">واردة</span>}{kind==='service'&&<span className="opp-kind">خدمة</span>}</p>
       <h3 className="opp-title">{title}</h3>
-      <div className="opp-chips">{status}{deadline}{amount&&<Chip tone="sand" title="قيمة الدعم كما وردت في المصدر">{compactDisplay(amount,40)}</Chip>}</div>
+      <div className="opp-chips">{unverified&&<UnverifiedTag reasons={unverified}/>}{status}{deadline}{amount&&<Chip tone="sand" title="قيمة الدعم كما وردت في المصدر">{compactDisplay(amount,40)}</Chip>}</div>
       {next&&<p className="opp-next" title={next}><b>الخطوة القادمة:</b> {next}</p>}
       <VerdictLine verdict={verdict}/>
     </div>
     <div className="opp-card-actions">{primary}<button type="button" className="button opp-toggle" aria-expanded={open} aria-controls={detailsId} onClick={()=>setOpen(value=>!value)}>{open?'إخفاء التفاصيل':'التفاصيل'}<Icon name="chevron" size={16}/></button></div>
     {message&&<p className="opp-message" role="status">{message}</p>}
-    <div className="opp-details" id={detailsId} hidden={!open}>{children}</div>
+    <div className="opp-details" id={detailsId} hidden={!open}>{unverified&&<UnverifiedWhy reasons={unverified.length?unverified:[{text:'لم يعتمدها مراجع من الفريق بعد'}]} what="الفرصة"/>}{children}</div>
   </article>;
 }
 function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onCreateTask,taskTracked,legacyRecord,verdict}) {
@@ -1097,7 +1107,8 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
     {item.faqUrl&&<a className="inline-link" href={item.faqUrl} target="_blank" rel="noopener noreferrer">الأسئلة الشائعة الرسمية <Icon name="external" size={14}/></a>}
     {catalogOffer&&item.catalogListings?.length>1?<details className="catalog-source-list"><summary>مصادر الدليل ({item.catalogListings.length})</summary>{item.catalogListings.map((listing,index)=><a className="inline-link" key={`${listing.sourceUrl}-${index}`} href={listing.sourceUrl} target="_blank" rel="noopener noreferrer">صفحة الدليل {index+1} <Icon name="external" size={14}/></a>)}</details>:item.sourceUrl&&item.sourceUrl!==item.opportunityUrl?<a className="inline-link" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{catalogOffer?'المصدر في دليل المركز الوطني':'مصدر الرصد الرسمي'} <Icon name="external" size={14}/></a>:null}
   </div>;
-  return <OppCard id={`auto-${item.id}`} kind={catalogOffer?'service':'auto'} source={catalogOffer?`${item.sourceName} · ${item.benefitType||'تحتاج تحققًا'}`:item.sourceName} title={item.title} status={statusChip} deadline={catalogOffer?null:<DeadlineChip value={item.deadline}/>} amount={item.amount} next={nextAction} primary={primary} message={message} verdict={verdict}>
+  const unverified=!catalogOffer&&item.verification?.state==='needs-verification'?(item.verification.why||[]):null;
+  return <OppCard id={`auto-${item.id}`} unverified={unverified} kind={catalogOffer?'service':'auto'} source={catalogOffer?`${item.sourceName} · ${item.benefitType||'تحتاج تحققًا'}`:item.sourceName} title={item.title} status={statusChip} deadline={catalogOffer?null:<DeadlineChip value={item.deadline}/>} amount={item.amount} next={nextAction} primary={primary} message={message} verdict={verdict}>
     <DetailSection title={catalogOffer?'حالة الاستفادة':'مسار الطلب'} icon="verified">
       {!catalogOffer&&<Journey label="مراحل طلب الجمعية" steps={applicationJourney({stage:savedStatus,windowNote:'',date:record?.date,closed:effectiveStatus==='مغلق'})}/>}
       <p className={`q-note${freshWindowVerification?' is-ok':''}`} role="status">{windowNote}</p>
@@ -1177,7 +1188,7 @@ function ManualOpportunityCard({item,needName,onEdit,onDelete,onChangeStatus,onA
   const sourceVerified=Boolean(item.windowVerifiedBy&&item.windowStatus!=='يحتاج تحقق'&&isRecentTeamCheck(item.windowVerifiedAt,30)),effectiveStatus=effectiveWindowStatus(item),verificationNote=sourceVerified?`تحقق ${item.windowVerifiedBy} · ${formatDate(item.windowVerifiedAt)}`:item.windowVerifiedAt?`آخر تحقق للفريق ${formatDate(item.windowVerifiedAt)}`:`سجّلها الفريق${item.sourceName?` من ${item.sourceName}`:''}${item.createdAt?` · ${formatDate(item.createdAt)}`:''}`,canOpenApplication=Boolean(effectiveStatus==='مفتوح'&&item.applicationUrl);
   const sourceLink=item.opportunityUrl||item.sourceUrl;
   const primary=canOpenApplication&&!['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status)?<a className="button primary" href={item.applicationUrl} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={15}/></a>:effectiveStatus!=='مغلق'&&item.status!=='مغلقة'&&sourceLink?<a className="button" href={sourceLink} target="_blank" rel="noopener noreferrer">راجع المصدر <Icon name="external" size={15}/></a>:null;
-  return <OppCard verdict={verdict} id={`manual-${item.id}`} kind="manual" source={item.sourceName||'مصدر غير محدد'} title={item.title} status={<StatusChip windowState={effectiveStatus} stage={item.status||'مرصودة'}/>} deadline={<DeadlineChip value={item.deadline}/>} amount={item.amount} next={item.nextAction?`${item.nextAction}${item.nextFollowup?` · ${formatDate(item.nextFollowup)}`:''}`:''} primary={primary} message={message}>
+  return <OppCard verdict={verdict} unverified={sourceVerified||effectiveStatus==='مغلق'?null:[{text:item.windowVerifiedBy?'مضى على آخر مراجعة للنافذة أكثر من ٣٠ يومًا':'لم يعتمد أحد من الفريق نافذة التقديم من المصدر الرسمي بعد'}]} id={`manual-${item.id}`} kind="manual" source={item.sourceName||'مصدر غير محدد'} title={item.title} status={<StatusChip windowState={effectiveStatus} stage={item.status||'مرصودة'}/>} deadline={<DeadlineChip value={item.deadline}/>} amount={item.amount} next={item.nextAction?`${item.nextAction}${item.nextFollowup?` · ${formatDate(item.nextFollowup)}`:''}`:''} primary={primary} message={message}>
     <DetailSection title="مسار الطلب" icon="verified">
       <Journey label="مراحل طلب الجمعية" steps={applicationJourney({stage:item.status||'مرصودة',windowNote:'',date:'',closed:effectiveStatus==='مغلق'})}/>
       <p className={`q-note${sourceVerified?' is-ok':''}`} role="status">{verificationNote}</p>
@@ -1219,15 +1230,11 @@ function useMonitorHealth(){
   return health;
 }
 function Opportunities(props) {
-  const health=useMonitorHealth(),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const health=useMonitorHealth();
   if(!health)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  // The page is never hidden. When the automatic check has not succeeded recently, a notice says so above the list.
   if(health.working)return <OpportunitiesLive {...props}/>;
-  const scan=async()=>{setBusy(true);setMessage('');try{await api('/api/monitor/refresh',{method:'POST'});setMessage('بدأ الفحص. افتح الصفحة بعد دقائق؛ تظهر الفرص حين ينجح فحص مصدر واحد على الأقل.');}catch(e){setMessage(e.message);}finally{setBusy(false);}};
-  return <><PageTitle title="الفرص المرصودة" description="الصفحة موقوفة إلى أن يعمل الفحص الآلي فعليًا."/>
-    <Notice tone="amber"><strong>لا يعرض المرصد فرصًا ولا «بابها مفتوح» الآن.</strong> لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة ({formatNumber(health.succeeded)} من {formatNumber(health.total)} مصدرًا). حين ينجح الفحص تعود الصفحة تلقائيًا.</Notice>
-    <div className="monitor-actions"><Button variant="primary" disabled={busy||health.running} onClick={scan}>{busy||health.running?'الفحص جارٍ…':'شغّل الفحص الآن'}</Button><LinkButton href="/checks.html">نتيجة تحقق الجهات من مواقعها</LinkButton></div>
-    {message&&<p className="q-muted" role="status">{message}</p>}
-  </>;
+  return <><Notice tone="amber"><strong>لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة</strong> ({formatNumber(health.succeeded)} من {formatNumber(health.total)} مصدرًا). الفرص أدناه من آخر فحص ناجح، وكل ما لم يعتمده مراجع يظهر بوسم «غير متحقق» ولا يُحسب. <a href="/sources.html">حالة المصادر</a></Notice><OpportunitiesLive {...props}/></>;
 }
 function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const [items,setItems]=useState([]),[status,setStatus]=useState(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[sourceTaskBusy,setSourceTaskBusy]=useState(''),[sourceReviewModal,setSourceReviewModal]=useState(null),[sourceReviewDate,setSourceReviewDate]=useState(''),[sourceReviewError,setSourceReviewError]=useState(''),[sourceReviewBusy,setSourceReviewBusy]=useState(false),[error,setError]=useState(''),[manualModal,setManualModal]=useState(()=>{const params=new URLSearchParams(location.search);return params.get('add')==='manual'?{status:'مرصودة',sourceName:params.get('sourceName')||'',sourceUrl:params.get('sourceUrl')||'',opportunityUrl:''}:null;}),[manualError,setManualError]=useState(''),[query,setQuery]=useState(''),[segment,setSegment]=useState(()=>location.hash==='#manual-opportunities'?'manual':'all'),[filtersOpen,setFiltersOpen]=useState(false),[manualStatus,setManualStatus]=useState(''),[windowFilter,setWindowFilter]=useState(()=>new URLSearchParams(location.search).get('window')||''),[autoKind,setAutoKind]=useState(()=>new URLSearchParams(location.search).get('kind')||'grants'),[autoFit,setAutoFit]=useState(''),[page,setPage]=useState(0),[deepLinkId]=useState(()=>location.hash.startsWith('#auto-')||location.hash.startsWith('#manual-')?location.hash.slice(1):'');
@@ -1257,8 +1264,9 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const changeManual=async(item,body)=>{const saved=await api(`/api/manual-opportunities/${item.id}`,{method:'PUT',body:JSON.stringify(body)});await reloadWorkspace();return saved;};
   const addTask=async item=>{await api('/api/tasks',{method:'POST',body:JSON.stringify({title:`متابعة فرصة: ${item.title}`.slice(0,180),relatedType:'فرصة',relatedId:item.id,dueDate:item.nextFollowup||item.deadline||'',owner:item.owner||'',status:'جديدة',notes:item.nextAction||item.notes||''})});await reloadWorkspace();};
 
-  const stateRank={'مفتوح':0,'موسمي':1,'يحتاج تحقق':2,'مغلق':3};
-  const windowOf=item=>windowStatusLabel(effectiveWindowStatus(item));
+  // Unverified items (no named team approval) are listed last and counted in their own «غير متحقق» box only.
+  const stateRank={'مفتوح':0,'موسمي':1,'مغلق':2,'يحتاج تحقق':3};
+  const windowOf=item=>{const status=windowStatusLabel(effectiveWindowStatus(item));return status==='مغلق'||isVerifiedOpportunity(item)?status:'يحتاج تحقق';};
   const byState=(a,b)=>((stateRank[a.state]??2)-(stateRank[b.state]??2))||(Boolean(a.item.deadline)!==Boolean(b.item.deadline)?(a.item.deadline?-1:1):0)||(a.item.deadline&&b.item.deadline?a.item.deadline.localeCompare(b.item.deadline):0)||((a.item.fitPriority||99)-(b.item.fitPriority||99))||String(a.item.title||'').localeCompare(String(b.item.title||''),'ar');
   // Automatic items: search, kind, relevance and window. The stage filter belongs to incoming (manual) items.
   const queriedAutomaticItems=items.filter(item=>!query||textSearch(item,query));
@@ -1277,12 +1285,12 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const fundingItems=items.filter(item=>!isCatalogOffer(item));
   const activeManualFunding=manualDisplayRecords.filter(item=>!['مقبول','مرفوض','مغلقة'].includes(item.status));
   const trackedFundingItems=[...fundingItems,...activeManualFunding];
-  const openFundingCount=trackedFundingItems.filter(item=>effectiveWindowStatus(item)==='مفتوح').length;
-  const seasonalFundingCount=trackedFundingItems.filter(item=>effectiveWindowStatus(item)==='موسمي').length;
-  const closedFundingCount=trackedFundingItems.filter(item=>effectiveWindowStatus(item)==='مغلق').length;
+  const openFundingCount=trackedFundingItems.filter(item=>windowOf(item)==='مفتوح').length;
+  const seasonalFundingCount=trackedFundingItems.filter(item=>windowOf(item)==='موسمي').length;
+  const closedFundingCount=trackedFundingItems.filter(item=>windowOf(item)==='مغلق').length;
   const undatedFundingCount=trackedFundingItems.length-openFundingCount-seasonalFundingCount-closedFundingCount;
   const todayDate=today(),deadlineHorizon=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(Date.now()+30*86400000);
-  const closingSoonCount=trackedFundingItems.filter(item=>effectiveWindowStatus(item)!=='مغلق'&&/^20\d{2}-\d{2}-\d{2}$/.test(item.deadline||'')&&item.deadline>=todayDate&&item.deadline<=deadlineHorizon).length;
+  const closingSoonCount=trackedFundingItems.filter(item=>windowOf(item)==='مفتوح'&&/^20\d{2}-\d{2}-\d{2}$/.test(item.deadline||'')&&item.deadline>=todayDate&&item.deadline<=deadlineHorizon).length;
   const sourceTotal=status?.totalSources||status?.scanned||status?.sources?.filter(source=>!source.manualOnly).length||0;
   const scanNote=status?.lastRunAt?`${status?.scanScope==='selected'?'آخر فحص جزئي':'آخر فحص كامل'} · ${formatDate(status.lastRunAt)}${status?.failed?` · تعذر ${status.failed}`:' · كل ٢٤ ساعة'}`:'لم يكتمل الفحص الأول';
   const activeFilterCount=[windowFilter,manualStatus,autoFit,autoKind!=='grants'?autoKind||'all':''].filter(Boolean).length;
@@ -1296,7 +1304,7 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
       {key:'open',tone:'teal',count:openFundingCount,label:'مفتوحة الآن',note:closingSoonCount?`تغلق خلال 30 يومًا: ${closingSoonCount}`:'قدّم قبل الموعد',value:'مفتوح'},
       {key:'seasonal',tone:'mint',count:seasonalFundingCount,label:'موسمية',note:'تفتح في موعدها المعلن',value:'موسمي'},
       {key:'closed',tone:'grey',count:closedFundingCount,label:'مغلقة',note:'انتهى موعدها أو أُعلن إغلاقها',value:'مغلق'},
-      {key:'undated',tone:'sand',count:undatedFundingCount,label:'بلا موعد معلن',note:'افتح الإعلان أو تواصل مع الجهة',value:'يحتاج تحقق'},
+      {key:'undated',tone:'sand',count:undatedFundingCount,label:'غير متحقق',note:'لم يعتمدها مراجع؛ لا تُحسب في الأرقام الأخرى',value:'يحتاج تحقق'},
     ].map(b=>({...b,pressed:windowFilter===b.value,onClick:()=>showWindow(b.value),title:`${b.label}: اعرضها في القائمة`}))} note={`من الصفحة الرسمية لكل جهة كما قرأها الرصد، أو من تحقق الفريق؛ يظهر المصدر وتاريخه في كل بطاقة · ${scanNote} · نجح فحص ${status?.succeeded||0} من ${sourceTotal} مصدرًا`}/>
     <details className="q-howto"><summary><span>يقرأ الرصد الصفحات الرسمية المسجلة، ويضع كل فرصة في خانة واحدة بحسب ما تعلنه الجهة.</span><b>كيف يعمل المرصد؟</b></summary><ul>
       <li>الفحص الآلي يراجع الصفحات الرسمية المسجلة فقط، ولا يغطي الإنترنت كاملًا. سجّل في «الواردة» الفرص التي يصل خبرها للفريق من أي مصدر: المواقع والتعاميم والبريد ووسائل التواصل.</li>
@@ -1930,7 +1938,7 @@ function TodayFocus(props){
       </div>
       <div className="focus-hero-art" aria-hidden="true"><HeartArt level={Math.min(1,(c.applications||0)/10)} size={128}/></div>
       <nav className="focus-figures" aria-label="أرقام اليوم">
-        {focus.monitorHealth?.working?<a href="/organizations.html?standing=apply"><b><CountUp value={c.apply}/></b><em>بابها مفتوح الآن</em></a>:<a href="/checks.html"><b>—</b><em>«بابها مفتوح» يظهر بعد أن يعمل الفحص الآلي</em></a>}
+        <a href="/organizations.html?standing=apply"><b><CountUp value={c.apply}/></b><em>بابها مفتوح الآن (متحقق منها){c.unverifiedApply?` · ${formatNumber(c.unverifiedApply)} غير متحقق`:''}</em></a>
         <a href="/organizations.html?fit=high"><b><CountUp value={c.fitHigh}/></b><em>ملاءمتها عالية لقلبي</em></a>
         <a href="/applications.html"><b><CountUp value={c.applications}/></b><em>طلبات في المسار</em></a>
         <a href="/needs.html#qalbi-cases"><b><CountUp value={c.cases}/></b><em>حالات تنتظر دعمًا</em></a>
@@ -2023,7 +2031,7 @@ function CaseFunders({match,onClose}){
       <div className="action-group"><CopyButton text={letter.text} label="نسخ الخطاب"/><Button onClick={download}>تنزيل ملف نصي</Button>{letter.funder.applicationUrl&&<a className="button primary" href={letter.funder.applicationUrl} target="_blank" rel="noopener noreferrer">قناة التقديم <Icon name="external" size={14}/></a>}</div>
     </div>:match.funders.length?<ol className="match-list">{match.funders.map(f=><li key={f.id} className="match-row">
       <div><a href={`/organization.html?id=${f.id}`} className="match-name">{f.name}</a>
-        <div className="q-chip-row"><span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
+        <div className="q-chip-row">{!f.verified&&<UnverifiedTag reasons={f.unverifiedReasons||[]}/>}<span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
         {f.missing.length>0&&<small className="match-missing">ينقصك: {f.missing.slice(0,3).join('، ')}{f.missing.length>3?` و${f.missing.length-3} أخرى`:''}</small>}
       </div>
       <div className="action-group"><a className="button primary" href={`/application-file.html?case=${encodeURIComponent(match.caseId)}&funder=${encodeURIComponent(f.id)}`}>جهّز ملف التقديم كاملًا</a><Button onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'الخطاب فقط'}</Button></div>
@@ -2050,7 +2058,7 @@ function BoardReport(){
     {r.cover&&<section className="board-cover" aria-label="الأرقام الثلاثة">
       <div><span>حصّلنا من المنح</span><b>{riyal(r.cover.received.amount)}</b><small>استُلم فعليًا من {formatNumber(r.cover.received.count)} طلب مقبول</small></div>
       <div><span>في المسار</span><b>{riyal(r.cover.pipeline.amount)}</b><small>{formatNumber(r.cover.pipeline.count)} طلب ينتظر رد الجهة{r.cover.pipeline.unpriced?` (${formatNumber(r.cover.pipeline.unpriced)} بلا مبلغ مسجل)`:''}{r.cover.pipeline.preparing?` · ${formatNumber(r.cover.pipeline.preparing)} قيد التجهيز`:''}</small></div>
-      <div><span>فرص متاحة الآن</span><b>{formatNumber(r.cover.opportunities.total)}</b><small>{formatNumber(r.cover.opportunities.funders)} جهة بابها مفتوح · {formatNumber(r.cover.opportunities.monitored+r.cover.opportunities.manual)} فرصة مرصودة لم نتقدم لها</small></div>
+      <div><span>فرص متاحة الآن</span><b>{formatNumber(r.cover.opportunities.total)}</b><small>{formatNumber(r.cover.opportunities.funders)} جهة بابها مفتوح (متحقق منها) · {formatNumber(r.cover.opportunities.monitored+r.cover.opportunities.manual)} فرصة مرصودة لم نتقدم لها</small></div>
       <p>حتى {formatDate(r.generatedOn)}. من سجلات مسار الطلبات والمرصد؛ التفاصيل في الصفحات التالية.</p>
     </section>}
     <section className="board-sec board-break"><h2>منصة قلبي</h2>
@@ -2077,7 +2085,7 @@ function BoardReport(){
       {r.sent.length>0&&<><h3>الطلبات المقدمة</h3><table className="board-table"><thead><tr><th>الجهة</th><th>التاريخ</th><th>المطلوب</th></tr></thead><tbody>{r.sent.map((a,i)=><tr key={i}><td>{a.funder}</td><td>{formatDate(a.date)}</td><td>{a.requested?riyal(a.requested):'—'}</td></tr>)}</tbody></table></>}
       {r.accepted.length>0&&<><h3>الطلبات المقبولة</h3><table className="board-table"><thead><tr><th>الجهة</th><th>المعتمد</th><th>المستلم</th></tr></thead><tbody>{r.accepted.map((a,i)=><tr key={i}><td>{a.funder}</td><td>{a.approved?riyal(a.approved):'—'}</td><td>{a.received?riyal(a.received):'—'}</td></tr>)}</tbody></table></>}
       {r.rejected.length>0&&<><h3>الطلبات المرفوضة</h3><ul className="board-list">{r.rejected.map((a,i)=><li key={i}><b>{a.funder}</b>{a.reason?` — ${a.reason}`:''}</li>)}</ul></>}
-      <p className="q-muted">في الدليل {formatNumber(r.funders.total)} جهة: {formatNumber(r.funders.high)} ملاءمتها عالية، و{formatNumber(r.funders.apply)} بابها مفتوح الآن.</p>
+      <p className="q-muted">في الدليل {formatNumber(r.funders.total)} جهة: {formatNumber(r.funders.high)} ملاءمتها عالية، و{formatNumber(r.funders.apply)} بابها مفتوح الآن (متحقق منها فقط){r.funders.unverifiedApply?`؛ و${formatNumber(r.funders.unverifiedApply)} يقول موقعها إن بابها مفتوح ولم يعتمدها أحد من الفريق، فلا تُحسب`:''}.</p>
     </section>
     <footer className="board-foot">أُعدّ من مرصد قلبي ومنصة قلبي في {formatDate(r.generatedOn)}. الأرقام مما سجّله الفريق والمنصة فقط، دون بيانات المتبرعين أو المرضى.</footer>
   </article>;
@@ -2085,9 +2093,17 @@ function BoardReport(){
 
 // ---- «ملف التقديم كاملًا»: one case to one funder, printable. Nothing is sent from here.
 function ApplicationFile(){
-  const params=new URLSearchParams(location.search),[f,setF]=useState(null),[error,setError]=useState('');
-  useEffect(()=>{api(`/api/application-file?case=${encodeURIComponent(params.get('case')||'')}&funder=${encodeURIComponent(params.get('funder')||'')}`).then(setF).catch(e=>setError(e.message));},[]);
+  const params=new URLSearchParams(location.search),[f,setF]=useState(null),[error,setError]=useState(''),[warning,setWarning]=useState(null);
+  const load=(acknowledge=false)=>{setWarning(null);setF(null);api(`/api/application-file?case=${encodeURIComponent(params.get('case')||'')}&funder=${encodeURIComponent(params.get('funder')||'')}${acknowledge?'&acknowledgeUnverified=1':''}`).then(setF).catch(e=>e.payload?.unverified?setWarning(e.payload):setError(e.message));};
+  useEffect(()=>{load();},[]);
   if(error)return <Notice tone="red">{error}</Notice>;
+  // Unverified funder: the warning comes before anything is prepared; the team decides whether to go on.
+  if(warning)return <article className="board-report app-file"><section className="board-sec unverified-warning" role="alert">
+    <h1><UnverifiedTag reasons={warning.reasons}/> {warning.funder.name}: جهة غير متحقق منها</h1>
+    <p>لم يعتمد أحد من الفريق بيانات هذه الجهة بعد. الملف سيُبنى على ما قرأه الفحص الآلي من موقعها، وقد يكون ناقصًا أو غير دقيق.</p>
+    <UnverifiedWhy reasons={warning.reasons}/>
+    <div className="q-action-row"><a className="button primary" href={`/organization.html?id=${encodeURIComponent(warning.funder.id)}`}>راجع الجهة واعتمدها أولًا</a><Button onClick={()=>load(true)}>جهّز الملف رغم ذلك</Button></div>
+  </section></article>;
   if(!f)return <div className="focus-skeleton" aria-busy="true"><span/><span/></div>;
   const b=f.budget;
   const download=()=>{const blob=new Blob([f.letter],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`خطاب-${f.case.code}-${f.funder.name}.txt`;a.click();URL.revokeObjectURL(a.href);};
@@ -2145,7 +2161,7 @@ function FunderChecks(){
     <section className="q-figures" aria-label="ملخص الفحص">
       <FigureTile value={s.checkedOk} label="فُحصت بنجاح"/><FigureTile value={s.failed} label="فشل فحصها"/><FigureTile value={s.notChecked} label="لم تُفحص بعد"/><FigureTile value={s.highReady} label="تحقق شروط الملاءمة العالية"/><FigureTile value={s.conflicts} label="تعارض مع الدليل"/>
     </section>
-    {!data.monitorHealth?.working&&<Notice tone="amber">الفحص الآلي للمصادر لا يعمل الآن، فصفحة «الفرص المرصودة» ومؤشر «بابها مفتوح» مخفيان حتى ينجح.</Notice>}
+    {!data.monitorHealth?.working&&<Notice tone="amber">لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة. الصفحات تبقى ظاهرة، وما لم يعتمده مراجع يحمل وسم «غير متحقق» ولا يُحسب.</Notice>}
     <div className="filter-panel"><SearchBox value={q} onChange={setQ} placeholder="ابحث باسم الجهة"/><div className="q-chip-row" role="group" aria-label="عرض">{views.map(([id,label,n])=><button key={id} type="button" className={`q-chip ${view===id?'solid':'sand'}`} aria-pressed={view===id} onClick={()=>setView(id)}><span>{label} ({formatNumber(n)})</span></button>)}</div><span className="filter-count">{countLabel(rows.length,'جهة')}</span></div>
     <div className="check-list">{rows.slice(0,300).map(r=><article key={r.id} className={`card check-row${r.conflicts.length?' has-conflict':''}`}>
       <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${r.id}`}>{r.name}</a>{r.no&&<small className="q-muted">م {r.no}</small>}<Tag tone={r.checkStatus==='ok'?'green':r.checkStatus==='failed'?'red':'muted'}>{r.checkStatus==='ok'?'فُحص':r.checkStatus==='failed'?'فشل الفحص':'لم يُفحص'}</Tag>{r.highReady&&<Tag tone="green">تحقق الشروط الثلاثة</Tag>}</div>

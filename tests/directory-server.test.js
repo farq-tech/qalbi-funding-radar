@@ -151,7 +151,8 @@ test('/api/standing: one standing per funder, the four counts add up to every fu
   assert.equal(r.status, 200);
   const body = await r.json();
   assert.deepEqual(Object.keys(body.counts), ['apply', 'closed', 'contact', 'nosite']);
-  assert.equal(Object.values(body.counts).reduce((a, b) => a + b, 0), body.total);
+  // Verified funders are counted in counts; unverified ones apart, in unverifiedCounts. Together they cover every funder.
+  assert.equal(Object.values(body.counts).reduce((a, b) => a + b, 0) + Object.values(body.unverifiedCounts).reduce((a, b) => a + b, 0), body.total);
   const dir = await (await fetch(`${base}/api/directory`)).json();
   assert.equal(body.total, Object.keys(dir.funders).length);
   for (const f of Object.values(dir.funders)) assert.ok(['apply', 'closed', 'contact', 'nosite'].includes(f.standing.key) && f.standing.reason && f.standing.next);

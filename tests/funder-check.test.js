@@ -116,3 +116,22 @@ test('a funder restricted to another region never appears in a case\'s recommend
   const names = focus.caseMatches({ cases, funders }).flatMap(m => (m.funders || []).map(f => f.name));
   assert.ok(!names.includes('مقيدة'));
 });
+
+test('funder verification: unverified until a named team member approves; reasons say why; never «ملاءمة عالية»', () => {
+  const study = { checkedAt: '2026-12-13', checkStatus: 'ok', siteStatus: 'ok' };
+  const none = fc.funderVerification({ study });
+  assert.equal(none.verified, false);
+  assert.deepEqual(none.reasons.map(r => r.key), ['not-reviewed']);
+  const failed = fc.funderVerification({ study: { ...study, checkStatus: 'failed', checkFailureReason: 'الموقع لا يستجيب' }, conflicts: ['الدليل يقول كذا'] });
+  assert.deepEqual(failed.reasons.map(r => r.key), ['check-failed', 'conflict', 'not-reviewed']);
+  assert.equal(fc.funderVerification({ study, review: { level: 'high', by: 'سارة', at: '2026-12-14' } }).verified, true);
+  assert.equal(fc.funderVerification({ study, review: { level: 'high', by: 'سارة', at: '2026-12-01' } }).verified, false, 'a review older than the check does not approve it');
+  assert.equal(fc.funderVerification({ study, review: { level: 'high', by: '', at: '2026-12-14' } }).verified, false, 'a review needs a name');
+  assert.equal(fc.funderVerification({ study, confirmation: { confirmed: true, text: 'أكّده الفريق' } }).verified, true);
+  assert.equal(fc.funderVerification({ standing: { key: 'apply', source: 'تحقق الفريق (منى)', checkedAt: '2026-12-13' } }).verified, true);
+  assert.equal(fc.countsAsOpen({ standing: { key: 'apply' }, verification: { verified: false } }), false);
+  assert.equal(fc.countsAsOpen({ standing: { key: 'apply' }, verification: { verified: true } }), true);
+  const fit = fitOf({ study: { treatment: 'yes', health: 'yes', supportsCharities: 'yes', channel: 'portal', applicationStatus: 'open' }, standing: { key: 'apply' }, review: { level: 'high', by: 'x', at: '2026-12-14' }, gate: { met: true, unmet: [], conflicts: [], verified: false } });
+  assert.equal(fit.level, 'medium');
+  assert.match(fit.label, /غير متحقق/);
+});

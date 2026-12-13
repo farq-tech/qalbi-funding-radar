@@ -281,6 +281,9 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .review-form input,.review-form select{border:1px solid var(--line,hsl(0,0%,25%));background:var(--surface,hsl(168,20%,10%))}
 .fact-source{color:var(--muted,hsl(168,8%,69%))}
 .scope-line.is-out{color:var(--danger,hsl(353,60%,82%))}
+.unverified-tag{background:hsl(168,20%,14%);color:hsl(272,52%,84%)}
+.unverified-why{background:hsl(168,20%,12%);color:hsl(270,52%,89%)}
+.unverified-why small{color:hsl(272,52%,84%)}
 :root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
 :root .dir-card.is-closed{border-inline-start-color:#8A9896}
 :root .dir-card.is-contact{border-inline-start-color:#D9B776}

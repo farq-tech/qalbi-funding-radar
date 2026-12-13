@@ -1,0 +1,7 @@
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server.log:{"at":"2026-12-13T06:53:48.044Z","level":"info","event":"monitor_run_finished","scope":"selected","scanned":5,"succeeded":5,"failed":0,"discovered":1,"durationMs":4670}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server.log:{"at":"2026-12-13T06:53:48.154Z","level":"info","event":"source_health_built","priority":105,"succeeded":99,"rate":94.3}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server.log:{"at":"2026-12-13T06:54:15.184Z","level":"info","event":"api_write","method":"PUT","path":"/api/opportunity-applications/e7306430aabbe4508f92","status":200,"ms":51}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server.log:{"at":"2026-12-13T06:54:23.667Z","level":"info","event":"source_health_built","priority":105,"succeeded":99,"rate":94.3}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server2.log:{"at":"2026-12-13T06:54:57.049Z","level":"info","event":"monitor_change_detected","sourceId":"donor-107","added":1,"newLinks":0}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server2.log:{"at":"2026-12-13T06:54:57.068Z","level":"info","event":"monitor_run_finished","scope":"selected","scanned":1,"succeeded":1,"failed":0,"discovered":0,"durationMs":610}
+/tmp/claude-0/s/120573216469/scratchpad/mon1/server2.log:{"at":"2026-12-13T06:55:50.391Z","level":"info","event":"monitor_change_decided","decision":"dismiss"}

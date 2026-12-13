@@ -353,7 +353,7 @@ const MANUAL_SITES = {
 };
 // Funding sources the team relies on: the national funds and platforms and the grant pages of the major foundations.
 // Their daily success rate is the monitor's health figure (target 90%).
-const PRIORITY_FIXED = new Set(['asf-calendar','asf-regular','asf-targeted','spsc-patient-safety-award','ncnp-products','saom-updates','health-endowment','health-endowment-news','sulaiman-rajhi-news','abdullah-rajhi-grants','subaie-asf-apply','ghoroos-grants','thumairi-grants','ehsan-news','ehsan-partners','awqaf-news','waqfy-entity']);
+const PRIORITY_FIXED = new Set(['asf-calendar','asf-regular','asf-targeted','spsc-patient-safety-award','ncnp-products','saom-updates','health-endowment','health-endowment-news','sulaiman-rajhi-news','abdullah-rajhi-grants','subaie-asf-apply','ghoroos-grants','thumairi-grants','tabarru-national','ehsan-news','ehsan-partners','awqaf-news','waqfy-entity']);
 const manualSiteReason = url => { try { return MANUAL_SITES[new URL(url).hostname.replace(/^www\./, '')] || ''; } catch { return ''; } };
 function buildSources(donors, workspace={}) {
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})})).filter(donor=>!donor.mergedInto);
@@ -376,8 +376,10 @@ function buildSources(donors, workspace={}) {
     makeSource('ghoroos-grants','غُروس (مؤسسة محمد إبراهيم السبيعي وأولاده) · بوابة المنح','https://ghoroos.sa/%d8%a8%d9%88%d8%a7%d8%a8%d8%a9-%d8%a7%d9%84%d9%85%d9%86%d8%ad/','website'),
     makeSource('thumairi-grants','مؤسسة عبدالله الثميري الأهلية · رحلة المنح','https://aat.sa/pages/%D8%B1%D8%AD%D9%84%D8%A9-%D8%A7%D9%84%D9%85%D9%86%D8%AD/','website'),
     makeSource('health-endowment-news','صندوق الوقف الصحي · أخبار برامج المنح','https://saudihef.org.sa/news','website'),
-    // National platforms (addresses opened and confirmed on 13 Dec 2026). The NCNP «تبرع» platform has no working
-    // public domain today, so it is not listed; add it here once its official address is known.
+    // National platforms (addresses opened and confirmed on 13 Dec 2026). «تبرع» is MHRSD's national donations
+    // platform; its address donations.sa is the one in the ministry's user guide. It did not answer from the
+    // development network; if it fails in production too, the source status page shows the failure.
+    makeSource('tabarru-national','المنصة الوطنية للتبرعات «تبرع» · وزارة الموارد البشرية','https://donations.sa/','website'),
     makeSource('ehsan-news','منصة إحسان · المركز الإعلامي','https://ehsan.sa/mediacenter','website'),
     makeSource('ehsan-partners','منصة إحسان · شركاء الإحسان','https://ehsan.sa/partner','website'),
     makeSource('awqaf-news','الهيئة العامة للأوقاف · الأخبار','https://awqaf.gov.sa/ar/media-center/news','website'),

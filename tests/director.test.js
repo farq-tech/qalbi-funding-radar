@@ -5,7 +5,7 @@ const { directorView, teamActivity } = require('../lib/director');
 
 const today = '2026-12-11';
 const facts = { licenceStatus: 'ساري', auditedYear: '2025', bankAccount: 'نعم' };
-const funder = (id, extra = {}) => ({ id, name: `جهة ${id}`, registration: 'غير معروف', fit: { level: 'high', score: 70 }, standing: { key: 'apply' }, study: { treatment: 'yes' }, ...extra });
+const funder = (id, extra = {}) => ({ id, name: `جهة ${id}`, registration: 'غير معروف', fit: { level: 'high', score: 70 }, standing: { key: 'apply' }, study: { treatment: 'yes' }, verification: { verified: true, reasons: [] }, ...extra });
 
 test('empty records: road starts at the profile, warnings say so, nothing is claimed done', () => {
   const d = directorView({ today });
@@ -56,4 +56,13 @@ test('pre-mortem: a suitable funder whose site keeps refusing the monitor is fla
   const d = directorView({ today, profile: { facts }, funders: [f], activity: [{ at: '2026-12-10T08:00:00Z', type: 'task' }] });
   assert.ok(d.warnings.some(w => w.title === 'الرصد الآلي متوقف لـجمعية س'));
   assert.equal(todaySteps({ funders: [{ ...f, monitor: { ...f.monitor, failures: 2 } }], today }).filter(s => s.kind === 'monitor').length, 0);
+});
+
+test('an unverified funder is still listed, but not counted as open, and comes after verified ones', () => {
+  const unverified = funder(9, { verification: { verified: false, reasons: [{ key: 'not-reviewed', text: 'لم يعتمدها مراجع من الفريق بعد' }] }, fit: { level: 'medium', score: 99 } });
+  const d = directorView({ today, profile: { facts }, funders: [unverified, funder(1)], activity: [{ at: '2026-12-10T08:00:00Z', type: 'task' }] });
+  assert.equal(d.reality.apply, 1);
+  assert.equal(d.reality.unverifiedApply, 1);
+  const i1 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 1'), i9 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 9 (غير متحقق)');
+  assert.ok(i1 >= 0 && i9 > i1);
 });
