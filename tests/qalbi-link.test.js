@@ -221,6 +221,10 @@ test('cases pull creates needs, updates them without overwriting team fields, re
   assert.equal((await needByCode('QC-102')).qalbi.state, 'closed');
   const activity = (await app.readDb()).activity.filter(a => a.action === 'qalbi-stage');
   assert.equal(activity.length, 2);
+  // Review item 38: the amount that moved is named, with before and after.
+  const moved = (await app.readDb()).activity.filter(a => a.action === 'qalbi-update' && a.id === need.id);
+  assert.equal(moved.length, 1);
+  assert.match(moved[0].summary, /المجموع \(.+ ← 50,000\)/);
 
   fake.cases = [caseItem('QC-101', { stage: 'funded' }), caseItem('QC-103')];
   await call('POST', '/api/qalbi/refresh');
