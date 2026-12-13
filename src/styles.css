@@ -129,5 +129,6 @@ body{background-color:var(--canvas);background-image:radial-gradient(circle at 1
 /* Item 4: application linked to a case */
 .case-funding-alerts{margin:0 0 16px;padding:14px 16px;border:1px solid #e9b8ab;border-radius:12px;background:#fdf3f0;color:#7a2d1d}.case-funding-alerts p{margin:6px 0 0;font-size:14px}.case-funding-alerts a{font-weight:700;text-decoration:underline}
 .case-funding-line{margin:8px 0 0;font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.case-funding-line .tone-amber{color:var(--amber);font-weight:600}
 .case-funding-alert{margin:8px 0 0;padding:8px 12px;border-radius:10px;font-size:13px;background:#fff7e6;color:#7a5200}.case-funding-alert.tone-urgent{background:#fdf3f0;color:#7a2d1d}
 .cap-override{grid-column:1/-1}.cap-override summary{cursor:pointer;font-size:13px;color:var(--muted)}.cap-override label{margin-top:8px}
