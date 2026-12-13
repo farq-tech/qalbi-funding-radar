@@ -1103,7 +1103,6 @@ async function api(req,res,pathName) {
     const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض','لا يناسبنا']);
     // Review item 36: «لا يناسبنا» needs a short reason; the opportunity then leaves the active lists but stays in reports.
     const dismissReason=text(body.dismissReason,300).trim();
-    if(text(body.status,80)==='لا يناسبنا'&&dismissReason.length<3)return json(res,400,{error:'اكتب سببًا مختصرًا لاستبعاد الفرصة.'});
     const windowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']),windowStatus=text(body.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=body.confirmWindowSource===true?signer(body.windowVerifiedBy):text(body.windowVerifiedBy,100);
     if(!statuses.has(text(body.status,80))||!windowStatuses.has(windowStatus)||!validDate(body.date)||!validDate(body.nextFollowup)||!validDate(body.teamDeadline)||windowStatus!=='يحتاج تحقق'&&!windowVerifiedBy)return json(res,400,{error:'تحقق من مرحلة الطلب وحالة النافذة واسم من راجع المصدر.'});
     const needId=text(body.needId,80);

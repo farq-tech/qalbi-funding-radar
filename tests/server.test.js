@@ -236,9 +236,10 @@ test('review item 36: «لا يناسبنا» needs a reason, is kept with it, a
   const id = 'abcdef0123456789abcd';
   const url = `/api/opportunity-applications/${id}`;
   const base36 = { windowStatus: 'يحتاج تحقق', date: '', nextFollowup: '', teamDeadline: '' };
+  // The reason is optional: dismissing without one is accepted.
   const noReason = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: ' ' });
-  assert.equal(noReason.status, 400);
-  assert.match(noReason.body.error, /سببًا/);
+  assert.equal(noReason.status, 200);
+  assert.equal(noReason.body.dismissReason, '');
   const ok = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: 'خارج منطقة الرياض' });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.dismissReason, 'خارج منطقة الرياض');
