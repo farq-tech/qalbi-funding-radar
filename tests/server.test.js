@@ -446,3 +446,19 @@ test('page timing: numbers and page/API names only are logged; anything else is 
   assert.ok(!lines.join('\n').includes('لا يُسجل') && !lines.join('\n').includes('سر'), 'no content or query is logged');
   assert.ok(lines.some(l => l.includes('"api_read"') && l.includes('/api/focus')), 'reads are timed');
 });
+
+test('review item 12: saving a form opened before someone else saved is refused, never overwrites their change', async () => {
+  const created = await call('POST', '/api/tasks', { title: 'مهمة اختبار التزامن' });
+  assert.equal(created.status, 201);
+  const opened = created.body.updatedAt;
+  await new Promise(r => setTimeout(r, 5));
+  const first = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'أ', baseUpdatedAt: opened });
+  assert.equal(first.status, 200);
+  const second = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'ب', baseUpdatedAt: opened });
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /شخص آخر/);
+  const task = (await call('GET', '/api/workspace')).body.tasks.find(t => t.id === created.body.id);
+  assert.equal(task.owner, 'أ');
+  // A caller that sends no baseUpdatedAt (older screens, scripts) keeps working as before.
+  assert.equal((await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'ج' })).status, 200);
+});
