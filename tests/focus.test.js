@@ -87,3 +87,29 @@ test('fit: a team decision settles the level and keeps the evidence level beside
   ]);
   assert.equal(q.total, 2); assert.deepEqual(q.items.map(i => i.id), [2, 1]);
 });
+
+test('review item 17: board report for a past month, money by the day it arrived, recorded grants never vanish', () => {
+  const db = { opportunityApplications: {
+    aaaaaaaaaaaaaaaaaaaa: { status: 'مقبول', date: '2026-09-10', decisionDate: '2026-10-05', receivedAmount: '40000', receivedOn: '2026-11-20', requestedAmount: '50000', title: 'منحة رصدها المرصد سابقًا', funderName: 'جهة مانحة (وهمية)' },
+    bbbbbbbbbbbbbbbbbbbb: { status: 'قيد المراجعة', date: '2026-10-15', requestedAmount: '30000' },
+  } };
+  // The opportunity is no longer published: the application is still counted, with its stored title.
+  const apps = focus.collectApplications({ db, monitored: [] });
+  assert.equal(apps.length, 2);
+  assert.equal(apps.find(a => a.id === 'aaaaaaaaaaaaaaaaaaaa').title, 'منحة رصدها المرصد سابقًا');
+  // Money counts in November (when it arrived), not October (when it was accepted).
+  assert.equal(focus.monthlyLine({ apps, today: '2026-10-31' }).received, 0);
+  assert.equal(focus.monthlyLine({ apps, today: '2026-11-30' }).received, 40000);
+  // October's cover is as of 31 October: nothing received yet; both applications were waiting then.
+  const october = focus.boardReport({ apps, month: '2026-10', today: '2026-12-13' });
+  assert.equal(october.cover.asOf, '2026-10-31');
+  assert.equal(october.cover.received.amount, 0);
+  assert.equal(october.cover.pipeline.count, 1);
+  assert.equal(october.cover.pipeline.amount, 30000);
+  const september = focus.boardReport({ apps, month: '2026-09', today: '2026-12-13' });
+  assert.equal(september.cover.asOf, '2026-09-30');
+  assert.equal(september.cover.pipeline.count, 1);
+  assert.equal(september.cover.pipeline.amount, 50000);
+  const november = focus.boardReport({ apps, month: '2026-11', today: '2026-12-13' });
+  assert.equal(november.cover.received.amount, 40000);
+});

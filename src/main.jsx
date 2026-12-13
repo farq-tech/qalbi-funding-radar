@@ -2163,7 +2163,7 @@ function BoardReport(){
       <div><span>حصّلنا من المنح</span><b>{riyal(r.cover.received.amount)}</b><small>استُلم فعليًا من {formatNumber(r.cover.received.count)} طلب مقبول</small></div>
       <div><span>في المسار</span><b>{riyal(r.cover.pipeline.amount)}</b><small>{formatNumber(r.cover.pipeline.count)} طلب ينتظر رد الجهة{r.cover.pipeline.unpriced?` (${formatNumber(r.cover.pipeline.unpriced)} بلا مبلغ مسجل)`:''}{r.cover.pipeline.preparing?` · ${formatNumber(r.cover.pipeline.preparing)} قيد التجهيز`:''}</small></div>
       <div><span>فرص متاحة الآن</span><b>{formatNumber(r.cover.opportunities.total)}</b><small>{formatNumber(r.cover.opportunities.funders)} جهة بابها مفتوح (متحقق منها) · {formatNumber(r.cover.opportunities.monitored+r.cover.opportunities.manual)} فرصة مرصودة لم نتقدم لها</small></div>
-      <p>حتى {formatDate(r.generatedOn)}. من سجلات مسار الطلبات والمرصد؛ التفاصيل في الصفحات التالية.</p>
+      <p>{r.cover.asOf&&r.cover.asOf!==r.generatedOn?<>المحصّل وما في المسار حتى نهاية الشهر {formatDate(r.cover.asOf)}، والفرص المتاحة كما في {formatDate(r.generatedOn)}.</>:<>حتى {formatDate(r.generatedOn)}.</>} من سجلات مسار الطلبات والمرصد؛ التفاصيل في الصفحات التالية.</p>
     </section>}
     <section className="board-sec board-break"><h2>منصة قلبي</h2>
       {q?<div className="board-kpis">
