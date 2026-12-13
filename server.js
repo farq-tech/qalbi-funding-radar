@@ -23,6 +23,7 @@ const directorLib = require('./lib/director');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const standing = require('./lib/standing');
+const funderCheck = require('./lib/funder-check');
 const documentKit = require('./lib/document-kit');
 const focus = require('./lib/focus');
 const { checkConsistency } = require('./lib/consistency');
@@ -333,12 +334,14 @@ async function focusData(db) {
   const pipe=focus.pipeline(apps);
   return {today,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
     counts:{apply:view.summary.standing.counts.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
-    review:focus.reviewQueue(funders)};
+    review:focus.reviewQueue(funders),monitorHealth:view.summary.monitorHealth,conflicts:view.summary.conflicts};
 }
 async function directoryView(db) {
   const donors=await allDonorsWithUpdates(db);
   const byDonor=directory.recordsByDonor(db);
-  const states=await monitor.getSourceStates().catch(()=>({bySourceId:{}}));
+  const [states,monitorStatus]=await Promise.all([monitor.getSourceStates().catch(()=>({bySourceId:{}})),monitor.getStatus().catch(()=>({sources:[]}))]);
+  // «بابها مفتوح» and the opportunities page stay hidden until the automatic check has really succeeded recently.
+  const monitorHealth=funderCheck.monitorHealth(monitorStatus);
   const bySourceUrl=new Map(Object.values(states.bySourceId||{}).filter(item=>item.url).map(item=>[core.canonicalUrl(item.url),item]));
   const fundersOut={};
   for(const donor of donors){
@@ -346,7 +349,9 @@ async function directoryView(db) {
     const entry=siteStudy.studyForRecords(db,records);
     fundersOut[donor.id]={relevance:donor['ملاءمة قلبي']||'',tags:directory.tagsForRecords(records),monitor:funderMonitorInfo(donor,records,states.bySourceId||{},bySourceUrl,{entry,teamUpdate:db.donorUpdates?.[String(donor.id)]||{}}),directoryKeys:records.map(record=>record.key),
       ...(entry?{study:{...entry.study,importedAt:entry.importedAt,label:siteStudy.STUDY_LABEL,confirmation:siteStudy.studyConfirmation(donor,entry)}}:{})};
-    fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate()});
+    fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate(),openVisible:monitorHealth.working});
+    const gate=funderCheck.conditions(entry?.study||null);
+    fundersOut[donor.id].check={...gate,conflicts:funderCheck.conflicts(records,entry?.study||null)};
   }
   const {records,imports}=directory.directoryOf(db);
   // Fit for Qalbi: from the study, the team's own priority, where the funder stands, and the documents it asks for.
@@ -354,7 +359,7 @@ async function directoryView(db) {
   const kit=documentKit.documentKit({funders:kitFunders,documents:db.documents||[]}),kitById=new Map(kit.funders.map(f=>[String(f.id),f])),kindLabel=new Map(documentKit.KINDS.map(k=>[k.id,k.label]));
   for(const donor of donors){
     const f=fundersOut[donor.id],k=kitById.get(String(donor.id));
-    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null});
+    f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null,gate:f.check});
     f.missingLabels=(k?.missing||[]).map(id=>kindLabel.get(id)||id);f.kitKnown=Boolean(k?.kinds?.length);
   }
   const standingCounts=standing.countStanding(Object.values(fundersOut).map(f=>f.standing));
@@ -365,6 +370,8 @@ async function directoryView(db) {
     monitored:count(f=>f.monitor.status==='monitored'),monitoredSites:sites.size,monitoredByTier:Object.fromEntries([...directory.TIERS,'normal'].map(tier=>[tier,[...sites.values()].filter(value=>value===tier).length])),
     sharedSite:count(f=>f.monitor.sharedWith),needsFix:count(f=>f.monitor.status==='needs-fix'),socialOnly:count(f=>f.monitor.status==='social-only'),noSite:count(f=>f.monitor.status==='no-site'),notScheduled:count(f=>f.monitor.status==='not-scheduled')};
   const studied=linked.filter(id=>fundersOut[id].study),studyCount=fn=>studied.filter(id=>fn(fundersOut[id].study)).length;
+  summary.monitorHealth=monitorHealth;
+  summary.conflicts=Object.values(fundersOut).filter(f=>f.check?.conflicts?.length).length;
   summary.standing={total:donors.length,counts:standingCounts,labels:standing.LABELS,next:standing.NEXT};
   summary.fit=['high','medium','low','unknown'].reduce((acc,level)=>({...acc,[level]:Object.values(fundersOut).filter(f=>f.fit.level===level).length}),{});
   summary.study={funders:studied.length,health:studyCount(x=>x.health==='yes'),treatment:studyCount(x=>x.treatment==='yes'),portal:studyCount(x=>x.channel==='portal'),openNow:studyCount(x=>x.openNow==='yes'),confirmed:studyCount(x=>x.confirmation?.confirmed),monitorUrl:count(f=>f.monitor.urlFrom==='study')};
@@ -609,6 +616,16 @@ async function api(req,res,pathName) {
     const db=await readDb(),result=checkConsistency({db,donors:await allDonorsWithUpdates(db)});
     log.info('consistency_checked',{errors:result.errors,warnings:result.warnings});
     return json(res,200,result);
+  }
+  // «تحقق الجهات»: the official-site check of every funder, its result, and the funders the directory contradicts.
+  if((pathName==='/api/funder-checks'||pathName==='/api/funder-checks.csv')&&req.method==='GET'){
+    const db=await readDb(),view=await directoryView(db),donors=await allDonorsWithUpdates(db),byDonor=directory.recordsByDonor(db);
+    const rows=donors.filter(d=>byDonor.has(String(d.id))).map(d=>funderCheck.reportRow({id:d.id,name:d['الجهة'],records:byDonor.get(String(d.id))||[],study:view.funders[d.id]?.study||null,fit:view.funders[d.id]?.fit}))
+      .sort((a,b)=>Number(b.highReady)-Number(a.highReady)||b.conflicts.length-a.conflicts.length||String(a.name).localeCompare(String(b.name),'ar'));
+    const summary=funderCheck.reportSummary(rows);
+    log.info('funder_checks_built',{...summary,format:pathName.endsWith('.csv')?'csv':'json'});
+    if(pathName.endsWith('.csv'))return send(res,200,funderCheck.reportCsv(rows),{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent('تحقق-الجهات.csv')}`,'Cache-Control':'no-store'});
+    return json(res,200,{summary,monitorHealth:view.summary.monitorHealth,rows});
   }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());

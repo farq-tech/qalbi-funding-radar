@@ -24,13 +24,14 @@ const routes = [
   ['gifts','/gifts.html','التبرعات المقيدة','heart'],
   ['board','/board.html','تقرير المجلس الشهري','document'],
   ['director','/director.html','لوحة المدير التنفيذي','chart'],
+  ['checks','/checks.html','تحقق الجهات','check'],
 ];
 // Four places to go; every older page lives under one of them as a tab.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['director','reports','board','gifts']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['director','checks','reports','board','gifts']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
@@ -448,6 +449,7 @@ function App() {
     {page==='organization'&&<OrganizationDetail {...contentProps}/>}
     {page==='application-file'&&<ApplicationFile/>}
     {page==='director'&&<DirectorView/>}
+    {page==='checks'&&<FunderChecks/>}
     {!names[page]&&!EXTRA_PAGES[page]&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
 }
@@ -481,7 +483,9 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const onSearch=e=>setSearch(e);
   useEffect(()=>{const desktop=document.getElementById('desktop-push-slot'),mobile=document.getElementById('mobile-push-slot'),query=window.matchMedia('(max-width: 840px)');const update=()=>setPushTarget(query.matches?mobile:desktop);update();query.addEventListener?.('change',update);return()=>query.removeEventListener?.('change',update);},[]);
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
-  const current=sectionOf(page),tabs=current.pages.map(routeOf).filter(Boolean);
+  // «الفرص المرصودة» is hidden until the automatic check really works (it showed «0 من 17 مصدرًا» before).
+  const monitorWorking=useMonitorHealth()?.working===true,shown=id=>id!=='opportunities'||monitorWorking||page==='opportunities';
+  const current=sectionOf(page),tabs=current.pages.filter(shown).map(routeOf).filter(Boolean);
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand/>
@@ -489,7 +493,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
       <nav className="side-nav" aria-label="القائمة الرئيسية">
         {SECTIONS.map(section=>{const first=routeOf(section.pages[0]),on=section.id===current.id;return <div key={section.id} className={`side-section${on?' is-open':''}`}>
           <a href={first[1]} className={`side-section-link${on?' active':''}`} aria-current={on&&page===section.pages[0]?'page':undefined}><Icon name={section.icon} size={19}/><span>{section.label}</span></a>
-          {on&&section.pages.length>1&&<div className="side-sub">{section.pages.map(routeOf).filter(Boolean).map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>}
+          {on&&section.pages.length>1&&<div className="side-sub">{section.pages.filter(shown).map(routeOf).filter(Boolean).map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>}
         </div>;})}
       </nav>
       <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?'عبر لوحة قلبي':'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
@@ -779,6 +783,7 @@ function FunderCard({row,dir,workspace,onSaved}){
     <div className="org-main">
       <header className="dir-head">
         <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
+        {info?.check?.conflicts?.length>0&&<p className="check-conflict" role="note"><Icon name="bell" size={14}/> تعارض بين الدليل والموقع الرسمي: {info.check.conflicts[0]}. خارج الترشيح حتى يحسمه الفريق.</p>}
         {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
         {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
         {info?.standing&&<p className={`standing-line standing-${info.standing.key}`}><b>{info.standing.label}</b><span>{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</span></p>}
@@ -1198,7 +1203,27 @@ function ManualOpportunityCard({item,needName,onEdit,onDelete,onChangeStatus,onA
     </DetailSection>
   </OppCard>;
 }
-function Opportunities({workspace,reloadWorkspace,mutate}) {
+/**
+ * Whether the automatic check really works: a non-manual source succeeded in the last 72 hours (lib/funder-check.js
+ * monitorHealth, the same rule the server uses). null while loading.
+ */
+function useMonitorHealth(){
+  const [health,setHealth]=useState(null);
+  useEffect(()=>{let active=true;api('/api/monitor/status').then(status=>{if(!active)return;const now=Date.now(),sources=(status.sources||[]).filter(s=>!s.manualOnly),recent=sources.filter(s=>s.lastSuccessAt&&now-Date.parse(s.lastSuccessAt)<=72*3600*1000);setHealth({working:recent.length>0,succeeded:recent.length,total:sources.length,running:Boolean(status.running),lastRunAt:status.lastRunAt||null});}).catch(()=>{if(active)setHealth({working:false,succeeded:0,total:0,error:true});});return()=>{active=false;};},[]);
+  return health;
+}
+function Opportunities(props) {
+  const health=useMonitorHealth(),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  if(!health)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  if(health.working)return <OpportunitiesLive {...props}/>;
+  const scan=async()=>{setBusy(true);setMessage('');try{await api('/api/monitor/refresh',{method:'POST'});setMessage('بدأ الفحص. افتح الصفحة بعد دقائق؛ تظهر الفرص حين ينجح فحص مصدر واحد على الأقل.');}catch(e){setMessage(e.message);}finally{setBusy(false);}};
+  return <><PageTitle title="الفرص المرصودة" description="الصفحة موقوفة إلى أن يعمل الفحص الآلي فعليًا."/>
+    <Notice tone="amber"><strong>لا يعرض المرصد فرصًا ولا «بابها مفتوح» الآن.</strong> لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة ({formatNumber(health.succeeded)} من {formatNumber(health.total)} مصدرًا). حين ينجح الفحص تعود الصفحة تلقائيًا.</Notice>
+    <div className="monitor-actions"><Button variant="primary" disabled={busy||health.running} onClick={scan}>{busy||health.running?'الفحص جارٍ…':'شغّل الفحص الآن'}</Button><LinkButton href="/checks.html">نتيجة تحقق الجهات من مواقعها</LinkButton></div>
+    {message&&<p className="q-muted" role="status">{message}</p>}
+  </>;
+}
+function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const [items,setItems]=useState([]),[status,setStatus]=useState(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[sourceTaskBusy,setSourceTaskBusy]=useState(''),[sourceReviewModal,setSourceReviewModal]=useState(null),[sourceReviewDate,setSourceReviewDate]=useState(''),[sourceReviewError,setSourceReviewError]=useState(''),[sourceReviewBusy,setSourceReviewBusy]=useState(false),[error,setError]=useState(''),[manualModal,setManualModal]=useState(()=>{const params=new URLSearchParams(location.search);return params.get('add')==='manual'?{status:'مرصودة',sourceName:params.get('sourceName')||'',sourceUrl:params.get('sourceUrl')||'',opportunityUrl:''}:null;}),[manualError,setManualError]=useState(''),[query,setQuery]=useState(''),[segment,setSegment]=useState(()=>location.hash==='#manual-opportunities'?'manual':'all'),[filtersOpen,setFiltersOpen]=useState(false),[manualStatus,setManualStatus]=useState(''),[windowFilter,setWindowFilter]=useState(()=>new URLSearchParams(location.search).get('window')||''),[autoKind,setAutoKind]=useState(()=>new URLSearchParams(location.search).get('kind')||'grants'),[autoFit,setAutoFit]=useState(''),[page,setPage]=useState(0),[deepLinkId]=useState(()=>location.hash.startsWith('#auto-')||location.hash.startsWith('#manual-')?location.hash.slice(1):'');
   const [verdicts,setVerdicts]=useState(null);
   const [sourceDeepLinkId,setSourceDeepLinkId]=useState(()=>new URLSearchParams(location.search).get('source')||'');
@@ -1899,12 +1924,13 @@ function TodayFocus(props){
       </div>
       <div className="focus-hero-art" aria-hidden="true"><HeartArt level={Math.min(1,(c.applications||0)/10)} size={128}/></div>
       <nav className="focus-figures" aria-label="أرقام اليوم">
-        <a href="/organizations.html?standing=apply"><b><CountUp value={c.apply}/></b><em>بابها مفتوح الآن</em></a>
+        {focus.monitorHealth?.working?<a href="/organizations.html?standing=apply"><b><CountUp value={c.apply}/></b><em>بابها مفتوح الآن</em></a>:<a href="/checks.html"><b>—</b><em>«بابها مفتوح» يظهر بعد أن يعمل الفحص الآلي</em></a>}
         <a href="/organizations.html?fit=high"><b><CountUp value={c.fitHigh}/></b><em>ملاءمتها عالية لقلبي</em></a>
         <a href="/applications.html"><b><CountUp value={c.applications}/></b><em>طلبات في المسار</em></a>
         <a href="/needs.html#qalbi-cases"><b><CountUp value={c.cases}/></b><em>حالات تنتظر دعمًا</em></a>
       </nav>
     </section>
+    {focus.conflicts>0&&<Notice tone="amber"><strong>{formatNumber(focus.conflicts)} {focus.conflicts===1?'جهة يتعارض':'جهات يتعارض'} فيها الدليل مع الموقع الرسمي.</strong> لا تدخل الترشيح حتى يحسمها الفريق. <a href="/checks.html?view=conflicts">راجع التعارضات</a></Notice>}
     <section className="focus-steps" aria-labelledby="steps-title">
       <div className="q-sec-head"><div><h2 id="steps-title">خطواتك اليوم</h2><p>مرتبة حسب الأقرب للمال: مبلغ معتمد، ثم موعد يقترب، ثم متابعة، ثم باب مفتوح.</p></div></div>
       {focus.steps.length?<ol className="step-list">{focus.steps.map((step,i)=><StepCard key={`${step.kind}-${i}`} step={step} index={i}/>)}</ol>:<Empty>لا خطوات عاجلة اليوم. راجع الجهات الأنسب لقلبي وابدأ طلبًا جديدًا. <a href="/organizations.html?fit=high">الجهات الأنسب</a></Empty>}
@@ -2099,6 +2125,32 @@ function ApplicationFile(){
 }
 
 // ---- «لوحة المدير التنفيذي»: where we stand, what threatens us, what we don't know, what to do this week.
+const CHECK_STATUS={open:'مفتوح الآن',seasonal:'موسمي',closed:'مغلق','not-stated':'غير معلن'},CHECK_YN={yes:'نعم',no:'لا',unclear:'غير واضح'};
+/** «تحقق الجهات»: the official-site check of every funder, the high-fit conditions, and directory conflicts. */
+function FunderChecks(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[view,setView]=useState(new URLSearchParams(location.search).get('view')||'all'),[q,setQ]=useState('');
+  useEffect(()=>{api('/api/funder-checks').then(setData).catch(e=>setError(e.message));},[]);
+  if(error)return <Notice tone="red">تعذّر تحميل التقرير: {error}</Notice>;
+  if(!data)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  const s=data.summary,views=[['all','الكل',s.total],['ready','تحقق شروط الملاءمة العالية',s.highReady],['conflicts','تعارض مع الدليل',s.conflicts],['failed','فشل الفحص',s.failed],['not-checked','لم يُفحص',s.notChecked]];
+  const match={all:()=>true,ready:r=>r.highReady,conflicts:r=>r.conflicts.length>0,failed:r=>r.checkStatus==='failed','not-checked':r=>r.checkStatus==='not-checked'}[view]||(()=>true);
+  const rows=data.rows.filter(match).filter(r=>!q.trim()||r.name.includes(q.trim()));
+  return <><PageTitle title="تحقق الجهات" description="نتيجة فحص كل جهة من موقعها الرسمي: هل تموّل العلاج أو الصحة، وهل تقبل جمعية مقرها الرياض، وحالة التقديم، ورابط الصفحة التي بُني عليها الحكم وتاريخه. «ملاءمة عالية» لا تظهر إلا لجهة تحقق الشروط الثلاثة، وأي تعارض مع الدليل يبقى تنبيهًا خارج الترشيح." action={<a className="button" href="/api/funder-checks.csv" download>تنزيل الجدول</a>}/>
+    <section className="q-figures" aria-label="ملخص الفحص">
+      <FigureTile value={s.checkedOk} label="فُحصت بنجاح"/><FigureTile value={s.failed} label="فشل فحصها"/><FigureTile value={s.notChecked} label="لم تُفحص بعد"/><FigureTile value={s.highReady} label="تحقق شروط الملاءمة العالية"/><FigureTile value={s.conflicts} label="تعارض مع الدليل"/>
+    </section>
+    {!data.monitorHealth?.working&&<Notice tone="amber">الفحص الآلي للمصادر لا يعمل الآن، فصفحة «الفرص المرصودة» ومؤشر «بابها مفتوح» مخفيان حتى ينجح.</Notice>}
+    <div className="filter-panel"><SearchBox value={q} onChange={setQ} placeholder="ابحث باسم الجهة"/><div className="q-chip-row" role="group" aria-label="عرض">{views.map(([id,label,n])=><button key={id} type="button" className={`q-chip ${view===id?'solid':'sand'}`} aria-pressed={view===id} onClick={()=>setView(id)}><span>{label} ({formatNumber(n)})</span></button>)}</div><span className="filter-count">{countLabel(rows.length,'جهة')}</span></div>
+    <div className="check-list">{rows.slice(0,300).map(r=><article key={r.id} className={`card check-row${r.conflicts.length?' has-conflict':''}`}>
+      <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${r.id}`}>{r.name}</a>{r.no&&<small className="q-muted">م {r.no}</small>}<Tag tone={r.checkStatus==='ok'?'green':r.checkStatus==='failed'?'red':'muted'}>{r.checkStatus==='ok'?'فُحص':r.checkStatus==='failed'?'فشل الفحص':'لم يُفحص'}</Tag>{r.highReady&&<Tag tone="green">تحقق الشروط الثلاثة</Tag>}</div>
+      <dl className="check-facts"><div><dt>تموّل العلاج أو الصحة</dt><dd>{CHECK_YN[r.funds]}</dd></div><div><dt>تقبل جمعية في الرياض</dt><dd>{CHECK_YN[r.riyadh]}</dd></div><div><dt>حالة التقديم</dt><dd>{CHECK_STATUS[r.status]}</dd></div><div><dt>تاريخ الفحص</dt><dd>{r.checkedAt?formatDate(r.checkedAt):'—'}</dd></div></dl>
+      <p className="q-muted">{r.applicationUrl&&<><a href={r.applicationUrl} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={12}/></a> · </>}{r.basisUrl?<a href={r.basisUrl} target="_blank" rel="noopener noreferrer">الصفحة التي بُني عليها الحكم <Icon name="external" size={12}/></a>:'لا صفحة رسمية'}{r.failure&&` · سبب الفشل: ${r.failure}`}</p>
+      {!r.highReady&&r.unmet.length>0&&r.checkStatus!=='not-checked'&&<p className="q-muted">ينقصها للملاءمة العالية: {r.unmet.join('، ')}</p>}
+      {r.conflicts.map((c,i)=><Notice key={i} tone="amber">تعارض: {c}</Notice>)}
+    </article>)}</div>
+    {rows.length>300&&<p className="q-muted">يظهر أول ٣٠٠؛ نزّل الجدول للقائمة كاملة.</p>}
+  </>;
+}
 function DirectorView(){
   const [d,setD]=useState(null),[error,setError]=useState('');
   useEffect(()=>{api('/api/director').then(setD).catch(e=>setError(e.message));},[]);

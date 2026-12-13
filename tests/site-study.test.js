@@ -186,7 +186,7 @@ test('API: «اليوم» returns steps, the month line, the pipeline, the calen
   assert.equal((await call('GET', '/api/focus/letter?case=nope&funder=1')).status, 404);
 });
 
-test('API: the team settles an undecided fit, the queue shrinks, and clearing it brings the evidence back', async () => {
+test('API: the team settles an undecided fit, the queue shrinks, a team «high» waits for the three conditions, and clearing it brings the evidence back', async () => {
   const before = (await call('GET', '/api/focus')).body.review;
   assert.ok(before && Number.isInteger(before.total));
   const dir = (await call('GET', '/api/directory')).body;
@@ -197,7 +197,9 @@ test('API: the team settles an undecided fit, the queue shrinks, and clearing it
   const saved = await call('PUT', `/api/donors/${id}/fit`, { level: 'high', by: 'سارة' });
   assert.equal(saved.status, 200); assert.equal(saved.body.level, 'high');
   const fit = (await call('GET', '/api/directory')).body.funders[id].fit;
-  assert.equal(fit.level, 'high'); assert.match(fit.label, /قرار الفريق/); assert.equal(fit.evidenceLevel, 'unknown'); assert.equal(fit.review.by, 'سارة');
+  // A team «high» still needs the three official-site conditions; without them it shows as medium and names what is missing.
+  assert.equal(fit.level, 'medium'); assert.equal(fit.cappedFrom, 'high'); assert.match(fit.label, /قرار الفريق/); assert.equal(fit.evidenceLevel, 'unknown'); assert.equal(fit.review.by, 'سارة'); assert.equal(fit.review.level, 'high');
+  assert.ok(fit.unmet.length > 0);
   assert.equal((await call('GET', '/api/focus')).body.review.total, before.total - 1);
   assert.equal((await call('PUT', `/api/donors/${id}/fit`, { level: 'none', by: 'سارة' })).status, 200);
   assert.equal((await call('GET', '/api/directory')).body.funders[id].fit.label, 'لا تناسب · قرار الفريق');
