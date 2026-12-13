@@ -342,6 +342,9 @@ const MANUAL_SITES = {
   'aldabbagh-foundation.com': 'شهادة الأمان في موقع الجهة لا تعمل (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا أو تواصل مع الجهة.',
   'abh.org.sa': 'موقع الجهة يمنع الفحص الآلي (robots.txt) ويحجب الطلبات الآلية. راجعه من المتصفح يدويًا.',
 };
+// Funding sources the team relies on: the national funds and platforms and the grant pages of the major foundations.
+// Their daily success rate is the monitor's health figure (target 90%).
+const PRIORITY_FIXED = new Set(['asf-calendar','asf-regular','asf-targeted','spsc-patient-safety-award','ncnp-products','saom-updates','health-endowment','health-endowment-news','sulaiman-rajhi-news','abdullah-rajhi-grants','subaie-asf-apply','ghoroos-grants','thumairi-grants','ehsan-news','ehsan-partners','awqaf-news','waqfy-entity']);
 const manualSiteReason = url => { try { return MANUAL_SITES[new URL(url).hostname.replace(/^www\./, '')] || ''; } catch { return ''; } };
 function buildSources(donors, workspace={}) {
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})})).filter(donor=>!donor.mergedInto);
@@ -364,8 +367,15 @@ function buildSources(donors, workspace={}) {
     makeSource('ghoroos-grants','غُروس (مؤسسة محمد إبراهيم السبيعي وأولاده) · بوابة المنح','https://ghoroos.sa/%d8%a8%d9%88%d8%a7%d8%a8%d8%a9-%d8%a7%d9%84%d9%85%d9%86%d8%ad/','website'),
     makeSource('thumairi-grants','مؤسسة عبدالله الثميري الأهلية · رحلة المنح','https://aat.sa/pages/%D8%B1%D8%AD%D9%84%D8%A9-%D8%A7%D9%84%D9%85%D9%86%D8%AD/','website'),
     makeSource('health-endowment-news','صندوق الوقف الصحي · أخبار برامج المنح','https://saudihef.org.sa/news','website'),
+    // National platforms (addresses opened and confirmed on 13 Dec 2026). The NCNP «تبرع» platform has no working
+    // public domain today, so it is not listed; add it here once its official address is known.
+    makeSource('ehsan-news','منصة إحسان · المركز الإعلامي','https://ehsan.sa/mediacenter','website'),
+    makeSource('ehsan-partners','منصة إحسان · شركاء الإحسان','https://ehsan.sa/partner','website'),
+    makeSource('awqaf-news','الهيئة العامة للأوقاف · الأخبار','https://awqaf.gov.sa/ar/media-center/news','website'),
+    makeSource('waqfy-entity','منصة وقفي · تسجيل جهة','https://waqfy.sa/entity','website'),
     (()=>{const source=makeSource('othaim-support','مؤسسة عبدالله العثيم الخيرية · مجالات الدعم','https://othaimcharity.sa/types/','website');source.manualOnly=true;source.manualReason='الصحة من مجالات دعم المؤسسة، ولا توجد بوابة تقديم عامة؛ التواصل عبر صفحة التواصل بملف مشروع. راجع يدويًا.';return source;})()
   ];
+  for (const source of fixed) source.priority = !source.manualOnly && PRIORITY_FIXED.has(source.id);
   const qalbiStore=makeSource('qalbi-store-projects','متجر قلبي · المنتجات المتاحة للطلب','https://qalbi-store.sa/','store-catalog');
   fixed.push(qalbiStore);
   const sourceKey = value => {
@@ -394,6 +404,8 @@ function buildSources(donors, workspace={}) {
     source.manualOnly=donor['طريقة الرصد']==='يدوي'||Boolean(siteReason);
     source.manualReason=donor['ملاحظة الرصد']||siteReason;
     if (tiered) { source.tier = siteStudy.isHealth(linked, study) ? 'health' : 'weekly'; source.donorId = donor.id; source.urlFrom = from; }
+    // Priority: a health funder whose grants or CSR page is known from the official-site study.
+    source.priority = !source.manualOnly && source.tier === 'health' && from === 'study';
     fixed.push(source);
   }
   // Press coverage (and X, when a token is set) of the national funds, platforms, CSR programs and the radar's health funders.
@@ -516,6 +528,37 @@ function touchOpportunity(state, source, link) {
 }
 let newOpportunityHandler = null;
 function setNewOpportunityHandler(handler) { newOpportunityHandler = typeof handler === 'function' ? handler : null; }
+// Daily change detection. Only sentences about grants, support or applying are compared, so a changing date, counter
+// or news ticker elsewhere on the page is not a change. A change goes to the «تحتاج تحقق» list: it is never counted
+// or alerted until a named team member approves it.
+const CHANGE_CUE = /منح|منحة|دعم|تمويل|التقديم|تقديم|طلبات|الطلبات|استقبال|بوابة|شراك|المسؤولية الاجتماعية|مسار/;
+const CHANGE_LIMIT = 300;
+function relevantSentences(html) {
+  const seen = new Set();
+  return plain(html).split(/(?<=[.!؟:])\s+|\s{2,}|\s[|•·]\s/).map(x => x.trim()).filter(x => x.length >= 12 && x.length <= 400 && CHANGE_CUE.test(x) && !seen.has(x) && seen.add(x)).slice(0, 200);
+}
+function noteChange(state, source, prior, html, links, now = new Date()) {
+  const sentences = relevantSentences(html);
+  const hash = digest(sentences.join('\n'));
+  const before = Array.isArray(prior.relevantText) ? prior.relevantText : null;
+  const previousHash = prior.relevantHash || null;
+  const previousLinks = new Set((prior.monitorLinks || []).map(link => link.url));
+  prior.relevantHash = hash;
+  prior.relevantText = sentences.slice(0, 120);
+  if (!previousHash || previousHash === hash) return null;
+  const old = new Set(before || []);
+  const added = sentences.filter(x => !old.has(x)).slice(0, 6);
+  const newLinks = (previousLinks.size ? links.filter(link => !previousLinks.has(link.url) && CHANGE_CUE.test(`${link.title} ${link.excerpt || ''}`)) : []).slice(0, 6).map(({ title, url }) => ({ title: String(title || '').slice(0, 200), url }));
+  if (!added.length && !newLinks.length) return null;
+  state.changes = state.changes && typeof state.changes === 'object' ? state.changes : {};
+  const id = digest(`${source.id}|${hash}`);
+  if (state.changes[id]) return null;
+  state.changes[id] = { id, sourceId: source.id, sourceName: source.name, url: source.url, donorId: source.donorId ?? null, priority: Boolean(source.priority), detectedAt: now.toISOString(), added: added.map(x => x.slice(0, 400)), newLinks, status: 'تحتاج تحقق' };
+  const ids = Object.values(state.changes).sort((a, b) => String(b.detectedAt).localeCompare(String(a.detectedAt))).map(x => x.id);
+  for (const extra of ids.slice(CHANGE_LIMIT)) delete state.changes[extra];
+  log.info('monitor_change_detected', { sourceId: source.id, added: added.length, newLinks: newLinks.length });
+  return state.changes[id];
+}
 function recordOpportunity(state, source, link, extra={}) {
   const text = String(link.title||'');
   const deadline = extra.noDeadline?null:extractExplicitDeadline(link.excerpt||text);
@@ -886,6 +929,7 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           if (!page.notModified) {
           const html = page.html;
           const pageLinks = linksIn(html, page.finalUrl);
+          if (source.kind === 'website' || source.kind === 'grant-list') noteChange(state, source, prior, html, candidateLinks(pageLinks));
           const knownItems = [...(prior.known||[]), ...pageLinks.map(link=>digest(`${link.url}|${link.title}`))];
           prior.known = [...new Set(knownItems)].slice(-500);
           prior.monitorLinks = candidateLinks(pageLinks).map(({title,url,excerpt})=>({title,url,excerpt})).slice(0,150);
@@ -988,6 +1032,41 @@ async function getSourceStates() {
   for(const source of list){const prior=state.sources?.[source.id]||{};out[source.id]={id:source.id,name:source.name,url:source.url,tier:source.tier||null,donorId:source.donorId??null,lastResult:prior.lastResult||null,nextDueAt:source.tier?directory.nextDueAt(source.tier,prior.lastAttemptAt,INTERVAL_MS):null,manualOnly:!!source.manualOnly,lastAttemptAt:prior.lastAttemptAt||prior.lastCheckedAt||null,lastSuccessAt:prior.lastSuccessAt||(prior.lastError?null:prior.lastCheckedAt||null),lastError:plainError(prior.lastError)||null,consecutiveFailures:Number(prior.consecutiveFailures)||0};}
   return {bySourceId:out,idForName:name=>byName.get(name)||null,intervalHours:INTERVAL_MS/3600000};
 }
+/**
+ * The source-status page: every automatic source with its last check, and the daily success rate of the priority
+ * sources (a priority source counts as a success when its last check within the past 24 hours succeeded; one not
+ * checked in that time counts as a failure, so an idle monitor never looks healthy).
+ */
+async function getSourceHealth(now = Date.now()) {
+  const [state, list] = await Promise.all([readState(), sources()]);
+  const day = 24 * 3600 * 1000;
+  const rows = list.map(source => {
+    const prior = state.sources?.[source.id] || {};
+    const lastSuccessAt = prior.lastSuccessAt || null, lastAttemptAt = prior.lastAttemptAt || prior.lastCheckedAt || null;
+    const okToday = Boolean(lastSuccessAt && now - Date.parse(lastSuccessAt) <= day && (!lastAttemptAt || Date.parse(lastSuccessAt) >= Date.parse(lastAttemptAt)));
+    const checkedToday = Boolean(lastAttemptAt && now - Date.parse(lastAttemptAt) <= day);
+    return { id: source.id, name: source.name, url: source.url, kind: source.kind, tier: source.tier || null, priority: Boolean(source.priority), manualOnly: Boolean(source.manualOnly), manualReason: source.manualOnly ? source.manualReason || '' : '', lastAttemptAt, lastSuccessAt, lastResult: source.manualOnly ? 'manual-only' : prior.lastResult || 'never-checked', error: plainError(prior.lastError) || null, consecutiveFailures: Number(prior.consecutiveFailures) || 0, okToday, checkedToday, history: (prior.checkHistory || []).slice(0, 7).map(({ at, ok, error }) => ({ at, ok, error: error ? plainError(error) : null })) };
+  });
+  const priority = rows.filter(row => row.priority);
+  const succeeded = priority.filter(row => row.okToday).length;
+  return { generatedAt: new Date(now).toISOString(), lastRunAt: state.status?.lastRunAt || null, running, priority: { total: priority.length, succeeded, checked: priority.filter(row => row.checkedToday).length, rate: priority.length ? Math.round(1000 * succeeded / priority.length) / 10 : 0, target: 90 }, all: { total: rows.filter(row => !row.manualOnly).length, succeeded: rows.filter(row => !row.manualOnly && row.okToday).length, manual: rows.filter(row => row.manualOnly).length }, sources: rows };
+}
+/** Changes detected on source pages, newest first. */
+async function getChanges() {
+  const state = await readState();
+  return Object.values(state.changes || {}).sort((a, b) => String(b.detectedAt).localeCompare(String(a.detectedAt)));
+}
+/** Records a team decision on a detected change: approved (with the opportunity it became) or dismissed. */
+async function decideChange(id, { decision, by, note = '', opportunityId = '' }) {
+  if (running || restoring) throw Object.assign(new Error('الفحص الآلي جارٍ الآن. أعد المحاولة بعد انتهائه.'), { status: 409 });
+  const state = await readState();
+  const change = state.changes?.[id];
+  if (!change) return null;
+  if (change.status !== 'تحتاج تحقق') throw Object.assign(new Error(`سبق البت في هذا التغيير (${change.status}).`), { status: 409 });
+  Object.assign(change, { status: decision === 'approve' ? 'معتمد' : 'مستبعد', decidedBy: by, decidedAt: new Date().toISOString(), note: String(note || '').slice(0, 500), opportunityId: opportunityId || null });
+  await writeState(state);
+  return change;
+}
 function isRunning() { return running; }
 async function getBackupData() { return readState(); }
 async function restoreBackupData(snapshot,applyWorkspace=async()=>{}) {
@@ -1026,5 +1105,5 @@ async function getStatus() {
     directory:directoryHealth,
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,isRunning,scheduleRetries,
-  _test:{candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
+module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
+  _test:{noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

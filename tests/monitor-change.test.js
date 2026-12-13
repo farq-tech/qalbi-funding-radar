@@ -1,0 +1,60 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qalbi-change-'));
+process.env.LOG_SILENT = '1';
+process.env.MONITOR_DISABLED = '1';
+const monitor = require('../monitor');
+const siteStudy = require('../lib/site-study');
+const t = monitor._test;
+
+const page = body => `<html><body><nav>الرئيسية</nav><main>${body}</main><footer>جميع الحقوق محفوظة 2026</footer></body></html>`;
+const source = { id: 'donor-9', name: 'مؤسسة تجريبية', url: 'https://example.org/grants', priority: true, donorId: 9 };
+
+test('the first check only sets a baseline: no change is reported', () => {
+  const state = {}, prior = {};
+  assert.equal(t.noteChange(state, source, prior, page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p>'), []), null);
+  assert.ok(prior.relevantHash);
+  assert.equal(Object.keys(state.changes || {}).length, 0);
+});
+
+test('a page whose unrelated text changes (date, counter) is not a change', () => {
+  const state = {}, prior = {};
+  t.noteChange(state, source, prior, page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p><p>عدد الزوار 1200</p>'), []);
+  assert.equal(t.noteChange(state, source, prior, page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p><p>عدد الزوار 1350</p>'), []), null);
+});
+
+test('new grant text goes to «تحتاج تحقق» with the source, date and the new sentence; repeated runs do not duplicate it', () => {
+  const state = {}, prior = { monitorLinks: [{ title: 'من نحن', url: 'https://example.org/about' }] };
+  t.noteChange(state, source, prior, page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p>'), []);
+  const links = [{ title: 'من نحن', url: 'https://example.org/about' }, { title: 'فتح باب التقديم على منح 2027', url: 'https://example.org/grants/2027' }];
+  const change = t.noteChange(state, source, prior, page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p><p>تعلن المؤسسة فتح باب التقديم على المنح الصحية لعام 2027.</p>'), links);
+  assert.ok(change);
+  assert.equal(change.status, 'تحتاج تحقق');
+  assert.equal(change.sourceName, 'مؤسسة تجريبية');
+  assert.equal(change.url, 'https://example.org/grants');
+  assert.ok(change.detectedAt);
+  assert.ok(change.priority);
+  assert.deepEqual(change.added, ['تعلن المؤسسة فتح باب التقديم على المنح الصحية لعام 2027.']);
+  assert.deepEqual(change.newLinks.map(l => l.url), ['https://example.org/grants/2027']);
+  assert.equal(Object.keys(state.changes).length, 1);
+});
+
+test('national platforms and fund pages are priority sources; manual sources never are', () => {
+  const list = monitor.buildSources([], {});
+  const byId = Object.fromEntries(list.map(s => [s.id, s]));
+  for (const id of ['asf-calendar', 'ehsan-news', 'ehsan-partners', 'awqaf-news', 'waqfy-entity', 'health-endowment']) assert.equal(byId[id]?.priority, true, id);
+  assert.equal(byId['othaim-support'].priority, false);
+  assert.equal(byId['news-watch'].priority, undefined);
+});
+
+test('a verified grants page from the official-site check is watched instead of the home page', () => {
+  const study = siteStudy.normalizeStudy({ no: '1', name: 'س', check_status: 'ok', basis_url: 'https://example.org/grants', application_url: 'https://portal.example.org/apply', checked_at: '2026-12-13' });
+  assert.equal(study.monitorUrl, 'https://example.org/grants');
+  const failed = siteStudy.normalizeStudy({ no: '1', name: 'س', check_status: 'failed', basis_url: 'https://example.org/grants', checked_at: '2026-12-13' });
+  assert.equal(failed.monitorUrl, null);
+});

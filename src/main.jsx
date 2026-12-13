@@ -25,11 +25,13 @@ const routes = [
   ['board','/board.html','تقرير المجلس الشهري','document'],
   ['director','/director.html','لوحة المدير التنفيذي','chart'],
   ['checks','/checks.html','تحقق الجهات','check'],
+  ['review','/review.html','تحتاج تحقق','check'],
+  ['sources','/sources.html','حالة المصادر','radar'],
 ];
 // Four places to go; every older page lives under one of them as a tab.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
-  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','partners','organization']},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','review','opportunities','sources','partners','organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file']},
   {id:'reports',label:'التقارير',icon:'chart',pages:['director','checks','reports','board','gifts']},
 ];
@@ -173,7 +175,7 @@ function normalizeVisibleText(value) {
 }
 const formatNumber=value=>new Intl.NumberFormat('en-US',{numberingSystem:'latn'}).format(value);
 // Arabic counted nouns: [singular (0 and 1), dual, plural (3–10), accusative singular (11+)].
-const COUNT_FORMS={منحة:['منحة','منحتان','منح','منحة'],جهة:['جهة','جهتان','جهات','جهة'],نافذة:['نافذة','نافذتان','نوافذ','نافذة'],فرصة:['فرصة','فرصتان','فرص','فرصة'],طلب:['طلب','طلبان','طلبات','طلبًا'],مهمة:['مهمة','مهمتان','مهام','مهمة'],سجل:['سجل','سجلان','سجلات','سجلًا'],تبرع:['تبرع','تبرعان','تبرعات','تبرعًا']};
+const COUNT_FORMS={مصدر:['مصدر','مصدران','مصادر','مصدرًا'],منحة:['منحة','منحتان','منح','منحة'],جهة:['جهة','جهتان','جهات','جهة'],نافذة:['نافذة','نافذتان','نوافذ','نافذة'],فرصة:['فرصة','فرصتان','فرص','فرصة'],طلب:['طلب','طلبان','طلبات','طلبًا'],مهمة:['مهمة','مهمتان','مهام','مهمة'],سجل:['سجل','سجلان','سجلات','سجلًا'],تبرع:['تبرع','تبرعان','تبرعات','تبرعًا']};
 function countLabel(n,noun) { const [one,two,few,many]=COUNT_FORMS[noun]||[noun,noun,noun,noun],value=Number(n)||0;if(value===2)return two;const mod=value%100;return `${formatNumber(value)} ${value<=1?one:mod>=3&&mod<=10?few:many}`; }
 function compactDisplay(value,max=92) { const clean=String(value||'').replace(/\s+/g,' ').trim();return clean.length>max?`${clean.slice(0,max-1).trimEnd()}…`:clean; }
 function removeRepeatedRuns(value) { const words=String(value||'').split(/\s+/).filter(Boolean),seen=new Map();for(let i=0;i<=words.length-12;i++){const key=words.slice(i,i+10).join(' '),previous=seen.get(key);if(previous!==undefined){let length=10;while(previous+length<words.length&&i+length<words.length&&words[previous+length]===words[i+length])length++;if(length>=16){words.splice(i,length);seen.clear();i=-1;continue;}}else seen.set(key,i);}return words.join(' '); }
@@ -450,6 +452,8 @@ function App() {
     {page==='application-file'&&<ApplicationFile/>}
     {page==='director'&&<DirectorView/>}
     {page==='checks'&&<FunderChecks/>}
+    {page==='review'&&<ReviewQueue/>}
+    {page==='sources'&&<SourceStatus/>}
     {!names[page]&&!EXTRA_PAGES[page]&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
   </Shell>;
 }
@@ -2149,6 +2153,80 @@ function FunderChecks(){
       {r.conflicts.map((c,i)=><Notice key={i} tone="amber">تعارض: {c}</Notice>)}
     </article>)}</div>
     {rows.length>300&&<p className="q-muted">يظهر أول ٣٠٠؛ نزّل الجدول للقائمة كاملة.</p>}
+  </>;
+}
+
+// ---- «تحتاج تحقق»: what the monitor detected, waiting for a named team member. Nothing here is counted or alerted.
+const REVIEW_NAME_KEY='qalbi-reviewer-name';
+function ChangeDecision({change,onDone}){
+  const [mode,setMode]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [form,setForm]=useState({title:change.newLinks?.[0]?.title||'',opportunityUrl:change.newLinks?.[0]?.url||change.url,windowStatus:'',deadline:'',by:localStorage.getItem(REVIEW_NAME_KEY)||'',note:''});
+  const set=k=>e=>setForm(f=>({...f,[k]:e.target.value}));
+  const submit=async decision=>{setBusy(true);setError('');try{localStorage.setItem(REVIEW_NAME_KEY,form.by);await api(`/api/monitor/changes/${change.id}`,{method:'POST',body:JSON.stringify({...form,decision})});onDone();}catch(e){setError(e.message);}finally{setBusy(false);}};
+  if(!mode)return <div className="q-chip-row"><Button variant="primary" onClick={()=>setMode('approve')}>اعتمد كفرصة</Button><Button onClick={()=>setMode('dismiss')}>استبعد</Button><a className="button secondary" href={change.url} target="_blank" rel="noopener noreferrer">افتح المصدر <Icon name="external" size={12}/></a></div>;
+  return <form className="review-form" onSubmit={e=>{e.preventDefault();submit(mode);}}>
+    {mode==='approve'&&<>
+      <label>عنوان الفرصة كما في المصدر<input required value={form.title} onChange={set('title')}/></label>
+      <label>رابط الفرصة في المصدر الرسمي<input required type="url" dir="ltr" value={form.opportunityUrl} onChange={set('opportunityUrl')}/></label>
+      <label>حالة التقديم كما يعلنها المصدر<select required value={form.windowStatus} onChange={set('windowStatus')}><option value="">اختر</option><option>مفتوح</option><option>موسمي</option><option>مغلق</option></select></label>
+      <label>الموعد النهائي (إن كان معلنًا)<input type="date" value={form.deadline} onChange={set('deadline')}/></label>
+    </>}
+    {mode==='dismiss'&&<label>سبب الاستبعاد<input value={form.note} onChange={set('note')} placeholder="مثال: خبر عام لا يتضمن فرصة"/></label>}
+    <label>اسم من راجع المصدر<input required value={form.by} onChange={set('by')}/></label>
+    {error&&<Notice tone="red">{error}</Notice>}
+    <div className="q-chip-row"><Button variant="primary" type="submit" disabled={busy}>{busy?'جارٍ الحفظ…':mode==='approve'?'اعتمد':'استبعد'}</Button><Button type="button" onClick={()=>setMode('')}>إلغاء</Button></div>
+  </form>;
+}
+function ReviewQueue(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[tick,setTick]=useState(0);
+  useEffect(()=>{api('/api/review').then(setData).catch(e=>setError(e.message));},[tick]);
+  if(error)return <Notice tone="red">تعذّر تحميل القائمة: {error}</Notice>;
+  if(!data)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  return <><PageTitle title="تحتاج تحقق" description="كل ما رصده الفحص الآلي من فرص أو تغييرات في صفحات الجهات يبقى هنا. لا يُحسب في «مفتوح الآن» ولا يرسل تنبيهًا حتى يفتح أحد الفريق المصدر الرسمي ويعتمده باسمه."/>
+    <section className="q-figures" aria-label="ملخص"><FigureTile value={data.changes.length} label="تغيير في صفحة جهة"/><FigureTile value={data.opportunities.length} label="فرصة مرصودة لم تُعتمد"/><FigureTile value={data.decided.length} label="قرار سابق"/></section>
+    <h2 className="q-section-title">تغييرات في صفحات الجهات</h2>
+    {data.changes.length?<div className="check-list">{data.changes.map(c=><article key={c.id} className="card check-row">
+      <div className="dir-title-row"><strong>{c.sourceName}</strong>{c.priority&&<Tag tone="green">مصدر أولوية</Tag>}<small className="q-muted">رُصد {formatDate(c.detectedAt)}</small></div>
+      {c.added?.length>0&&<><p className="q-muted">نص جديد في الصفحة:</p><ul className="change-added">{c.added.map((t,i)=><li key={i}>{t}</li>)}</ul></>}
+      {c.newLinks?.length>0&&<p className="q-muted">روابط جديدة: {c.newLinks.map((l,i)=><span key={i}>{i>0&&' · '}<a href={l.url} target="_blank" rel="noopener noreferrer">{l.title||l.url}</a></span>)}</p>}
+      <ChangeDecision change={c} onDone={()=>setTick(t=>t+1)}/>
+    </article>)}</div>:<p className="q-muted">لا تغييرات بانتظار المراجعة. يُقارن الفحص اليومي نصوص المنح والتقديم في كل صفحة بآخر فحص لها.</p>}
+    <h2 className="q-section-title">فرص رصدها الفحص الآلي</h2>
+    {data.opportunities.length?<div className="check-list">{data.opportunities.map(o=><article key={o.id} className="card check-row">
+      <div className="dir-title-row"><strong>{o.title}</strong><small className="q-muted">{o.sourceName} · أول ظهور {formatDate(o.firstSeen)}</small></div>
+      {o.excerpt&&<p className="q-muted">{o.excerpt}</p>}
+      <p className="q-muted">الحالة المستنتجة آليًا: {o.detectedWindowStatus||'يحتاج تحقق'} · الموعد: {o.deadline?formatDate(o.deadline):'غير معلن'}</p>
+      <div className="q-chip-row"><a className="button primary" href={`/opportunities.html#auto-${encodeURIComponent(o.id)}`}>راجعها واعتمدها</a><a className="button secondary" href={o.opportunityUrl||o.sourceUrl} target="_blank" rel="noopener noreferrer">المصدر <Icon name="external" size={12}/></a></div>
+    </article>)}</div>:<p className="q-muted">لا فرص مرصودة بانتظار الاعتماد.</p>}
+    {data.decided.length>0&&<details className="q-howto"><summary><b>قرارات سابقة ({formatNumber(data.decided.length)})</b></summary><ul>{data.decided.map(c=><li key={c.id}>{c.sourceName}: {c.status} — {c.decidedBy} في {formatDate(c.decidedAt)}{c.note?` (${c.note})`:''}</li>)}</ul></details>}
+  </>;
+}
+// ---- Source status: last check of every automatic source and the priority sources' daily success rate.
+const SOURCE_RESULT={success:'نجح','error':'فشل','blocked-by-robots':'الموقع يمنع الفحص الآلي','never-checked':'لم يُفحص بعد','manual-only':'مراجعة يدوية'};
+function SourceStatus(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[view,setView]=useState('priority'),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
+  const load=()=>api('/api/monitor/sources').then(setData).catch(e=>setError(e.message));
+  useEffect(()=>{load();},[]);
+  const run=async()=>{setBusy(true);setMsg('');try{const r=await api('/api/monitor/refresh',{method:'POST'});setMsg(r.message||'بدأ الفحص. حدّث الصفحة بعد دقائق.');}catch(e){setMsg(e.message);}finally{setBusy(false);}};
+  if(error)return <Notice tone="red">تعذّر تحميل حالة المصادر: {error}</Notice>;
+  if(!data)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  const p=data.priority,rows=data.sources.filter(r=>view==='priority'?r.priority:view==='failed'?!r.manualOnly&&!r.okToday:view==='manual'?r.manualOnly:true);
+  return <><PageTitle title="حالة المصادر" description="آخر فحص لكل مصدر يتابعه المرصد. مصادر الأولوية هي الصناديق والمنصات الوطنية وصفحات المنح الموثقة للجهات الصحية؛ يُحسب المصدر ناجحًا اليوم إذا نجح آخر فحص له خلال ٢٤ ساعة، والمصدر الذي لم يُفحص يُحسب فاشلًا." action={<Button variant="primary" onClick={run} disabled={busy||data.running}>{data.running?'الفحص جارٍ…':busy?'جارٍ البدء…':'شغّل الفحص الآن'}</Button>}/>
+    {msg&&<Notice tone="teal">{msg}</Notice>}
+    <section className="q-figures" aria-label="ملخص">
+      <FigureTile value={p.rate} unit="٪" label={`نجاح مصادر الأولوية اليوم (الهدف ${formatNumber(p.target)}٪)`}/>
+      <FigureTile value={p.succeeded} label={`من ${formatNumber(p.total)} مصدر أولوية نجح فحصه`}/>
+      <FigureTile value={data.all.succeeded} label={`من ${formatNumber(data.all.total)} مصدرًا آليًا نجح اليوم`}/>
+      <FigureTile value={data.all.manual} label="مصدر للمراجعة اليدوية"/>
+    </section>
+    {p.rate<p.target&&<Notice tone="amber">نسبة نجاح مصادر الأولوية اليوم {formatNumber(p.rate)}٪، أقل من الهدف {formatNumber(p.target)}٪. راجع المصادر الفاشلة أدناه.</Notice>}
+    <p className="q-muted">آخر جولة فحص: {data.lastRunAt?formatDate(data.lastRunAt):'لم تُشغَّل بعد'}</p>
+    <div className="filter-panel"><div className="q-chip-row" role="group" aria-label="عرض">{[['priority','مصادر الأولوية'],['failed','لم تنجح اليوم'],['manual','يدوية'],['all','الكل']].map(([id,label])=><button key={id} type="button" className={`q-chip ${view===id?'solid':'sand'}`} aria-pressed={view===id} onClick={()=>setView(id)}><span>{label}</span></button>)}</div><span className="filter-count">{countLabel(rows.length,'مصدر')}</span></div>
+    <div className="check-list">{rows.slice(0,300).map(r=><article key={r.id} className={`card check-row${!r.manualOnly&&!r.okToday?' has-conflict':''}`}>
+      <div className="dir-title-row"><a className="org-name" href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a>{r.priority&&<Tag tone="green">أولوية</Tag>}<Tag tone={r.manualOnly?'muted':r.okToday?'green':'red'}>{r.manualOnly?'يدوي':r.okToday?'نجح اليوم':SOURCE_RESULT[r.lastResult]||'فشل'}</Tag></div>
+      <dl className="check-facts"><div><dt>آخر محاولة</dt><dd>{r.lastAttemptAt?formatDate(r.lastAttemptAt):'—'}</dd></div><div><dt>آخر نجاح</dt><dd>{r.lastSuccessAt?formatDate(r.lastSuccessAt):'—'}</dd></div><div><dt>إخفاقات متتالية</dt><dd>{formatNumber(r.consecutiveFailures)}</dd></div></dl>
+      {(r.error||r.manualReason)&&<p className="q-muted">{r.manualReason||r.error}</p>}
+    </article>)}</div>
   </>;
 }
 function DirectorView(){

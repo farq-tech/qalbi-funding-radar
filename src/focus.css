@@ -344,3 +344,7 @@
 .check-facts dt{font-size:12px;opacity:.75}
 .check-facts dd{margin:2px 0 0;font-weight:600}
 .check-conflict{margin:6px 0 0;font-size:13px;color:var(--amber-ink,#8a5a00);display:flex;gap:6px;align-items:flex-start}
+.change-added{margin:4px 0 10px;padding-inline-start:18px;font-size:.92rem;line-height:1.7}
+.review-form{display:grid;gap:10px;margin-top:8px;max-width:560px}
+.review-form label{display:grid;gap:4px;font-size:.9rem}
+.review-form input,.review-form select{min-height:44px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:10px;font:inherit;background:var(--surface,#fff);color:inherit}
