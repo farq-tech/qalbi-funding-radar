@@ -117,7 +117,7 @@ test('monitor: directory funders get tiers and a directory run fetches at most t
     url = String(url);
     if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
     fetched.push(url);
-    return new Response('<html><body><a href="/about">من نحن</a></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(`<html><body><p>${'صفحة جهة مانحة تجريبية فيها نص كافٍ ليُقرأ كمحتوى حقيقي وليس صفحة محجوبة. '.repeat(3)}</p><a href="/about">من نحن</a></body></html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
   };
   try {
     const statusBefore = (await monitor._test.readState()).status;

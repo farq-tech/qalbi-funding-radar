@@ -206,6 +206,54 @@ test('integrity, activity, opportunities and monitor status endpoints respond', 
   assert.ok('failedSourceCount' in status.body);
 });
 
+test('review item 35: 1,500 activity lines and a backup restore leave the full history in the append-only log', async () => {
+  const ws = require('../lib/workspace');
+  const { store } = require('../lib/store');
+  const before = (await store().readEvents({ limit: 1 })).total;
+  const backup = (await call('GET', '/api/backup')).body;
+  for (let i = 0; i < 15; i++) {
+    await app.mutateDb(db => { for (let j = 0; j < 100; j++) ws.addActivity(db, { type: 'task', id: `t-${i}-${j}`, action: 'update', summary: `سطر ${i * 100 + j}` }); });
+  }
+  assert.equal((await app.readDb()).activity.length, 1000, 'the workspace keeps only its window');
+  assert.equal((await store().readEvents({ limit: 1 })).total, before + 1500);
+  const restored = await call('POST', '/api/backups/import', { backup, confirm: true });
+  assert.equal(restored.body.restored, true);
+  const after = await store().readEvents({ limit: 2000 });
+  assert.equal(after.total, before + 1501, 'nothing removed, one «restore» line added');
+  assert.equal(after.events[0].action, 'restore');
+  assert.ok(after.events.some(e => e.summary === 'سطر 0'), 'the oldest of the 1,500 is still there');
+  const one = (await call('GET', '/api/activity?ref=t-3-7')).body;
+  assert.equal(one.length, 1);
+  assert.equal(one[0].summary, 'سطر 307');
+  assert.equal((await call('GET', '/api/activity?type=backup')).body[0].action, 'restore');
+  const ops = (await call('GET', '/api/operations')).body;
+  assert.equal(ops.counts.activity, before + 1501);
+  // Pending lines never land in the saved document.
+  assert.ok(!fs.readFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), 'utf8').includes('pendingEvents'));
+});
+
+test('review item 36: «لا يناسبنا» needs a reason, is kept with it, and leaves the open count', async () => {
+  const id = 'abcdef0123456789abcd';
+  const url = `/api/opportunity-applications/${id}`;
+  const base36 = { windowStatus: 'يحتاج تحقق', date: '', nextFollowup: '', teamDeadline: '' };
+  // The reason is optional: dismissing without one is accepted.
+  const noReason = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: ' ' });
+  assert.equal(noReason.status, 200);
+  assert.equal(noReason.body.dismissReason, '');
+  const ok = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: 'خارج منطقة الرياض' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.dismissReason, 'خارج منطقة الرياض');
+  const ws = (await call('GET', '/api/workspace')).body;
+  assert.equal(ws.opportunityApplications[id].status, 'لا يناسبنا');
+  const line = (await call('GET', `/api/activity?ref=${id}`)).body[0];
+  assert.equal(line.action, 'dismiss');
+  assert.match(line.summary, /خارج منطقة الرياض/);
+  // Moving it back clears the reason; the history keeps both.
+  const back = await call('PUT', url, { ...base36, status: 'يحتاج تحقق' });
+  assert.equal(back.body.dismissReason, '');
+  assert.ok(back.body.history.some(h => h.changes.dismissReason));
+});
+
 test('backup import previews first, restores after a safety backup', async () => {
   const backup = (await call('GET', '/api/backup')).body;
   const preview = await call('POST', '/api/backups/import', { backup });
@@ -239,6 +287,54 @@ test('profile facts, answers and impact are validated and saved', async () => {
   assert.equal(answer.body.status, 'معتمد');
   assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50' })).status, 400);
   assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50', unit: 'مستفيد', source: 'سجل الجمعية', checkedAt: '2026-12-07' })).status, 201);
+});
+
+test('review item 37: a backup carries the attached files, checks out, restores a lost file, and can go to a bucket', async () => {
+  const http = require('node:http');
+  const created = await call('POST', '/api/documents', { category: 'السجل التجاري', displayName: 'شهادة اختبار للنسخ', status: 'قيد التحديث' });
+  const id = created.body.id;
+  const up = await fetch(`${base}/api/documents/${id}/file`, { method: 'POST', headers: { cookie, 'x-file-name': encodeURIComponent('شهادة.pdf') }, body: '%PDF-1.4 backup test' });
+  const stored = (await up.json()).file.stored;
+  // A stand-in S3 bucket on this machine: keeps what is PUT, returns it on GET, checks the request is signed.
+  const bucket = new Map();
+  const s3 = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      if (!/^AWS4-HMAC-SHA256 Credential=test-key\/\d{8}\/auto\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/.test(req.headers.authorization || '')) { res.writeHead(403); return res.end(); }
+      if (req.method === 'PUT') { bucket.set(req.url, Buffer.concat(chunks)); res.writeHead(200); return res.end(); }
+      if (bucket.has(req.url)) { res.writeHead(200); return res.end(bucket.get(req.url)); }
+      res.writeHead(404); res.end();
+    });
+  });
+  await new Promise(r => s3.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, { BACKUP_S3_ENDPOINT: `http://127.0.0.1:${s3.address().port}`, BACKUP_S3_BUCKET: 'qalbi-test', BACKUP_S3_ACCESS_KEY_ID: 'test-key', BACKUP_S3_SECRET_ACCESS_KEY: 'test-secret' });
+  try {
+    const result = await app.createBackup({ force: true });
+    const bytes = fs.readFileSync(path.join(DATA_DIR, 'backups', result.name));
+    const check = app.verifyBackupBytes(bytes);
+    assert.equal(check.ok, true);
+    assert.ok(check.files >= 1);
+    const offsite = require('../lib/offsite');
+    await offsite.upload(result.name, bytes);
+    assert.ok(bucket.has(`/qalbi-test/radar-backups/${result.name}`));
+    const copy = await offsite.download(result.name);
+    assert.equal(app.verifyBackupBytes(copy).ok, true, 'the copy in the bucket restores');
+    // A damaged file inside a backup is caught.
+    const parsed = JSON.parse(zlib.gunzipSync(bytes));
+    parsed.files[stored].data = Buffer.from('changed').toString('base64');
+    assert.deepEqual(app.verifyBackupBytes(zlib.gzipSync(JSON.stringify(parsed))).problems, [`file:${stored}`]);
+    // The volume loses the file; restoring the backup brings it back.
+    fs.unlinkSync(path.join(DATA_DIR, 'files', stored));
+    const good = JSON.parse(zlib.gunzipSync(bytes));
+    const restored = await call('POST', '/api/backups/import', { backup: good, confirm: true });
+    assert.equal(restored.body.restored, true);
+    assert.ok(restored.body.filesRestored >= 1);
+    assert.equal(fs.readFileSync(path.join(DATA_DIR, 'files', stored), 'utf8'), '%PDF-1.4 backup test');
+  } finally {
+    for (const k of ['BACKUP_S3_ENDPOINT', 'BACKUP_S3_BUCKET', 'BACKUP_S3_ACCESS_KEY_ID', 'BACKUP_S3_SECRET_ACCESS_KEY']) delete process.env[k];
+    s3.close();
+  }
 });
 
 test('a document file is uploaded once, downloaded, and counts as the document link', async () => {
@@ -445,4 +541,20 @@ test('page timing: numbers and page/API names only are logged; anything else is 
   assert.deepEqual({ page: timing.page, ttfb: timing.ttfb, ready: timing.ready, slowestApi: timing.slowestApi, apis: timing.apis, mobile: timing.mobile }, { page: 'home', ttfb: 120, ready: 2400, slowestApi: { path: '/api/donors', ms: 1900 }, apis: 2, mobile: true });
   assert.ok(!lines.join('\n').includes('لا يُسجل') && !lines.join('\n').includes('سر'), 'no content or query is logged');
   assert.ok(lines.some(l => l.includes('"api_read"') && l.includes('/api/focus')), 'reads are timed');
+});
+
+test('review item 12: saving a form opened before someone else saved is refused, never overwrites their change', async () => {
+  const created = await call('POST', '/api/tasks', { title: 'مهمة اختبار التزامن' });
+  assert.equal(created.status, 201);
+  const opened = created.body.updatedAt;
+  await new Promise(r => setTimeout(r, 5));
+  const first = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'أ', baseUpdatedAt: opened });
+  assert.equal(first.status, 200);
+  const second = await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'ب', baseUpdatedAt: opened });
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /شخص آخر/);
+  const task = (await call('GET', '/api/workspace')).body.tasks.find(t => t.id === created.body.id);
+  assert.equal(task.owner, 'أ');
+  // A caller that sends no baseUpdatedAt (older screens, scripts) keeps working as before.
+  assert.equal((await call('PUT', `/api/tasks/${created.body.id}`, { title: 'مهمة اختبار التزامن', owner: 'ج' })).status, 200);
 });

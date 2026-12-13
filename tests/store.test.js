@@ -50,6 +50,30 @@ test('postgres store imports the volume file once and never overwrites newer dat
   }
 });
 
+test('review item 35: the Postgres activity log only grows; a line cannot be changed or removed', { skip: !url }, async () => {
+  const { Client } = require('pg');
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  await admin.query('DROP TABLE IF EXISTS radar_events CASCADE');
+  const s = createStore({ dataDir: tempDir(), databaseUrl: url });
+  try {
+    await s.appendEvents([{ at: '2026-12-01T10:00:00.000Z', by: 'أ', type: 'task', id: 'x1', action: 'create', summary: 'أول' }]);
+    await s.appendEvents([{ at: '2026-12-01T11:00:00.000Z', by: 'ب', type: 'need', id: 'x2', action: 'update', summary: 'ثانٍ' }]);
+    const all = await s.readEvents();
+    assert.equal(all.total, 2);
+    assert.equal(all.events[0].summary, 'ثانٍ', 'newest first');
+    assert.equal((await s.readEvents({ by: 'أ' })).events.length, 1);
+    assert.equal((await s.readEvents({ ref: 'x2' })).events[0].by, 'ب');
+    await assert.rejects(admin.query('DELETE FROM radar_events'), /append-only/);
+    await assert.rejects(admin.query(`UPDATE radar_events SET event='{}'`), /append-only/);
+    assert.equal((await s.readEvents()).total, 2);
+  } finally {
+    await s.close();
+    await admin.query('DROP TABLE IF EXISTS radar_events CASCADE');
+    await admin.end();
+  }
+});
+
 test('an unreachable database gives the team a plain Arabic 503, never the driver message', async () => {
   const dir = tempDir();
   process.env.LOG_SILENT = '1';
@@ -59,4 +83,48 @@ test('an unreachable database gives the team a plain Arabic 503, never the drive
   }
   await s.close();
   fs.rmSync(dir, { recursive: true });
+});
+
+test('postgres store: two processes writing the same document never lose a write silently (review item 13)', { skip: !url }, async () => {
+  const { Client } = require('pg');
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  await admin.query('DROP TABLE IF EXISTS radar_documents');
+  const dir = tempDir();
+  process.env.LOG_SILENT = '1';
+  const oldInstance = createStore({ dataDir: dir, databaseUrl: url });
+  const newInstance = createStore({ dataDir: dir, databaseUrl: url });
+  try {
+    // Both start from nothing; the first insert wins and the second is told, not silently dropped.
+    assert.equal(await oldInstance.readRaw('workspace'), null);
+    assert.equal(await newInstance.readRaw('workspace'), null);
+    await oldInstance.writeRaw('workspace', JSON.stringify({ needs: ['a'] }));
+    await assert.rejects(newInstance.writeRaw('workspace', JSON.stringify({ needs: ['b'] })), e => e.code === 'STORE_CONFLICT' && e.status === 409);
+    // After the conflict the next read goes to the database (no stale cache) and a write on top of it succeeds.
+    const fresh = JSON.parse(await newInstance.readRaw('workspace'));
+    assert.deepEqual(fresh, { needs: ['a'] });
+    await newInstance.writeRaw('workspace', JSON.stringify({ needs: [...fresh.needs, 'b'] }));
+    // The old instance still holds the older revision: its write is refused, and the newer data stays.
+    await assert.rejects(oldInstance.writeRaw('workspace', JSON.stringify({ needs: ['a', 'stale'] })), e => e.code === 'STORE_CONFLICT');
+    const row = (await admin.query("SELECT value, rev FROM radar_documents WHERE key='workspace'")).rows[0];
+    assert.deepEqual(row.value, { needs: ['a', 'b'] });
+    assert.equal(Number(row.rev), 1);
+    // A forced write (a restore) always lands.
+    await oldInstance.writeRaw('workspace', JSON.stringify({ needs: ['restored'] }), { force: true });
+    assert.deepEqual((await admin.query("SELECT value FROM radar_documents WHERE key='workspace'")).rows[0].value, { needs: ['restored'] });
+    // Only one process runs a locked job at a time; the other is told by an undefined result.
+    let release;
+    const held = oldInstance.withLock('radar-monitor-scan', () => new Promise(resolve => { release = () => resolve(true); }));
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal(await newInstance.withLock('radar-monitor-scan', async () => true), undefined);
+    release();
+    assert.equal(await held, true);
+    assert.equal(await newInstance.withLock('radar-monitor-scan', async () => true), true);
+  } finally {
+    await oldInstance.close();
+    await newInstance.close();
+    await admin.query('DROP TABLE IF EXISTS radar_documents');
+    await admin.end();
+    fs.rmSync(dir, { recursive: true });
+  }
 });

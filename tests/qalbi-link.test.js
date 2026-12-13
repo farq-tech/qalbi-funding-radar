@@ -221,6 +221,10 @@ test('cases pull creates needs, updates them without overwriting team fields, re
   assert.equal((await needByCode('QC-102')).qalbi.state, 'closed');
   const activity = (await app.readDb()).activity.filter(a => a.action === 'qalbi-stage');
   assert.equal(activity.length, 2);
+  // Review item 38: the amount that moved is named, with before and after.
+  const moved = (await app.readDb()).activity.filter(a => a.action === 'qalbi-update' && a.id === need.id);
+  assert.equal(moved.length, 1);
+  assert.match(moved[0].summary, /المجموع \(.+ ← 50,000\)/);
 
   fake.cases = [caseItem('QC-101', { stage: 'funded' }), caseItem('QC-103')];
   await call('POST', '/api/qalbi/refresh');
@@ -617,4 +621,84 @@ test('operations: the log names who did what, each request shows its path, and a
   assert.equal(m.status, 'مرصودة');
   assert.ok(late.id);
   assert.ok(!ops.missed.items.some(x => x.title === 'مؤسسة المتابعة'), 'a request already sent is never missed');
+});
+
+test('review items 1–3: full backup is admin-only, unknown Qalbi roles open nothing, production closes when the link is off', async () => {
+  linkOn();
+  const viewer = await sessionAs('radar_oversight', 'متابع تجريبي');
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  assert.equal((await callAs(viewer, 'GET', '/api/backup')).status, 403, 'oversight cannot download the full backup');
+  assert.equal((await callAs(monitor, 'GET', '/api/backup')).status, 403, 'monitor cannot download the full backup');
+  const admin = await sessionAs('admin', 'مدير تجريبي');
+  assert.equal((await callAs(admin, 'GET', '/api/backup')).status, 200, 'admin still can');
+  // An unknown role: the hand-off is refused and no session cookie is set.
+  const r = await fetch(base + `/sso?t=${token({ role: 'volunteer', name: 'دور غير معروف', sub: 's-x' })}`, { redirect: 'manual' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('set-cookie'), null);
+  assert.equal(app.radarRoleOf('volunteer'), '');
+  assert.equal(app.radarRoleOf('radar_oversight'), 'viewer');
+  // Access when the link is off.
+  const off = { on: false };
+  assert.equal(app.accessMode(off, {}), 'open', 'local work stays open');
+  assert.equal(app.accessMode(off, { RAILWAY_ENVIRONMENT_NAME: 'production' }), 'closed');
+  assert.equal(app.accessMode(off, { NODE_ENV: 'production', ADMIN_PASSWORD: 'x' }), 'password');
+  assert.equal(app.accessMode(off, { NODE_ENV: 'production', RADAR_OPEN_ACCESS: '1' }), 'open', 'open only on purpose');
+  assert.equal(app.accessMode({ on: true }, { NODE_ENV: 'production' }), 'link');
+});
+
+test('review items 14 and 34: pending changes are never pruned; the verifier is the signed-in person, not a typed name', async () => {
+  const monitorLib = require('../monitor.js');
+  const state = { changes: {} };
+  for (let i = 0; i < monitorLib.CHANGE_LIMIT + 5; i++) state.changes[`p${i}`] = { id: `p${i}`, status: 'تحتاج تحقق', detectedAt: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}Z` };
+  for (let i = 0; i < 10; i++) state.changes[`d${i}`] = { id: `d${i}`, status: 'مستبعد', detectedAt: '2025-01-01T00:00:00Z' };
+  monitorLib.pruneChanges(state);
+  const left = Object.values(state.changes);
+  assert.equal(left.filter(c => c.status === 'تحتاج تحقق').length, monitorLib.CHANGE_LIMIT + 5, 'no pending change dropped');
+  assert.equal(left.filter(c => c.status !== 'تحتاج تحقق').length, 0, 'decided ones go first');
+
+  linkOn();
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  const made = await callAs(monitor, 'POST', '/api/manual-opportunities', { title: 'فرصة تجريبية للتحقق من الاسم', applicationMethod: 'بوابة الجهة', windowStatus: 'مفتوح', windowVerifiedBy: 'اسم آخر مكتوب', sourceUrl: 'https://example.org/grants' });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.windowVerifiedBy, 'موظفة رصد تجريبية');
+});
+
+test('review item 38: the same Qalbi payload pulled again is «unchanged» for every case, even with a new export time', () => {
+  const db = { needs: [], activity: [] };
+  const payload = at => ({ generated_at: at, cases: [caseItem('QX-1'), caseItem('QX-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] });
+  assert.equal(link.applyCases(db, payload('2026-12-13T10:00:00Z'), new Date('2026-12-13T10:00:00Z')).created, 2);
+  const again = link.applyCases(db, payload('2026-12-13T10:15:00Z'), new Date('2026-12-13T10:15:00Z'));
+  assert.equal(again.unchanged, 2);
+  assert.equal(again.updated, 0);
+  const moved = link.applyCases(db, { ...payload('2026-12-13T10:30:00Z'), cases: [caseItem('QX-1', { raised_halalas: 2_000_000, remaining_halalas: 3_000_000 }), caseItem('QX-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] }, new Date('2026-12-13T10:30:00Z'));
+  assert.equal(moved.updated, 1);
+  assert.equal(moved.unchanged, 1);
+});
+
+test('review item 46: role matrix, one row per action, for the three radar accounts and an unknown Qalbi role', async () => {
+  linkOn();
+  const who = { admin: await sessionAs('admin', 'مدير تجريبي'), monitor: await sessionAs('radar_monitor', 'موظفة رصد تجريبية'), viewer: await sessionAs('radar_oversight', 'متابع تجريبي') };
+  const refused = s => s === 403, allowed = s => s !== 403 && s !== 401;
+  // [method, path, body, admin, monitor, viewer]
+  const matrix = [
+    ['GET', '/api/workspace', undefined, allowed, allowed, allowed],
+    ['GET', '/api/focus', undefined, allowed, allowed, allowed],
+    ['POST', '/api/tasks', { title: 'مهمة مصفوفة الأدوار' }, allowed, allowed, refused],
+    ['POST', '/api/needs', { name: 'احتياج مصفوفة الأدوار' }, allowed, allowed, refused],
+    ['GET', '/api/backup', undefined, allowed, refused, refused],
+    ['POST', '/api/backups', {}, allowed, refused, refused],
+    ['POST', '/api/donors/import', { rows: [] }, allowed, refused, refused],
+    ['POST', '/api/donors/merge', {}, allowed, refused, refused],
+    ['POST', '/api/directory/import', {}, allowed, refused, refused],
+  ];
+  for (const [method, path, body, ...expect] of matrix) {
+    for (const [i, role] of ['admin', 'monitor', 'viewer'].entries()) {
+      const { status } = await callAs(who[role], method, path, body);
+      assert.ok(expect[i](status), `${role} ${method} ${path} → ${status}`);
+    }
+  }
+  // An unknown Qalbi role gets no session at all.
+  const r = await fetch(base + `/sso?t=${token({ role: 'volunteer', name: 'غير معروف', sub: 's-x' })}`, { redirect: 'manual' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('set-cookie'), null);
 });

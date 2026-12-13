@@ -87,3 +87,52 @@ test('fit: a team decision settles the level and keeps the evidence level beside
   ]);
   assert.equal(q.total, 2); assert.deepEqual(q.items.map(i => i.id), [2, 1]);
 });
+
+test('review item 17: board report for a past month, money by the day it arrived, recorded grants never vanish', () => {
+  const db = { opportunityApplications: {
+    aaaaaaaaaaaaaaaaaaaa: { status: 'مقبول', date: '2026-09-10', decisionDate: '2026-10-05', receivedAmount: '40000', receivedOn: '2026-11-20', requestedAmount: '50000', title: 'منحة رصدها المرصد سابقًا', funderName: 'جهة مانحة (وهمية)' },
+    bbbbbbbbbbbbbbbbbbbb: { status: 'قيد المراجعة', date: '2026-10-15', requestedAmount: '30000' },
+  } };
+  // The opportunity is no longer published: the application is still counted, with its stored title.
+  const apps = focus.collectApplications({ db, monitored: [] });
+  assert.equal(apps.length, 2);
+  assert.equal(apps.find(a => a.id === 'aaaaaaaaaaaaaaaaaaaa').title, 'منحة رصدها المرصد سابقًا');
+  // Money counts in November (when it arrived), not October (when it was accepted).
+  assert.equal(focus.monthlyLine({ apps, today: '2026-10-31' }).received, 0);
+  assert.equal(focus.monthlyLine({ apps, today: '2026-11-30' }).received, 40000);
+  // October's cover is as of 31 October: nothing received yet; both applications were waiting then.
+  const october = focus.boardReport({ apps, month: '2026-10', today: '2026-12-13' });
+  assert.equal(october.cover.asOf, '2026-10-31');
+  assert.equal(october.cover.received.amount, 0);
+  assert.equal(october.cover.pipeline.count, 1);
+  assert.equal(october.cover.pipeline.amount, 30000);
+  const september = focus.boardReport({ apps, month: '2026-09', today: '2026-12-13' });
+  assert.equal(september.cover.asOf, '2026-09-30');
+  assert.equal(september.cover.pipeline.count, 1);
+  assert.equal(september.cover.pipeline.amount, 50000);
+  const november = focus.boardReport({ apps, month: '2026-11', today: '2026-12-13' });
+  assert.equal(november.cover.received.amount, 40000);
+});
+
+test('review item 44: «يحتاج تدخلك» lists only what a person must fix, and is empty when all is well', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const calm = focus.attention({ sources: [{ name: 'أ', consecutiveFailures: 0 }], changes: [{ status: 'معتمد' }], qalbi: { on: true, lastPullOkAt: '2026-12-13T11:50:00Z' }, prepared: [{ title: 'ب', deadline: '2026-12-15', owner: 'نورة' }], today: '2026-12-13', now });
+  assert.deepEqual(calm, []);
+  const busy = focus.attention({
+    sources: [{ name: 'مصدر أولوية (وهمي)', priority: true, consecutiveFailures: 4 }, { name: 'يدوي', manualOnly: true, consecutiveFailures: 9 }],
+    changes: [{ status: 'تحتاج تحقق', detectedAt: '2026-12-10T08:00:00Z' }, { status: 'تحتاج تحقق', detectedAt: '2026-12-12T08:00:00Z' }],
+    qalbi: { on: true, lastPullOkAt: '2026-12-13T04:00:00Z' },
+    prepared: [{ title: 'فرصة (وهمية)', deadline: '2026-12-18', owner: '' }, { title: 'بعيدة', deadline: '2027-01-30', owner: '' }],
+    today: '2026-12-13', now,
+  });
+  assert.deepEqual(busy.map(i => i.kind), ['sources', 'changes', 'qalbi', 'owner']);
+  assert.equal(busy[0].title, 'مصدر رصد متوقف');
+  assert.equal(busy[0].tone, 'red');
+  assert.equal(busy[1].title, 'تغييران في صفحات الجهات بانتظار المراجعة');
+  assert.match(busy[1].why, /2026-12-10/);
+  assert.equal(busy[2].title, 'آخر سحب ناجح من قلبي قبل 8 ساعات');
+  assert.equal(busy[2].tone, 'red');
+  assert.equal(busy[3].count, 1);
+  // The link off: no Qalbi item at all.
+  assert.equal(focus.attention({ qalbi: { on: false }, today: '2026-12-13', now }).length, 0);
+});

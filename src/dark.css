@@ -302,6 +302,9 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .ops-grant-line .is-warn{color:hsl(10,60%,80%)}
 .ops-timeline summary{color:hsl(176,60%,91%)}
 .viewer-banner{background:hsl(168,12%,16%);color:hsl(176,60%,91%)}
+.focus-attention{border:1.5px solid hsl(15,20%,27%);background:hsl(168,20%,12%)}
+.focus-attention h2{color:hsl(10,60%,85%)}
+.attention-item a{background:hsl(168,20%,10%)}
 :root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
 :root .dir-card.is-closed{border-inline-start-color:#8A9896}
 :root .dir-card.is-contact{border-inline-start-color:#D9B776}

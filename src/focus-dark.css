@@ -44,3 +44,11 @@
   .focus-skeleton span{background:linear-gradient(90deg,#16201E,#1D2A27,#16201E);background-size:200% 100%}
   .section-tabs{background:rgba(12,21,19,.92)}
 }
+
+@media (prefers-color-scheme: dark) {
+  .focus-attention{border-color:#5A3A30;background:#221A17}
+  .focus-attention h2{color:#F2B9A6}
+  .attention-item{--tone:#E3BE7A}
+  .attention-item.tone-red{--tone:#F2977D}
+  .attention-item a{background:var(--white)}
+}

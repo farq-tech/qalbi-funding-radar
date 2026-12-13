@@ -417,3 +417,16 @@
   :root .page-orgs .q-count-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
   .page-orgs .q-count-line .sort-select { margin: 0; display: inline-flex; }
 }
+
+/* «يحتاج تدخلك» (review item 44): only shown when something needs a person. */
+.focus-attention{border:1.5px solid #EBC9BE;background:#FDF6F3;border-radius:20px;padding:14px 16px}
+.focus-attention h2{margin:0 0 8px;font-size:16px;color:#8A2F1C}
+.focus-attention ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.attention-item{--tone:#A5741F}
+.attention-item.tone-red{--tone:#B5432B}
+.attention-item a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 12px;border-radius:12px;background:#fff;border-inline-start:5px solid var(--tone)}
+.attention-item span{display:grid;gap:2px;min-width:0}
+.attention-item strong{font-size:14px;color:var(--ink)}
+.attention-item small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.attention-item em{font-style:normal;font-size:13px;font-weight:700;color:var(--tone);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+@media (max-width:640px){.attention-item a{flex-direction:column;align-items:flex-start}}
