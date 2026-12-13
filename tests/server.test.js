@@ -408,8 +408,10 @@ test('duplicate funders: suggested by name core, merged after a safety backup, h
   assert.ok(donors.some(d => d.id === a.body.id)); assert.ok(!donors.some(d => d.id === b.body.id), 'the merged record is hidden');
   assert.equal((await call('GET', '/api/directory')).body.funders[a.body.id].fit.review.level, 'high', 'the fit decision moved over');
   assert.equal((await call('POST', '/api/donors/merge', { keep: a.body.id, merge: b.body.id, by: 'سارة' })).status, 404, 'cannot merge twice');
+  const stored = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), 'utf8'));
+  assert.equal(stored.donorUpdates[String(b.body.id)].mergedInto, a.body.id, 'the record itself is kept');
   const ws = (await call('GET', '/api/workspace')).body;
-  assert.equal(ws.donorUpdates[String(b.body.id)].mergedInto, a.body.id, 'the record itself is kept');
+  for (const key of ['customDonors', 'donorUpdates', 'funderDirectory']) assert.equal(ws[key], undefined, `${key} is not sent again with every page`);
 });
 
 test('built files: brotli when the browser accepts it, gzip otherwise; React in its own long-cached file', async () => {

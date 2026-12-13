@@ -932,7 +932,9 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/workspace'&&req.method==='GET'){
     // Push subscription keys and delivery bookkeeping stay on the server.
-    const {pushSubscriptions,pushEvents,qalbiGrants,qalbiLink:qalbiLinkState,...workspace}=await readDb();
+    // Funder records (customDonors, donorUpdates, funderDirectory) come once from /api/donors and /api/directory,
+    // and review/profile bookkeeping has its own routes: none of it is sent again with every page.
+    const {pushSubscriptions,pushEvents,qalbiGrants,qalbiLink:qalbiLinkState,customDonors,donorUpdates,funderDirectory,fitReviews,organizationProfile,sourceReviews,seeds,...workspace}=await readDb();
     return json(res,200,{...workspace,pushSubscriptionCount:(pushSubscriptions||[]).length});
   }
   const sourceReviewMatch=pathName.match(/^\/api\/source-reviews\/([a-z\d-]{1,80})$/i);
@@ -1339,7 +1341,8 @@ async function api(req,res,pathName) {
   }
   if(pathName==='/api/monitor/status'&&req.method==='GET'){
     const [status,db]=await Promise.all([monitor.getStatus(),readDb()]);
-    return json(res,200,{...status,sources:status.sources.map(source=>({...source,review:db.sourceReviews?.[source.id]||null}))});
+    // The per-check history stays on the server (the page shows the latest result only).
+    return json(res,200,{...status,sources:status.sources.map(({checkHistory,...source})=>({...source,review:db.sourceReviews?.[source.id]||null}))});
   }
   // Read-only operational views (no UI change; usable from reports or the API).
   if(pathName==='/api/integrity'&&req.method==='GET') {

@@ -33,13 +33,15 @@ const routes = [
 // `pages` are the tabs used every week; `more` are reached from «المزيد» so the tabs stay few.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home'],more:['calendar']},
-  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','organization'],more:['review','partners','sources']},
-  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file'],more:[]},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities'],more:['review','partners','sources'],extra:['organization']},
+  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks'],more:[],extra:['application-file']},
   {id:'reports',label:'التقارير',icon:'chart',pages:['operations','director','reports'],more:['board','gifts','checks']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
-const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page)||section.more.includes(page))||SECTIONS[0];
+const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page)||section.more.includes(page)||section.extra?.includes(page))||SECTIONS[0];
+// A page reached from a link (a funder, an application file) shows as a tab only while it is open: alone it has nothing to show.
+const openNow = (section,page) => section.more.includes(page)||section.extra?.includes(page)?[page]:[];
 const routeOf = id => routes.find(([key])=>key===id);
 // Inside a section, a tab whose page shares the section's name gets its own name.
 const TAB_LABEL = {home:'خطوات اليوم',orgs:'دليل الجهات',reports:'الملخص والتصدير'};
@@ -161,7 +163,23 @@ function reportTiming(page){
   if(!window.performance||!navigator.onLine)return;
   setTimeout(()=>{try{const nav=performance.getEntriesByType('navigation')[0]||{};fetch('/api/timing',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({page,ttfb:nav.responseStart,dom:nav.domContentLoadedEventEnd,ready:Math.max(lastApiEnd,nav.domContentLoadedEventEnd||0),apis:API_TIMES.slice(0,20),mobile:matchMedia('(max-width: 840px)').matches})}).catch(()=>{});}catch{}},6000);
 }
+// Reads stay in memory for a short while, so moving between pages does not fetch the same data again.
+// Any change (a non-GET call) empties it; a poll that must see progress asks with {fresh:true}.
+const API_CACHE=new Map(),API_CACHE_MS=30_000,API_NO_CACHE=new Set(['/api/auth/status','/api/push/config']);
+function clearApiCache(){API_CACHE.clear();}
 async function api(url, options={}) {
+  const method=(options.method||'GET').toUpperCase();
+  if(method!=='GET'){clearApiCache();return apiFetch(url,options);}
+  if(options.fresh||API_NO_CACHE.has(String(url).split('?')[0]))return apiFetch(url,options);
+  const hit=API_CACHE.get(url);
+  if(hit&&Date.now()-hit.at<API_CACHE_MS)return hit.promise;
+  const promise=apiFetch(url,options);
+  API_CACHE.set(url,{at:Date.now(),promise});
+  promise.catch(()=>{if(API_CACHE.get(url)?.promise===promise)API_CACHE.delete(url);});
+  return promise;
+}
+async function apiFetch(url, options={}) {
+  const {fresh,...fetchOptions}=options;options=fetchOptions;
   const headers={...(options.headers||{})};
   if(options.body) headers['Content-Type']='application/json';
   let response;const t0=performance.now();
@@ -398,14 +416,35 @@ function DetailSection({title,icon,children,wide=false}) { return <section class
 /** The first few rows, then «عرض N أخرى» (details on demand). */
 function ShowMore({items,limit=4,className,as:Wrap='div',children,expand=false}) { const [all,setAll]=useState(Boolean(expand)),shown=all?items:items.slice(0,limit);useEffect(()=>{if(expand)setAll(true);},[expand]);return <><Wrap className={className}>{shown.map(children)}</Wrap>{items.length>limit&&<button type="button" className="q-more" aria-expanded={all} onClick={()=>setAll(value=>!value)}>{all?'عرض أقل':`عرض ${formatNumber(items.length-limit)} أخرى`}<Icon name="chevron" size={15}/></button>}</>; }
 
+// Links between the radar's own pages change the page in place: the data already loaded stays, nothing reloads.
+function inAppTarget(event){
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return null;
+  const a=event.target.closest?.('a[href]');
+  if(!a||a.hasAttribute('download')||(a.target&&a.target!=='_self'))return null;
+  const url=new URL(a.href,location.href);
+  if(url.origin!==location.origin)return null;
+  if(!(url.pathname==='/'||/^\/[a-z-]+\.html$/.test(url.pathname))||/^\/(login|windows)\.html$/.test(url.pathname))return null;
+  if(url.pathname===location.pathname&&url.search===location.search&&url.hash)return null;
+  return url;
+}
 function App() {
-  const path=location.pathname;
+  const [here,setHere]=useState(()=>location.pathname+location.search);
+  const path=here.split('?')[0];
   const slug=path.split('/').pop().replace(/\.html$/,'');
   const page=slug==='login'?'login':!slug||slug==='index'?'home':slug==='organizations'?'orgs':slug==='windows'?'opportunities':slug;
   // «نوافذ الجهات» was folded into the funders page («أين تقف الجهة»); old links land there.
   if(slug==='windows'||new URLSearchParams(location.search).get('view')==='windows'){location.replace('/organizations.html?standing=apply');return null;}
   const [auth,setAuth]=useState(null),[data,setData]=useState([]),[workspace,setWorkspace]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [moreOpen,setMoreOpen]=useState(false);
+  const loadedAt=useRef(Date.now());
+  useEffect(()=>{
+    const go=()=>{setHere(location.pathname+location.search);setMoreOpen(false);document.querySelectorAll('details.tabs-more[open]').forEach(d=>{d.open=false;});
+      // Data older than a minute is refreshed quietly after the page changes; what is on screen stays meanwhile.
+      if(Date.now()-loadedAt.current>60_000){loadedAt.current=Date.now();Promise.all([api('/api/donors',{fresh:true}),api('/api/workspace',{fresh:true})]).then(([d,w])=>{setData(d);setWorkspace(w);}).catch(()=>{});}};
+    const onClick=event=>{const url=inAppTarget(event);if(!url)return;event.preventDefault();if(url.pathname+url.search!==location.pathname+location.search)history.pushState(null,'',url.pathname+url.search+url.hash);go();window.scrollTo(0,0);};
+    document.addEventListener('click',onClick);window.addEventListener('popstate',go);
+    return()=>{document.removeEventListener('click',onClick);window.removeEventListener('popstate',go);};
+  },[]);
   useEffect(()=>{
     const root=document.getElementById('root');
     if(!root)return;
@@ -451,6 +490,7 @@ function App() {
   if(auth?.role==='viewer'&&page==='home'){location.replace('/operations.html');return null;}
   return <Shell page={page} title={title} moreOpen={moreOpen} setMoreOpen={setMoreOpen} auth={auth}>
     {auth?.role==='viewer'&&<p className="viewer-banner" role="note">حساب متابعة: ترى كل شيء ولا تغيّر شيئًا. التعديل من حساب موظف الرصد.</p>}
+    <React.Fragment key={here}>
     {page==='operations'&&<Operations/>}
     {page==='home'&&<TodayFocus {...contentProps}/>}
     {page==='calendar'&&<CalendarPage/>}
@@ -471,6 +511,7 @@ function App() {
     {page==='review'&&<ReviewQueue/>}
     {page==='sources'&&<SourceStatus/>}
     {!names[page]&&!EXTRA_PAGES[page]&&<Empty action={<a className="button primary" href="/index.html">العودة إلى اليوم</a>}>لم يتم العثور على الصفحة.</Empty>}
+    </React.Fragment>
   </Shell>;
 }
 
@@ -506,15 +547,15 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   // Every page is shown; what no team member approved carries «غير متحقق» instead of being hidden.
   const shown=()=>true;
   useEffect(()=>{document.body.classList.toggle('is-viewer',auth?.role==='viewer');},[auth?.role]);
-  const current=sectionOf(page),tabs=[...current.pages,...(current.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page).map(routeOf).filter(Boolean);
-  return <div className="app-shell">
+  const current=sectionOf(page),tabs=[...current.pages,...openNow(current,page)].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page).map(routeOf).filter(Boolean);
+  return <div className={`app-shell section-${current.id} page-${page}`}>
     <aside className="sidebar">
       <Brand/>
       <p className="workspace-label">إدارة التمويل</p>
       <nav className="side-nav" aria-label="القائمة الرئيسية">
         {SECTIONS.map(section=>{const first=routeOf(section.pages[0]),on=section.id===current.id;return <div key={section.id} className={`side-section${on?' is-open':''}`}>
           <a href={first[1]} className={`side-section-link${on?' active':''}`} aria-current={on&&page===section.pages[0]?'page':undefined}><Icon name={section.icon} size={19}/><span>{section.label}</span></a>
-          {on&&(()=>{const list=[...section.pages,...(section.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean);return list.length>1&&<div className="side-sub">{list.map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>;})()}
+          {on&&(()=>{const list=[...section.pages,...openNow(section,page)].filter(shown).map(routeOf).filter(Boolean);return list.length>1&&<div className="side-sub">{list.map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>;})()}
         </div>;})}
       </nav>
       <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?`${auth.roleLabel?`${auth.roleLabel} · `:''}عبر لوحة قلبي`:'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
@@ -537,7 +578,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
 function TodayDashboard({data,workspace,embedded=false}) {
   const [monitorStatus,setMonitorStatus]=useState(null),[automatic,setAutomatic]=useState([]),[scanBusy,setScanBusy]=useState(false),[scanMessage,setScanMessage]=useState(''),[standing,setStanding]=useState(null);
   useEffect(()=>{let active=true;api('/api/standing').then(value=>{if(active)setStanding(value);}).catch(()=>{});return()=>{active=false;};},[]);
-  useEffect(()=>{let active=true;const load=()=>Promise.all([api('/api/monitor/status'),api('/api/opportunities')]).then(([status,items])=>{if(active){setMonitorStatus(status);setAutomatic(items);}}).catch(()=>{});load();const timer=setInterval(load,300000);return()=>{active=false;clearInterval(timer);};},[]);
+  useEffect(()=>{let active=true;const load=(fresh=false)=>Promise.all([api('/api/monitor/status',{fresh}),api('/api/opportunities',{fresh})]).then(([status,items])=>{if(active){setMonitorStatus(status);setAutomatic(items);}}).catch(()=>{});load();const timer=setInterval(()=>load(true),300000);return()=>{active=false;clearInterval(timer);};},[]);
   const tasks=workspace.tasks||[],manual=workspace.manualOpportunities||[],documents=workspace.documents||[],needs=workspace.needs||[],apps=workspace.applications||{},tracked=workspace.opportunityApplications||{};
   const currentPersistentPaths=data.filter(d=>donorRouteKind(d)!=='grant'&&donorWindowStatus(d)==='مفتوح'),serviceOffers=automatic.filter(isCatalogOffer);
   const isActiveStatus=status=>!['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(status||'');
@@ -867,7 +908,7 @@ function FunderCard({row,dir,workspace,onSaved}){
 }
 function DirectoryFileImport({onClose,onImported}){
   const [file,setFile]=useState(null),[preview,setPreview]=useState(null),[result,setResult]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState('');
-  const send=async url=>{const response=await fetch(url,{method:'POST',body:file,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)}}).catch(()=>{throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');});const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error||'تعذّر إتمام العملية.');return payload;};
+  const send=async url=>{clearApiCache();const response=await fetch(url,{method:'POST',body:file,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)}}).catch(()=>{throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');});const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error||'تعذّر إتمام العملية.');return payload;};
   const doPreview=async e=>{e.preventDefault();if(!file)return;setBusy('preview');setError('');setPreview(null);setResult(null);try{setPreview(await send('/api/directory/preview'));}catch(err){setError(err.message);}finally{setBusy('');}};
   const doImport=async()=>{setBusy('import');setError('');try{const out=await send('/api/directory/import');setResult(out);await onImported();}catch(err){setError(err.message);}finally{setBusy('');}};
   const s=preview?.summary;
@@ -1005,7 +1046,7 @@ function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
   const addDonor=async e=>{e.preventDefault();setNewError('');const body=Object.fromEntries(new FormData(e.currentTarget).entries());if(!body['رابط الموقع الرسمي']&&!body['رابط مصدر الرصد']){setNewError('أدخل رابط الموقع الرسمي أو رابط صفحة الرصد.');return;}setSaving(true);try{const donor=await mutate('/api/donors','POST',body);await reloadDonors();setNewOpen(false);location.href=`/organization.html?id=${donor.id}`;}catch(error){setNewError(error.message);}finally{setSaving(false);}};
   const onSaved=async()=>{await Promise.all([reloadDonors(),reloadDirectory(),reloadWorkspace?.()]);};
   const monitoredCount=rows.filter(row=>row.info?.monitor?.status==='monitored').length;
-  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<div className="action-group"><Button variant="primary" onClick={()=>setImportOpen(true)}><Icon name="document" size={17}/> استيراد دليل الجهات</Button><Button onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة دعم</Button></div>}/>
+  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<div className="action-group"><Button variant="primary" onClick={()=>setImportOpen(true)}><Icon name="document" size={17}/> استيراد<span className="wide-only"> دليل الجهات</span></Button><Button onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة<span className="wide-only"> دعم</span></Button></div>}/>
     {dirError&&<Notice tone="red">تعذر تحميل بيانات الدليل: {dirError}</Notice>}
     {s&&s.records>0&&<details className="q-howto"><summary><span>الدليل ودراسة المواقع والرصد الآلي</span><b>عن البيانات</b></summary><p className="q-count-line dir-monitor-line">من الدليل {formatNumber(s.funders)} جهة، كلها «ملائمة» · الرصد الآلي يتابع {formatNumber(s.monitoredSites)} موقعًا ({formatNumber(s.monitoredByTier.health)} كل دورة، {formatNumber(s.monitoredByTier.weekly)} أسبوعيًا، بحد {formatNumber(dir.batch)} موقعًا في الجولة) · بلا موقع {formatNumber(s.noSite+s.socialOnly)}{s.needsFix?` · روابط تحتاج تصحيحًا ${formatNumber(s.needsFix)}`:''}{s.study?.funders?` · دراسة الموقع الرسمي لـ${formatNumber(s.study.funders)} جهة (يدعم الصحة ${formatNumber(s.study.health)}، بوابة تقديم ${formatNumber(s.study.portal)}، نافذة مفتوحة ${formatNumber(s.study.openNow)})`:''} · الرصد الآلي لـ${formatNumber(monitoredCount)} جهة</p></details>}
     <section className="opp-list-section" aria-label="البحث والتصفية">
@@ -1261,7 +1302,7 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   useEffect(()=>{if(!sourceDeepLinkId||!status?.sources)return;const source=status.sources.find(item=>item.id===sourceDeepLinkId);if(!source)return;const target=document.getElementById('monitor-sources');if(target){target.open=true;target.scrollIntoView({behavior:'smooth',block:'start'});}if(source.manualOnly||source.error)openSourceReview(source);setSourceDeepLinkId('');history.replaceState(null,'',`${location.pathname}#monitor-sources`);},[sourceDeepLinkId,status]);
   useEffect(()=>{if(location.hash==='#manual-opportunities'){setTimeout(()=>document.getElementById('manual-opportunities')?.scrollIntoView({behavior:'smooth',block:'start'}),180);}},[]);
   useEffect(()=>{if(!location.hash.startsWith('#auto-')&&!location.hash.startsWith('#manual-'))return;const timer=setTimeout(()=>document.getElementById(location.hash.slice(1))?.scrollIntoView({behavior:'smooth',block:'start'}),180);return()=>clearTimeout(timer);},[items,workspace.manualOpportunities]);
-  useEffect(()=>{if(!status?.running)return;let active=true;const poll=async()=>{try{const [op,st]=await Promise.all([api('/api/opportunities'),api('/api/monitor/status')]);if(active){setItems(op);setStatus(st);setError('');}}catch(e){if(active)setError(e.message);}};const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer);};},[status?.running]);
+  useEffect(()=>{if(!status?.running)return;let active=true;const poll=async()=>{try{const [op,st]=await Promise.all([api('/api/opportunities',{fresh:true}),api('/api/monitor/status',{fresh:true})]);if(active){setItems(op);setStatus(st);setError('');}}catch(e){if(active)setError(e.message);}};const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer);};},[status?.running]);
   const scan=async()=>{setBusy(true);try{await api('/api/monitor/refresh',{method:'POST'});setStatus(v=>({...v,running:true,scanScope:'all'}));}catch(e){setError(e.message);}finally{setBusy(false);}};
   const failedSources=(status?.sources||[]).filter(source=>source.error&&!source.manualOnly);
   const createSourceTask=async source=>{if(hasOpenMonitorSourceTask(workspace.tasks||[],source.id))return;setSourceTaskBusy(source.id);setError('');try{const dueDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(Date.now()+86400000);await mutate('/api/tasks','POST',{title:`تحقق يدوي من مصدر الرصد: ${source.name}`.slice(0,180),relatedType:'مصدر رصد',relatedId:source.id,dueDate,owner:'',status:'جديدة',notes:`تعذر الفحص الآلي (${source.error}). راجع الصفحة الرسمية يدويًا، ثم حدّث نتيجة التحقق أو رابط الرصد.\n${source.url}`});await reloadWorkspace();}catch(e){setError(e.message);}finally{setSourceTaskBusy('');}};
@@ -1599,7 +1640,7 @@ function documentReadinessState(doc) {
   return doc.status||'غير محدد';
 }
 async function uploadDocumentFile(id,file){
-  const response=await fetch(`/api/documents/${id}/file`,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)},body:file,credentials:'same-origin'});
+  clearApiCache();const response=await fetch(`/api/documents/${id}/file`,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)},body:file,credentials:'same-origin'});
   const payload=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(payload.error||'تعذّر رفع الملف.');
   return payload;
