@@ -288,6 +288,54 @@ test('profile facts, answers and impact are validated and saved', async () => {
   assert.equal((await call('POST', '/api/profile/impact', { label: 'قسطرة', value: '50', unit: 'مستفيد', source: 'سجل الجمعية', checkedAt: '2026-12-07' })).status, 201);
 });
 
+test('review item 37: a backup carries the attached files, checks out, restores a lost file, and can go to a bucket', async () => {
+  const http = require('node:http');
+  const created = await call('POST', '/api/documents', { category: 'السجل التجاري', displayName: 'شهادة اختبار للنسخ', status: 'قيد التحديث' });
+  const id = created.body.id;
+  const up = await fetch(`${base}/api/documents/${id}/file`, { method: 'POST', headers: { cookie, 'x-file-name': encodeURIComponent('شهادة.pdf') }, body: '%PDF-1.4 backup test' });
+  const stored = (await up.json()).file.stored;
+  // A stand-in S3 bucket on this machine: keeps what is PUT, returns it on GET, checks the request is signed.
+  const bucket = new Map();
+  const s3 = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      if (!/^AWS4-HMAC-SHA256 Credential=test-key\/\d{8}\/auto\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/.test(req.headers.authorization || '')) { res.writeHead(403); return res.end(); }
+      if (req.method === 'PUT') { bucket.set(req.url, Buffer.concat(chunks)); res.writeHead(200); return res.end(); }
+      if (bucket.has(req.url)) { res.writeHead(200); return res.end(bucket.get(req.url)); }
+      res.writeHead(404); res.end();
+    });
+  });
+  await new Promise(r => s3.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, { BACKUP_S3_ENDPOINT: `http://127.0.0.1:${s3.address().port}`, BACKUP_S3_BUCKET: 'qalbi-test', BACKUP_S3_ACCESS_KEY_ID: 'test-key', BACKUP_S3_SECRET_ACCESS_KEY: 'test-secret' });
+  try {
+    const result = await app.createBackup({ force: true });
+    const bytes = fs.readFileSync(path.join(DATA_DIR, 'backups', result.name));
+    const check = app.verifyBackupBytes(bytes);
+    assert.equal(check.ok, true);
+    assert.ok(check.files >= 1);
+    const offsite = require('../lib/offsite');
+    await offsite.upload(result.name, bytes);
+    assert.ok(bucket.has(`/qalbi-test/radar-backups/${result.name}`));
+    const copy = await offsite.download(result.name);
+    assert.equal(app.verifyBackupBytes(copy).ok, true, 'the copy in the bucket restores');
+    // A damaged file inside a backup is caught.
+    const parsed = JSON.parse(zlib.gunzipSync(bytes));
+    parsed.files[stored].data = Buffer.from('changed').toString('base64');
+    assert.deepEqual(app.verifyBackupBytes(zlib.gzipSync(JSON.stringify(parsed))).problems, [`file:${stored}`]);
+    // The volume loses the file; restoring the backup brings it back.
+    fs.unlinkSync(path.join(DATA_DIR, 'files', stored));
+    const good = JSON.parse(zlib.gunzipSync(bytes));
+    const restored = await call('POST', '/api/backups/import', { backup: good, confirm: true });
+    assert.equal(restored.body.restored, true);
+    assert.ok(restored.body.filesRestored >= 1);
+    assert.equal(fs.readFileSync(path.join(DATA_DIR, 'files', stored), 'utf8'), '%PDF-1.4 backup test');
+  } finally {
+    for (const k of ['BACKUP_S3_ENDPOINT', 'BACKUP_S3_BUCKET', 'BACKUP_S3_ACCESS_KEY_ID', 'BACKUP_S3_SECRET_ACCESS_KEY']) delete process.env[k];
+    s3.close();
+  }
+});
+
 test('a document file is uploaded once, downloaded, and counts as the document link', async () => {
   const created = await call('POST', '/api/documents', { category: 'شهادة الآيبان', displayName: 'شهادة الآيبان', status: 'قيد التحديث' });
   assert.equal(created.status, 201);

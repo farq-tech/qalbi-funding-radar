@@ -32,6 +32,7 @@ const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
 const caseFunding = require('./lib/case-funding');
+const offsite = require('./lib/offsite');
 const operations = require('./lib/operations');
 const sendingNow = new Set();
 
@@ -203,7 +204,8 @@ async function createBackup({force=false}={}) {
     const [workspace,opportunityMonitor,donors]=await Promise.all([
       readDb(),monitor.getBackupData(),readDonors()
     ]);
-    const content=Buffer.from(JSON.stringify({version:1,createdAt:date.toISOString(),workspace,opportunityMonitor,donors}));
+    const {files,filesSkipped}=await collectBackupFiles(workspace);
+    const content=Buffer.from(JSON.stringify({version:1,createdAt:date.toISOString(),workspace,opportunityMonitor,donors,files,filesSkipped}));
     const compressed=zlib.gzipSync(content,{level:zlib.constants.Z_BEST_SPEED});
     const target=path.join(BACKUP_DIR,name),temp=`${target}.${process.pid}.${crypto.randomUUID()}.tmp`;
     await fs.writeFile(temp,compressed,{mode:0o600});
@@ -212,8 +214,45 @@ async function createBackup({force=false}={}) {
     return {created:true,...(await listBackups()).find(item=>item.name===name)};
   } finally { backupRunning=false; }
 }
+// Review item 37: the documents' attached files go into the backup too (up to BACKUP_FILES_MAX_MB, 200 by default;
+// any left out are named in filesSkipped and logged), each with its SHA-256 so a restore can be checked.
+async function collectBackupFiles(workspace) {
+  const max=(Number(process.env.BACKUP_FILES_MAX_MB)||200)*1024*1024,files={},filesSkipped=[];let total=0;
+  for(const doc of workspace.documents||[]){
+    const stored=doc.file?.stored;
+    if(!stored||!/^[\da-f-]{36}(-[\da-f]{12})?\.[a-z]+$/.test(stored)||files[stored])continue;
+    let data;try{data=await fs.readFile(path.join(FILES_DIR,stored));}catch{filesSkipped.push({stored,reason:'missing'});continue;}
+    if(total+data.length>max){filesSkipped.push({stored,reason:'size-limit'});continue;}
+    total+=data.length;files[stored]={sha256:crypto.createHash('sha256').update(data).digest('hex'),data:data.toString('base64')};
+  }
+  if(filesSkipped.length)log.warn('backup_files_skipped',{count:filesSkipped.length,reasons:[...new Set(filesSkipped.map(f=>f.reason))]});
+  return {files,filesSkipped};
+}
+/** Opens a backup (gzip bytes) and checks it could be restored: readable, the expected shape, every file intact. */
+function verifyBackupBytes(bytes) {
+  const problems=[];let parsed;
+  try{parsed=JSON.parse(zlib.gunzipSync(bytes).toString('utf8'));}catch{return {ok:false,problems:['unreadable']};}
+  if(parsed.version!==1||!ws.isPlainObject(parsed.workspace)||!ws.isPlainObject(parsed.opportunityMonitor))problems.push('shape');
+  let files=0;
+  for(const [stored,f] of Object.entries(parsed.files||{})){files++;const data=Buffer.from(String(f.data||''),'base64');if(crypto.createHash('sha256').update(data).digest('hex')!==f.sha256)problems.push(`file:${stored}`);}
+  const referenced=(parsed.workspace?.documents||[]).filter(d=>d.file?.stored).length;
+  return {ok:!problems.length,problems,files,referencedFiles:referenced,skipped:(parsed.filesSkipped||[]).length};
+}
+async function backupOffsiteAndVerify(result) {
+  if(!result.created)return;
+  const bytes=await fs.readFile(path.join(BACKUP_DIR,result.name));
+  const local=verifyBackupBytes(bytes);
+  log[local.ok?'info':'error']('backup_verified',{where:'local',name:result.name,ok:local.ok,files:local.files,referencedFiles:local.referencedFiles,skipped:local.skipped,problems:local.problems.slice(0,5)});
+  if(!offsite.config().on){log.info('backup_offsite_off',{});return;}
+  try{
+    const up=await offsite.upload(result.name,bytes);
+    log.info('backup_offsite_uploaded',{name:result.name,bytes:up.bytes});
+    // Once a month, read the copy back from the bucket and check it as a restore would (the restore drill).
+    if(riyadhDate().endsWith('-01')){const copy=verifyBackupBytes(await offsite.download(result.name));log[copy.ok?'info':'error']('backup_verified',{where:'offsite',name:result.name,ok:copy.ok,files:copy.files,problems:copy.problems.slice(0,5)});}
+  }catch(error){log.error('backup_offsite_failed',{name:result.name,status:error.status||null,error});}
+}
 function scheduleBackups() {
-  const run=async()=>{try{const result=await createBackup();log.info('scheduled_backup_checked',{created:result.created,name:result.name||null});}catch(error){log.error('scheduled_backup_failed',{error});}};
+  const run=async()=>{try{const result=await createBackup();log.info('scheduled_backup_checked',{created:result.created,name:result.name||null});await backupOffsiteAndVerify(result);}catch(error){log.error('scheduled_backup_failed',{error});}};
   setTimeout(run,30_000).unref();
   setInterval(run,24*60*60*1000).unref();
 }
@@ -571,6 +610,20 @@ async function opportunityView(kind,id,db) {
   }
   return null;
 }
+// Writes back attached files the volume no longer has (an existing file is never overwritten); a file whose
+// content does not match its recorded SHA-256 is skipped.
+async function restoreBackupFiles(files) {
+  let restored=0;
+  if(!ws.isPlainObject(files))return 0;
+  await fs.mkdir(FILES_DIR,{recursive:true});
+  for(const [stored,f] of Object.entries(files)){
+    if(!/^[\da-f-]{36}(-[\da-f]{12})?\.[a-z]+$/.test(stored))continue;
+    const data=Buffer.from(String(f?.data||''),'base64');
+    if(crypto.createHash('sha256').update(data).digest('hex')!==f?.sha256){log.warn('backup_file_mismatch',{});continue;}
+    try{await fs.writeFile(path.join(FILES_DIR,stored),data,{mode:0o600,flag:'wx'});restored++;}catch(error){if(error.code!=='EEXIST')throw error;}
+  }
+  return restored;
+}
 async function restoreFromParsed(res,parsed,confirmed) {
   const sourceWorkspace=parsed?.workspace,monitorState=parsed?.opportunityMonitor;
   if(parsed?.version!==1||!ws.isPlainObject(sourceWorkspace)||!ws.isPlainObject(monitorState))return json(res,400,{error:'صيغة النسخة الاحتياطية غير مدعومة.'});
@@ -582,8 +635,9 @@ async function restoreFromParsed(res,parsed,confirmed) {
   if(!confirmed)return json(res,200,{dryRun:true,counts,migrationNotes:notes,message:'معاينة فقط. أرسل confirm:true للاستعادة؛ تُنشأ نسخة أمان من البيانات الحالية أولًا.'});
   const safetyBackup=await createBackup({force:true});
   await monitor.restoreBackupData(monitorState,()=>mutateDb(db=>{const seeds=[...new Set([...(db.seeds||[]),...(restoredWorkspace.seeds||[])])];for(const key of Object.keys(db))delete db[key];Object.assign(db,restoredWorkspace,{seeds});ws.addActivity(db,{type:'backup',id:'restore',action:'restore',summary:`استعادة نسخة (نسخة الأمان: ${safetyBackup.name})`});return true;}));
-  log.info('backup_restored',{counts,safetyBackup:safetyBackup.name});
-  return json(res,200,{restored:true,safetyBackup:safetyBackup.name,counts,migrationNotes:notes});
+  const filesRestored=await restoreBackupFiles(parsed.files);
+  log.info('backup_restored',{counts,safetyBackup:safetyBackup.name,filesRestored});
+  return json(res,200,{restored:true,safetyBackup:safetyBackup.name,counts,filesRestored,migrationNotes:notes});
 }
 async function api(req,res,pathName) {
   // Open access by the association's decision (7 Dec 2026): no login. Same-origin checks still apply to writes.
@@ -1768,4 +1822,4 @@ async function main() {
   scheduleBackups();
 }
 if(require.main===module)main().catch(error=>{log.error('startup_failed',{error});process.exit(1);});
-module.exports={accessMode,radarRoleOf,qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,importBundledStudies,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
+module.exports={verifyBackupBytes,collectBackupFiles,accessMode,radarRoleOf,qalbiSync,handler,createAppServer,readDb,mutateDb,createBackup,listBackups,migrateStoredWorkspace,seedStoredWorkspace,importBundledStudies,createOpportunityTask,ensurePermitTask,sessions,DATA_DIR};
