@@ -162,9 +162,16 @@ const DEADLINE_CUE=/(?:آخر\s*(?:موعد|يوم)|موعد\s*(?:الإغلاق
  * cue is the deadline; a later date in the same sentence (results, start of work)
  * is not. A range ("من … إلى …") yields its end.
  */
+// An application period written as a range («خلال الفترة من 11 إلى 19 نوفمبر 2026»): the period closes on the end
+// date of the last such range in the text (a two-phase call closes when its last phase does).
+function periodEnd(text) {
+  const value=normalizedDigits(text);
+  const ends=[...value.matchAll(/(?:الفترة|خلال)\s+(?:من\s+)?[^.؛]{0,200}/g)].flatMap(m=>datesIn(m[0]).map(d=>d.date));
+  return ends.sort().at(-1)||null;
+}
 function extractExplicitDeadline(text) {
   const cue=normalizedDigits(text).match(DEADLINE_CUE);
-  if(!cue)return null;
+  if(!cue)return periodEnd(text);
   const dates=datesIn(cue[0]);
   if(!dates.length)return null;
   let chosen=dates[0];
@@ -1106,4 +1113,4 @@ async function getStatus() {
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
 module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
-  _test:{noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
+  _test:{periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

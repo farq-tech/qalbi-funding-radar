@@ -349,3 +349,4 @@
 .review-form label{display:grid;gap:4px;font-size:.9rem}
 .review-form input,.review-form select{min-height:44px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:10px;font:inherit;background:var(--surface,#fff);color:inherit}
 .fact-source{margin:2px 0 8px;font-size:.82rem;color:var(--muted,#667)}
+.scope-line{font-size:.85rem;margin:2px 0}.scope-line.is-out{color:var(--danger,#a23)}

@@ -350,7 +350,9 @@ async function directoryView(db) {
     fundersOut[donor.id]={relevance:donor['ملاءمة قلبي']||'',tags:directory.tagsForRecords(records),monitor:funderMonitorInfo(donor,records,states.bySourceId||{},bySourceUrl,{entry,teamUpdate:db.donorUpdates?.[String(donor.id)]||{}}),directoryKeys:records.map(record=>record.key),
       ...(entry?{study:{...entry.study,importedAt:entry.importedAt,label:siteStudy.STUDY_LABEL,confirmation:siteStudy.studyConfirmation(donor,entry)}}:{})};
     fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate(),openVisible:monitorHealth.working});
-    const gate=funderCheck.conditions(entry?.study||null);
+    const scope=funderCheck.geoScope(records,entry?.study||null);
+    fundersOut[donor.id].scope=scope;
+    const gate=funderCheck.conditions(entry?.study||null,{scope});
     fundersOut[donor.id].check={...gate,conflicts:funderCheck.conflicts(records,entry?.study||null)};
   }
   const {records,imports}=directory.directoryOf(db);
@@ -1263,7 +1265,8 @@ async function api(req,res,pathName) {
     if(body.sourceIds!==undefined) {
       if(!Array.isArray(body.sourceIds)||!body.sourceIds.length||body.sourceIds.length>50||body.sourceIds.some(id=>typeof id!=='string'||! /^[a-z\d-]{1,80}$/i.test(id)))return json(res,400,{error:'قائمة مصادر إعادة الفحص غير صالحة.'});
       sourceIds=[...new Set(body.sourceIds)];
-      const sourceStatus=await monitor.getStatus(),knownSources=new Map(sourceStatus.sources.map(source=>[source.id,source]));
+      // Every automatic source can be re-checked, the directory funders' own pages included.
+      const sourceStatus=await monitor.getSourceHealth(),knownSources=new Map(sourceStatus.sources.map(source=>[source.id,source]));
       if(sourceIds.some(id=>!knownSources.has(id)))return json(res,400,{error:'تتضمن القائمة مصدرًا غير مراقب.'});
       if(sourceIds.some(id=>knownSources.get(id).manualOnly))return json(res,400,{error:'يتضمن الطلب مصدرًا مخصصًا للمراجعة اليدوية.'});
     }

@@ -787,6 +787,7 @@ function FunderCard({row,dir,workspace,onSaved}){
     <div className="org-main">
       <header className="dir-head">
         <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
+        {info?.scope&&info.scope.kind!=='not-stated'&&<p className={`scope-line${info.scope.excludesRiyadh?' is-out':''}`}><b>نطاق الدعم الجغرافي:</b> {info.scope.label}{info.scope.text?` — ${info.scope.text}`:''} · المصدر: {info.scope.basis==='official'?(info.scope.sourceUrl?<a href={info.scope.sourceUrl} target="_blank" rel="noopener noreferrer">الموقع الرسمي</a>:'الموقع الرسمي'):'دليل الجهات المانحة'}{info.scope.checkedAt?` ${formatDate(info.scope.checkedAt)}`:''}{info.scope.excludesRiyadh?' · مستبعدة من توصيات الحالات':''}</p>}
         {info?.check?.conflicts?.length>0&&<p className="check-conflict" role="note"><Icon name="bell" size={14}/> تعارض بين الدليل والموقع الرسمي: {info.check.conflicts[0]}. خارج الترشيح حتى يحسمه الفريق.</p>}
         {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
         {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
@@ -2137,8 +2138,8 @@ function FunderChecks(){
   useEffect(()=>{api('/api/funder-checks').then(setData).catch(e=>setError(e.message));},[]);
   if(error)return <Notice tone="red">تعذّر تحميل التقرير: {error}</Notice>;
   if(!data)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
-  const s=data.summary,views=[['all','الكل',s.total],['ready','تحقق شروط الملاءمة العالية',s.highReady],['conflicts','تعارض مع الدليل',s.conflicts],['failed','فشل الفحص',s.failed],['not-checked','لم يُفحص',s.notChecked]];
-  const match={all:()=>true,ready:r=>r.highReady,conflicts:r=>r.conflicts.length>0,failed:r=>r.checkStatus==='failed','not-checked':r=>r.checkStatus==='not-checked'}[view]||(()=>true);
+  const s=data.summary,views=[['all','الكل',s.total],['ready','تحقق شروط الملاءمة العالية',s.highReady],['conflicts','تعارض مع الدليل',s.conflicts],['restricted','مقيّدة جغرافيًا',s.restricted],['failed','فشل الفحص',s.failed],['not-checked','لم يُفحص',s.notChecked]];
+  const match={all:()=>true,ready:r=>r.highReady,conflicts:r=>r.conflicts.length>0,restricted:r=>r.scope?.excludesRiyadh,failed:r=>r.checkStatus==='failed','not-checked':r=>r.checkStatus==='not-checked'}[view]||(()=>true);
   const rows=data.rows.filter(match).filter(r=>!q.trim()||r.name.includes(q.trim()));
   return <><PageTitle title="تحقق الجهات" description="نتيجة فحص كل جهة من موقعها الرسمي: هل تموّل العلاج أو الصحة، وهل تقبل جمعية مقرها الرياض، وحالة التقديم، ورابط الصفحة التي بُني عليها الحكم وتاريخه. «ملاءمة عالية» لا تظهر إلا لجهة تحقق الشروط الثلاثة، وأي تعارض مع الدليل يبقى تنبيهًا خارج الترشيح." action={<a className="button" href="/api/funder-checks.csv" download>تنزيل الجدول</a>}/>
     <section className="q-figures" aria-label="ملخص الفحص">
@@ -2148,7 +2149,7 @@ function FunderChecks(){
     <div className="filter-panel"><SearchBox value={q} onChange={setQ} placeholder="ابحث باسم الجهة"/><div className="q-chip-row" role="group" aria-label="عرض">{views.map(([id,label,n])=><button key={id} type="button" className={`q-chip ${view===id?'solid':'sand'}`} aria-pressed={view===id} onClick={()=>setView(id)}><span>{label} ({formatNumber(n)})</span></button>)}</div><span className="filter-count">{countLabel(rows.length,'جهة')}</span></div>
     <div className="check-list">{rows.slice(0,300).map(r=><article key={r.id} className={`card check-row${r.conflicts.length?' has-conflict':''}`}>
       <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${r.id}`}>{r.name}</a>{r.no&&<small className="q-muted">م {r.no}</small>}<Tag tone={r.checkStatus==='ok'?'green':r.checkStatus==='failed'?'red':'muted'}>{r.checkStatus==='ok'?'فُحص':r.checkStatus==='failed'?'فشل الفحص':'لم يُفحص'}</Tag>{r.highReady&&<Tag tone="green">تحقق الشروط الثلاثة</Tag>}</div>
-      <dl className="check-facts"><div><dt>تموّل العلاج أو الصحة</dt><dd>{CHECK_YN[r.funds]}</dd></div><div><dt>تقبل جمعية في الرياض</dt><dd>{CHECK_YN[r.riyadh]}</dd></div><div><dt>حالة التقديم</dt><dd>{CHECK_STATUS[r.status]}</dd></div><div><dt>تاريخ الفحص</dt><dd>{r.checkedAt?formatDate(r.checkedAt):'—'}</dd></div></dl>
+      <dl className="check-facts"><div><dt>تموّل العلاج أو الصحة</dt><dd>{CHECK_YN[r.funds]}</dd></div><div><dt>تقبل جمعية في الرياض</dt><dd>{CHECK_YN[r.riyadh]}</dd></div><div><dt>حالة التقديم</dt><dd>{CHECK_STATUS[r.status]}</dd></div><div><dt>النطاق الجغرافي</dt><dd>{r.scope?.label||'غير معلن'}</dd></div><div><dt>تاريخ الفحص</dt><dd>{r.checkedAt?formatDate(r.checkedAt):'—'}</dd></div></dl>
       <p className="q-muted">{r.applicationUrl&&<><a href={r.applicationUrl} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={12}/></a> · </>}{r.basisUrl?<a href={r.basisUrl} target="_blank" rel="noopener noreferrer">الصفحة التي بُني عليها الحكم <Icon name="external" size={12}/></a>:'لا صفحة رسمية'}{r.failure&&` · سبب الفشل: ${r.failure}`}</p>
       {!r.highReady&&r.unmet.length>0&&r.checkStatus!=='not-checked'&&<p className="q-muted">ينقصها للملاءمة العالية: {r.unmet.join('، ')}</p>}
       {r.conflicts.map((c,i)=><Notice key={i} tone="amber">تعارض: {c}</Notice>)}

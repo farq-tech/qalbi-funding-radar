@@ -87,3 +87,32 @@ test('the letter states what a funder funds only when it is sourced, dated and n
   const letter = focus.caseLetter({ c, funder: { name: 'جهة', study: { ...base, checkStatus: 'failed' } }, today: '2026-12-13' });
   assert.ok(!letter.includes('تعلن في موقعها الرسمي'));
 });
+
+test('geographic scope: the official site wins, directory notes restrict only with a place and a limiting word', () => {
+  const { geoScope, conditions } = require('../lib/funder-check');
+  const rec = note => [{ fields: { 'قيد النطاق الجغرافي': note } }];
+  assert.equal(geoScope(rec('متخصصة في عسير فقط')).excludesRiyadh, true);
+  assert.equal(geoScope(rec('الدعم داخل المنطقة الشرقية فقط')).excludesRiyadh, true);
+  assert.equal(geoScope(rec('منطقة مكة المكرمة')).excludesRiyadh, true);
+  assert.equal(geoScope(rec('الاسم يشير إلى المنطقة الشرقية')).label, 'مقيّد حسب اسم الجهة (يحتاج تحقق)');
+  assert.equal(geoScope(rec('جهة وطنية')).kind, 'national');
+  assert.equal(geoScope(rec('تخدم جميع المناطق؛ لها مكتب آخر في الدمام (حي الريان)')).excludesRiyadh, false);
+  assert.equal(geoScope(rec('تُستلم المشاريع عن طريق الإيميل فقط')).kind, 'not-stated', 'not about geography');
+  assert.equal(geoScope(rec('المدينة من العنوان')).kind, 'not-stated');
+  assert.equal(geoScope(rec('الأولوية لأهل المنطقة')).excludesRiyadh, false, 'a preference is not a restriction');
+  const ok = { checkStatus: 'ok', siteStatus: 'ok', riyadhOk: 'yes', checkedAt: '2026-12-13', basisUrl: 'https://x.org' };
+  assert.equal(geoScope(rec('متخصصة في عسير فقط'), ok).excludesRiyadh, false, 'the official site wins');
+  assert.equal(geoScope([], { ...ok, riyadhOk: 'no' }).excludesRiyadh, true);
+  const restricted = geoScope(rec('الدعم داخل عنيزة فقط'));
+  const full = { checkStatus: 'ok', siteStatus: 'ok', health: 'yes', treatment: 'yes', riyadhOk: 'unclear', applicationStatus: 'open', channel: 'portal', applicationUrl: 'https://x.org/apply' };
+  assert.equal(conditions(full, { scope: restricted }).riyadh, 'no');
+});
+
+test('a funder restricted to another region never appears in a case\'s recommendations', () => {
+  const focus = require('../lib/focus');
+  const base = { study: { treatment: 'yes', health: 'yes', supportsCharities: 'yes', checkStatus: 'ok' }, standing: { key: 'apply' }, fit: { level: 'medium', score: 50 } };
+  const funders = [{ id: 1, name: 'وطنية', ...base, scope: { excludesRiyadh: false } }, { id: 2, name: 'مقيدة', ...base, scope: { excludesRiyadh: true } }];
+  const cases = [{ id: 'n1', qalbi: { code: 'Q-1', categoryLabel: 'قسطرة', remaining: 5000 } }];
+  const names = focus.caseMatches({ cases, funders }).flatMap(m => (m.funders || []).map(f => f.name));
+  assert.ok(!names.includes('مقيدة'));
+});

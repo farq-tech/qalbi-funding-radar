@@ -58,3 +58,9 @@ test('a verified grants page from the official-site check is watched instead of 
   const failed = siteStudy.normalizeStudy({ no: '1', name: 'س', check_status: 'failed', basis_url: 'https://example.org/grants', checked_at: '2026-12-13' });
   assert.equal(failed.monitorUrl, null);
 });
+
+test('an application period written as a range closes on its last end date (two-phase call)', () => {
+  const x = 'أعلنت المؤسسة عن بدء استقبال طلبات المنح. تبدأ المرحلة الأولى بتحديث بيانات الجهات خلال الفترة من 21 إلى 30 جمادى الأولى 1448هـ، الموافق 1 إلى 10 نوفمبر 2026م، وذلك من خلال منصة مانح. فيما تبدأ المرحلة الثانية، والمخصصة لاستقبال طلبات المشاريع، خلال الفترة من 1 إلى 9 جمادى الآخرة 1448هـ، الموافق 11 إلى 19 نوفمبر 2026م.';
+  assert.equal(t.extractExplicitDeadline(x), '2026-11-19');
+  assert.equal(t.extractExplicitDeadline('نُشر الخبر في 2026-11-01 عن برنامج المنح'), null);
+});
