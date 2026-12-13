@@ -98,7 +98,10 @@ test('manual opportunities: unverified window cannot be approved; canonical URL 
   assert.equal(dup.status, 409);
   assert.equal(dup.body.existingId, manualId);
   // Partial update keeps unrelated fields.
-  const updated = await call('PUT', `/api/manual-opportunities/${manualId}`, { title: 'منحة اختبار', status: 'قيد التجهيز', owner: 'سارة' });
+  const unlinked = await call('PUT', `/api/manual-opportunities/${manualId}`, { title: 'منحة اختبار', status: 'قيد التجهيز', owner: 'سارة' });
+  assert.equal(unlinked.status, 400, 'a request is linked to a case before it is prepared');
+  const need = await call('POST', '/api/needs', { name: 'حالة الفرص المسجلة' });
+  const updated = await call('PUT', `/api/manual-opportunities/${manualId}`, { title: 'منحة اختبار', status: 'قيد التجهيز', owner: 'سارة', needId: need.body.id });
   assert.equal(updated.status, 200);
   assert.equal(updated.body.notes, 'ملاحظة مهمة');
   assert.equal(updated.body.opportunityUrl, 'https://grants.example/call/5/');
@@ -275,7 +278,11 @@ test('application outcomes are validated and summarised per funder', async () =>
   const donor = await call('POST', '/api/donors', { 'الجهة': 'مؤسسة النتائج', 'رابط الموقع الرسمي': 'https://outcomes.example/' });
   const id = donor.body.id;
   assert.equal((await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01', approvedAmount: 'كثير' })).status, 400);
-  const saved = await call('PUT', `/api/applications/${id}`, { status: 'مقبول', date: '2026-11-01', requestedAmount: '100000', approvedAmount: '80000', receivedAmount: '40000', decisionDate: '2026-12-01' });
+  const need = (await call('POST', '/api/needs', { name: 'حالة نتائج الطلبات' })).body;
+  const proof = (await call('POST', '/api/documents', { category: 'مالية', displayName: 'إشعار تحويل مؤسسة النتائج', status: 'جاهز', url: 'https://drive.example/receipt' })).body;
+  const fields = { status: 'مقبول', date: '2026-11-01', requestedAmount: '100000', approvedAmount: '80000', receivedAmount: '40000', decisionDate: '2026-12-01', needId: need.id };
+  assert.equal((await call('PUT', `/api/applications/${id}`, fields)).status, 400, 'received money needs its date and proof');
+  const saved = await call('PUT', `/api/applications/${id}`, { ...fields, receivedOn: '2026-12-05', receiptDocumentId: proof.id });
   assert.equal(saved.status, 200);
   const summary = (await call('GET', '/api/outcomes')).body;
   const row = summary.funders.find(item => item.funder === 'مؤسسة النتائج');
@@ -421,4 +428,19 @@ test('built files: brotli when the browser accepts it, gzip otherwise; React in 
   assert.equal(gz.headers['content-encoding'], 'gzip');
   assert.ok(zlib.gunzipSync(gz.body).equals(raw), 'both encodings carry the same file');
   assert.ok(br.body.length < gz.body.length);
+});
+
+test('page timing: numbers and page/API names only are logged; anything else is dropped', async () => {
+  const lines = [], log = console.log;
+  process.env.LOG_SILENT = '';
+  console.log = line => lines.push(String(line));
+  try {
+    const r = await call('POST', '/api/timing', { page: 'home', ttfb: 120.4, dom: 800, ready: 2400, apis: [{ path: '/api/donors?q=سر', ms: 1900 }, { path: '/api/focus', ms: 300 }, { path: 'https://x.example/', ms: 5 }], secret: 'لا يُسجل', mobile: true });
+    assert.equal(r.status, 204);
+    await call('GET', '/api/focus');
+  } finally { console.log = log; process.env.LOG_SILENT = '1'; }
+  const timing = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).find(l => l?.event === 'page_timing');
+  assert.deepEqual({ page: timing.page, ttfb: timing.ttfb, ready: timing.ready, slowestApi: timing.slowestApi, apis: timing.apis, mobile: timing.mobile }, { page: 'home', ttfb: 120, ready: 2400, slowestApi: { path: '/api/donors', ms: 1900 }, apis: 2, mobile: true });
+  assert.ok(!lines.join('\n').includes('لا يُسجل') && !lines.join('\n').includes('سر'), 'no content or query is logged');
+  assert.ok(lines.some(l => l.includes('"api_read"') && l.includes('/api/focus')), 'reads are timed');
 });
