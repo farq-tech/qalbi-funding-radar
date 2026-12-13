@@ -429,3 +429,18 @@ test('built files: brotli when the browser accepts it, gzip otherwise; React in 
   assert.ok(zlib.gunzipSync(gz.body).equals(raw), 'both encodings carry the same file');
   assert.ok(br.body.length < gz.body.length);
 });
+
+test('page timing: numbers and page/API names only are logged; anything else is dropped', async () => {
+  const lines = [], log = console.log;
+  process.env.LOG_SILENT = '';
+  console.log = line => lines.push(String(line));
+  try {
+    const r = await call('POST', '/api/timing', { page: 'home', ttfb: 120.4, dom: 800, ready: 2400, apis: [{ path: '/api/donors?q=سر', ms: 1900 }, { path: '/api/focus', ms: 300 }, { path: 'https://x.example/', ms: 5 }], secret: 'لا يُسجل', mobile: true });
+    assert.equal(r.status, 204);
+    await call('GET', '/api/focus');
+  } finally { console.log = log; process.env.LOG_SILENT = '1'; }
+  const timing = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).find(l => l?.event === 'page_timing');
+  assert.deepEqual({ page: timing.page, ttfb: timing.ttfb, ready: timing.ready, slowestApi: timing.slowestApi, apis: timing.apis, mobile: timing.mobile }, { page: 'home', ttfb: 120, ready: 2400, slowestApi: { path: '/api/donors', ms: 1900 }, apis: 2, mobile: true });
+  assert.ok(!lines.join('\n').includes('لا يُسجل') && !lines.join('\n').includes('سر'), 'no content or query is logged');
+  assert.ok(lines.some(l => l.includes('"api_read"') && l.includes('/api/focus')), 'reads are timed');
+});

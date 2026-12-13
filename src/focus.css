@@ -358,3 +358,14 @@
 .unverified-why ul{margin:6px 0;padding-inline-start:20px}
 .unverified-why small{display:block;color:#5b2a86}
 .unverified-warning h1{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:1.4rem}
+/* «المزيد»: the rarely used pages of a section open inline as extra pills, so the scrolling tab bar never clips them. */
+.tabs-more{display:inline-flex;align-items:center;flex:none}
+.tabs-more summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 15px;border:1px dashed #cfe0dc;border-radius:999px;background:transparent;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.tabs-more summary::-webkit-details-marker{display:none}
+.tabs-more summary::after{content:'›';transform:rotate(90deg);display:inline-block}
+.tabs-more[open] summary::after{transform:rotate(-90deg)}
+.tabs-more-menu{display:inline-flex;gap:6px;margin-inline-start:6px}
+.step-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.step-quick{white-space:nowrap}
+.step-note{display:block;margin-top:6px;color:#0B5D57;font-weight:600}.step-note.is-error{color:#B5432B}.step-note a{text-decoration:underline}
+@media (max-width:840px){.step-actions{grid-column:1/-1;width:100%}.step-actions .button{flex:1;justify-content:center}}

@@ -29,15 +29,16 @@ const routes = [
   ['sources','/sources.html','حالة المصادر','radar'],
 ];
 // Four places to go; every older page lives under one of them as a tab.
+// `pages` are the tabs used every week; `more` are reached from «المزيد» so the tabs stay few.
 const SECTIONS = [
-  {id:'today',label:'اليوم',icon:'home',pages:['home','calendar']},
-  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','review','opportunities','sources','partners','organization']},
-  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['director','checks','reports','board','gifts']},
+  {id:'today',label:'اليوم',icon:'home',pages:['home'],more:['calendar']},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','organization'],more:['review','partners','sources']},
+  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file'],more:[]},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['director','reports'],more:['board','gifts','checks']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
-const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page))||SECTIONS[0];
+const sectionOf = page => SECTIONS.find(section=>section.pages.includes(page)||section.more.includes(page))||SECTIONS[0];
 const routeOf = id => routes.find(([key])=>key===id);
 // Inside a section, a tab whose page shares the section's name gets its own name.
 const TAB_LABEL = {home:'خطوات اليوم',orgs:'دليل الجهات',reports:'الملخص والتصدير'};
@@ -153,12 +154,19 @@ function ServiceUseGuide({item}) {
 }
 const taskStatuses = ['جديدة','قيد العمل','مكتملة','مؤجلة'];
 
+// Each page reports once how long it took to be usable: the page's own timings and its API calls, nothing else.
+const API_TIMES=[];let lastApiEnd=0;
+function reportTiming(page){
+  if(!window.performance||!navigator.onLine)return;
+  setTimeout(()=>{try{const nav=performance.getEntriesByType('navigation')[0]||{};fetch('/api/timing',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({page,ttfb:nav.responseStart,dom:nav.domContentLoadedEventEnd,ready:Math.max(lastApiEnd,nav.domContentLoadedEventEnd||0),apis:API_TIMES.slice(0,20),mobile:matchMedia('(max-width: 840px)').matches})}).catch(()=>{});}catch{}},6000);
+}
 async function api(url, options={}) {
   const headers={...(options.headers||{})};
   if(options.body) headers['Content-Type']='application/json';
-  let response;
+  let response;const t0=performance.now();
   try{response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});}
   catch{throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');}
+  if(t0<6000&&(!options.method||options.method==='GET')){lastApiEnd=Math.max(lastApiEnd,performance.now());API_TIMES.push({path:String(url).split('?')[0],ms:Math.round(performance.now()-t0)});}
   const payload=await response.json().catch(()=>({}));
   if(response.status===401&&payload.loginUrl){const next=`${location.pathname}${location.search}${location.hash}`;location.href=`${payload.loginUrl}${next&&next!=='/'?`?next=${encodeURIComponent(next)}`:''}`;}
   if(!response.ok){const error=new Error(payload.error||'تعذّر إتمام العملية.');error.status=response.status;error.payload=payload;throw error;}
@@ -424,6 +432,7 @@ function App() {
     root.addEventListener('input',onInput,true);
     return()=>{observer.disconnect();root.removeEventListener('input',onInput,true);};
   },[]);
+  useEffect(()=>{if(page!=='login')reportTiming(page);},[]);
   useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||EXTRA_PAGES[page]||'الصفحة غير موجودة'} | مرصد فرص قلبي`;},[page]);
   const reloadWorkspace=async()=>{const next=await api('/api/workspace');setWorkspace(next);return next;};
   const reloadDonors=async()=>{const next=await api('/api/donors');setData(next);return next;};
@@ -491,7 +500,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
   // Every page is shown; what no team member approved carries «غير متحقق» instead of being hidden.
   const shown=()=>true;
-  const current=sectionOf(page),tabs=current.pages.filter(shown).map(routeOf).filter(Boolean);
+  const current=sectionOf(page),tabs=[...current.pages,...(current.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page).map(routeOf).filter(Boolean);
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand/>
@@ -499,7 +508,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
       <nav className="side-nav" aria-label="القائمة الرئيسية">
         {SECTIONS.map(section=>{const first=routeOf(section.pages[0]),on=section.id===current.id;return <div key={section.id} className={`side-section${on?' is-open':''}`}>
           <a href={first[1]} className={`side-section-link${on?' active':''}`} aria-current={on&&page===section.pages[0]?'page':undefined}><Icon name={section.icon} size={19}/><span>{section.label}</span></a>
-          {on&&section.pages.length>1&&<div className="side-sub">{section.pages.filter(shown).map(routeOf).filter(Boolean).map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>}
+          {on&&(()=>{const list=[...section.pages,...(section.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean);return list.length>1&&<div className="side-sub">{list.map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>;})()}
         </div>;})}
       </nav>
       <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?'عبر لوحة قلبي':'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
@@ -507,7 +516,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
       <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/>{signedIn&&<button type="button" className="mobile-account" onClick={()=>setMoreOpen(true)} aria-label="الحساب"><span className="avatar">{auth.name?auth.name.trim().charAt(0):'ق'}</span></button>}<div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
-      {tabs.length>1&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}>{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}</nav>}
+      {(tabs.length>1||moreTabs.length>0)&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}>{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}{moreTabs.length>0&&<details className="tabs-more"><summary>المزيد</summary><div className="tabs-more-menu">{moreTabs.map(([id,href,label,icon])=><a key={id} href={href}><Icon name={icon} size={15}/><span>{tabLabel(id,label)}</span></a>)}</div></details>}</nav>}
       <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
@@ -1868,11 +1877,24 @@ function MonthLine({monthly,tone=''}){
   if(!monthly)return null;
   return <div className={`month-line ${tone}`}><p>{monthly.text}</p>{!monthly.empty&&<CopyButton text={monthly.text} label="نسخ السطر"/>}</div>;
 }
-function StepCard({step,index}){
+// A step about a request can be done from «اليوم» itself: mark it sent, or record today's follow-up.
+const plusDays=(day,n)=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+async function quickApplicationUpdate(app,patch,workspace){
+  if(app.kind==='manual')return api(`/api/manual-opportunities/${app.id}`,{method:'PUT',body:JSON.stringify(patch)});
+  const rec=app.kind==='donor'?workspace.applications?.[String(app.id)]:workspace.opportunityApplications?.[app.id];
+  if(!rec)throw new Error('افتح الطلب وحدّثه من صفحته.');
+  const {history,capOverride,...rest}=rec,body={...rest,...patch};
+  if(app.kind==='donor')return api(`/api/applications/${app.id}`,{method:'PUT',body:JSON.stringify(body)});
+  return api(`/api/opportunity-applications/${encodeURIComponent(app.id)}`,{method:'PUT',body:JSON.stringify({...body,windowStatus:rec.windowStatus||'يحتاج تحقق',windowVerifiedBy:rec.windowVerifiedBy||''})});
+}
+const QUICK={prepare:{label:'أُرسل اليوم',patch:()=>({status:'تم التقديم',date:today()}),done:'سُجّل الطلب مرسلًا اليوم.'},follow:{label:'تابعت اليوم',patch:()=>({nextFollowup:plusDays(today(),14)}),done:'سُجّلت المتابعة؛ يعود الطلب إلى خطواتك بعد أسبوعين إن لم يصل قرار.'}};
+function StepCard({step,index,workspace,onDone}){
+  const quick=step.app&&QUICK[step.kind],[busy,setBusy]=useState(false),[note,setNote]=useState(null);
+  const run=async()=>{setBusy(true);setNote(null);try{await quickApplicationUpdate(step.app,quick.patch(),workspace||{});setNote({tone:'green',text:quick.done});setTimeout(()=>onDone?.(),900);}catch(e){setNote({tone:'red',text:e.message});}finally{setBusy(false);}};
   return <li className={`step-card tone-${step.tone}`}>
     <span className="step-num" aria-hidden="true">{index+1}</span>
-    <div className="step-copy"><span className="step-kind">{STEP_KIND[step.kind]||''}{step.fit?` · ${step.fit}`:''}</span><strong>{step.title}</strong><small>{step.why}</small></div>
-    <a className={`button ${index===0?'primary':'secondary'} step-go`} href={step.href}><span>{step.action}</span><Icon name="arrow" size={15}/></a>
+    <div className="step-copy"><span className="step-kind">{STEP_KIND[step.kind]||''}{step.fit?` · ${step.fit}`:''}</span><strong>{step.title}</strong><small>{step.why}</small>{note&&<small className={note.tone==='red'?'step-note is-error':'step-note'} role={note.tone==='red'?'alert':'status'}>{note.text}{note.tone==='red'&&<> <a href={step.href}>افتح الطلب</a></>}</small>}</div>
+    <div className="step-actions">{quick&&<button type="button" className={`button ${index===0?'primary':'secondary'} step-quick`} disabled={busy} onClick={run}>{busy?'يحفظ…':quick.label}</button>}<a className={`button ${index===0&&!quick?'primary':'secondary'} step-go`} href={step.href}><span>{step.action}</span><Icon name="arrow" size={15}/></a></div>
   </li>;
 }
 function EventRow({e}){
@@ -1951,7 +1973,7 @@ function TodayFocus(props){
     {focus.conflicts>0&&<Notice tone="amber"><strong>{formatNumber(focus.conflicts)} {focus.conflicts===1?'جهة يتعارض':'جهات يتعارض'} فيها الدليل مع الموقع الرسمي.</strong> لا تدخل الترشيح حتى يحسمها الفريق. <a href="/checks.html?view=conflicts">راجع التعارضات</a></Notice>}
     <section className="focus-steps" aria-labelledby="steps-title">
       <div className="q-sec-head"><div><h2 id="steps-title">خطواتك اليوم</h2><p>مرتبة حسب الأقرب للمال: مبلغ معتمد، ثم موعد يقترب، ثم متابعة، ثم باب مفتوح.</p></div></div>
-      {focus.steps.length?<ol className="step-list">{focus.steps.map((step,i)=><StepCard key={`${step.kind}-${i}`} step={step} index={i}/>)}</ol>:<Empty>لا خطوات عاجلة اليوم. راجع الجهات الأنسب لقلبي وابدأ طلبًا جديدًا. <a href="/organizations.html?fit=high">الجهات الأنسب</a></Empty>}
+      {focus.steps.length?<ol className="step-list">{focus.steps.map((step,i)=><StepCard key={`${step.kind}-${step.app?.key||i}`} step={step} index={i} workspace={props.workspace} onDone={()=>{reload();props.reloadWorkspace?.();}}/>)}</ol>:<Empty>لا خطوات عاجلة اليوم. راجع الجهات الأنسب لقلبي وابدأ طلبًا جديدًا. <a href="/organizations.html?fit=high">الجهات الأنسب</a></Empty>}
     </section>
     <div className="focus-grid">
       <Card title="القادم خلال أسبوعين" action={<LinkButton href="/calendar.html">التقويم كاملًا</LinkButton>}>
@@ -1963,8 +1985,7 @@ function TodayFocus(props){
       </Card>
     </div>
     <ConsistencyCard/>
-    <FitReviewQueue review={focus.review} reload={reload}/>
-    <details className="q-disclosure focus-more"><summary>متابعات أخرى: التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
+    <details className="q-disclosure focus-more"><summary>متابعات أخرى ليست عاجلة: {focus.review?.total?`جهات ملاءمتها غير محسومة (${formatNumber(focus.review.total)})، `:''}التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><FitReviewQueue review={focus.review} reload={reload}/><TodayDashboard {...props} embedded/></div></details>
   </>;
 }
 

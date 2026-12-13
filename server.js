@@ -650,6 +650,14 @@ async function api(req,res,pathName) {
     if(pathName.endsWith('.csv'))return send(res,200,funderCheck.reportCsv(rows),{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent('تحقق-الجهات.csv')}`,'Cache-Control':'no-store'});
     return json(res,200,{summary,monitorHealth:view.summary.monitorHealth,rows});
   }
+  // How long a page took in the team's browser: timings and page/API names only, never content or who opened it.
+  if(pathName==='/api/timing'&&req.method==='POST'){
+    const b=await bodyJson(req,8000),ms=v=>Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<600000?Math.round(Number(v)):null;
+    const page=/^[a-z-]{1,40}$/.test(String(b.page||''))?b.page:'other';
+    const apis=(Array.isArray(b.apis)?b.apis:[]).slice(0,20).map(a=>({path:String(a?.path||'').split('?')[0].replace(/[^\w/.-]/g,'').slice(0,60),ms:ms(a?.ms)})).filter(a=>a.path.startsWith('/api/')&&a.ms!==null);
+    log.info('page_timing',{page,ttfb:ms(b.ttfb),dom:ms(b.dom),ready:ms(b.ready),slowestApi:apis.sort((x,y)=>y.ms-x.ms)[0]||null,apis:apis.length,mobile:b.mobile===true});
+    res.writeHead(204);return res.end();
+  }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
     log.info('focus_built',{steps:data.steps.length,events:data.calendar.events.length,cases:data.matches.length,alerts:data.alerts.length});
@@ -1497,7 +1505,8 @@ async function handler(req,res) {
     try { await api(req,res,pathname); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
-    if(req.method!=='GET'&&!pathname.startsWith('/api/auth/'))log.info('api_write',{method:req.method,path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
+    if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
+    else if(pathname!=='/api/timing'&&!pathname.startsWith('/api/auth/'))log.info('api_write',{method:req.method,path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
     else if(pathname==='/api/auth/login'&&req.method==='POST'&&res.statusCode!==200)log.warn('login_rejected',{status:res.statusCode});
     return;
   }
