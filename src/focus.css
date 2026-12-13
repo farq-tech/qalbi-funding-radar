@@ -393,3 +393,12 @@
 /* The oversight account reads only: the server refuses its writes; these controls are hidden so it is never offered one. */
 .is-viewer .step-actions .step-quick,.is-viewer .application-update,.is-viewer .page-content form button[type=submit],.is-viewer .page-content .button.primary:not(a),.is-viewer .cap-override{display:none!important}
 @media (max-width:840px){.ops-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-row{grid-template-columns:1fr;gap:2px}}
+
+/* Phones: the header search is a shortcut to the funders list, so it shows on «اليوم» only (the funders
+   page has its own search); the funders page's buttons sit on one row, so the list starts higher. */
+@media (max-width: 840px) {
+  .app-shell:not(.page-home) .mobile-search { display: none; }
+  .page-orgs .page-title p { display: none; }
+  .page-orgs .page-title .action-group { flex-wrap: nowrap; margin-top: 0; }
+  .page-orgs .page-title .action-group .button { flex: 1 1 0; width: auto; min-height: 40px; padding-inline: 10px; }
+}
