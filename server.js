@@ -220,9 +220,25 @@ function scheduleBackups() {
 function mutateDb(fn) {
   // Another process wrote in between (deploy overlap): read the newer document and apply the change again, so
   // neither write is lost (review item 13).
-  const job=dbQueue.then(async()=>{for(let attempt=1;;attempt++){const db=await readDb();const value=await fn(db);try{await writeDb(db);return value;}catch(error){if(error.code!=='STORE_CONFLICT'||attempt>=3)throw error;}}});
+  const job=dbQueue.then(async()=>{for(let attempt=1;;attempt++){const db=await readDb();const value=await fn(db);try{await writeDb(db);}catch(error){if(error.code!=='STORE_CONFLICT'||attempt>=3)throw error;continue;}await appendActivity(ws.takePendingEvents(db));return value;}});
   dbQueue=job.catch(()=>{});
   return job;
+}
+// Review item 35: the saved change's activity lines go to the append-only log. The change itself is already saved,
+// so a failure here is logged loudly rather than undoing it.
+async function appendActivity(events) {
+  if(!events.length)return;
+  try{await store().appendEvents(events);}catch(error){log.error('activity_log_append_failed',{count:events.length,error});}
+}
+/** Once, when the append-only log is empty: copies the workspace's existing activity window into it (oldest first). */
+async function seedActivityLog() {
+  return store().withLock('radar-activity-seed',async()=>{
+    if((await store().readEvents({limit:1})).total>0)return 0;
+    const old=((await readDb()).activity||[]).slice().reverse().map(e=>({...e,imported:true}));
+    await store().appendEvents(old);
+    if(old.length)log.info('activity_log_seeded',{count:old.length});
+    return old.length;
+  });
 }
 // Qalbi ⇄ Radar link (lib/qalbi-link.js). Off unless QALBI_RADAR_SECRET and QALBI_URL are set.
 const qalbiSync=qalbiLink.createSync({readDb,mutateDb});
@@ -675,7 +691,8 @@ async function api(req,res,pathName) {
   // «متابعة العمليات»: every recorded change with who made it, each request's path, and the opportunities missed.
   if(pathName==='/api/operations'&&req.method==='GET'){
     const db=await readDb(),[donors,monitored]=await Promise.all([allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
-    return json(res,200,operations.operationsView({db,donors,monitored,today:core.riyadhDate()}));
+    const log35=await store().readEvents({limit:5000});
+    return json(res,200,operations.operationsView({db,donors,monitored,today:core.riyadhDate(),events:log35.events,eventsTotal:log35.total}));
   }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
@@ -1454,8 +1471,10 @@ async function api(req,res,pathName) {
     return json(res,200,{counts,rows});
   }
   if(pathName==='/api/activity'&&req.method==='GET') {
+    // The full history from the append-only log, filtered by who (by), the record (ref) or its type (review item 35).
     const url=new URL(req.url,'http://localhost'),limit=Math.min(500,Math.max(1,Number(url.searchParams.get('limit'))||100));
-    return json(res,200,((await readDb()).activity||[]).slice(0,limit));
+    const {events}=await store().readEvents({limit,by:url.searchParams.get('by')||'',ref:url.searchParams.get('ref')||'',type:url.searchParams.get('type')||''});
+    return json(res,200,events);
   }
   if(pathName==='/api/backups/import'&&req.method==='POST') {
     const body=await bodyJson(req,60_000_000);
@@ -1726,6 +1745,7 @@ function createAppServer() { return http.createServer(handler); }
 async function main() {
   await fs.mkdir(DATA_DIR,{recursive:true});
   try { await migrateStoredWorkspace(); } catch(error) { log.error('workspace_migration_failed',{error}); }
+  try { await seedActivityLog(); } catch(error) { log.error('activity_log_seed_failed',{error}); }
   try { await seedStoredWorkspace(); } catch(error) { log.error('funder_seed_failed',{error}); }
   try { await importBundledStudies(); } catch(error) { log.error('funder_study_bundled_failed',{error}); }
   const donors=await readDonors().catch(()=>[]);

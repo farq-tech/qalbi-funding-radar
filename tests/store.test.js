@@ -50,6 +50,30 @@ test('postgres store imports the volume file once and never overwrites newer dat
   }
 });
 
+test('review item 35: the Postgres activity log only grows; a line cannot be changed or removed', { skip: !url }, async () => {
+  const { Client } = require('pg');
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  await admin.query('DROP TABLE IF EXISTS radar_events CASCADE');
+  const s = createStore({ dataDir: tempDir(), databaseUrl: url });
+  try {
+    await s.appendEvents([{ at: '2026-12-01T10:00:00.000Z', by: 'أ', type: 'task', id: 'x1', action: 'create', summary: 'أول' }]);
+    await s.appendEvents([{ at: '2026-12-01T11:00:00.000Z', by: 'ب', type: 'need', id: 'x2', action: 'update', summary: 'ثانٍ' }]);
+    const all = await s.readEvents();
+    assert.equal(all.total, 2);
+    assert.equal(all.events[0].summary, 'ثانٍ', 'newest first');
+    assert.equal((await s.readEvents({ by: 'أ' })).events.length, 1);
+    assert.equal((await s.readEvents({ ref: 'x2' })).events[0].by, 'ب');
+    await assert.rejects(admin.query('DELETE FROM radar_events'), /append-only/);
+    await assert.rejects(admin.query(`UPDATE radar_events SET event='{}'`), /append-only/);
+    assert.equal((await s.readEvents()).total, 2);
+  } finally {
+    await s.close();
+    await admin.query('DROP TABLE IF EXISTS radar_events CASCADE');
+    await admin.end();
+  }
+});
+
 test('an unreachable database gives the team a plain Arabic 503, never the driver message', async () => {
   const dir = tempDir();
   process.env.LOG_SILENT = '1';

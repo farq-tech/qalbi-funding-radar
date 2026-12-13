@@ -206,6 +206,32 @@ test('integrity, activity, opportunities and monitor status endpoints respond', 
   assert.ok('failedSourceCount' in status.body);
 });
 
+test('review item 35: 1,500 activity lines and a backup restore leave the full history in the append-only log', async () => {
+  const ws = require('../lib/workspace');
+  const { store } = require('../lib/store');
+  const before = (await store().readEvents({ limit: 1 })).total;
+  const backup = (await call('GET', '/api/backup')).body;
+  for (let i = 0; i < 15; i++) {
+    await app.mutateDb(db => { for (let j = 0; j < 100; j++) ws.addActivity(db, { type: 'task', id: `t-${i}-${j}`, action: 'update', summary: `سطر ${i * 100 + j}` }); });
+  }
+  assert.equal((await app.readDb()).activity.length, 1000, 'the workspace keeps only its window');
+  assert.equal((await store().readEvents({ limit: 1 })).total, before + 1500);
+  const restored = await call('POST', '/api/backups/import', { backup, confirm: true });
+  assert.equal(restored.body.restored, true);
+  const after = await store().readEvents({ limit: 2000 });
+  assert.equal(after.total, before + 1501, 'nothing removed, one «restore» line added');
+  assert.equal(after.events[0].action, 'restore');
+  assert.ok(after.events.some(e => e.summary === 'سطر 0'), 'the oldest of the 1,500 is still there');
+  const one = (await call('GET', '/api/activity?ref=t-3-7')).body;
+  assert.equal(one.length, 1);
+  assert.equal(one[0].summary, 'سطر 307');
+  assert.equal((await call('GET', '/api/activity?type=backup')).body[0].action, 'restore');
+  const ops = (await call('GET', '/api/operations')).body;
+  assert.equal(ops.counts.activity, before + 1501);
+  // Pending lines never land in the saved document.
+  assert.ok(!fs.readFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), 'utf8').includes('pendingEvents'));
+});
+
 test('backup import previews first, restores after a safety backup', async () => {
   const backup = (await call('GET', '/api/backup')).body;
   const preview = await call('POST', '/api/backups/import', { backup });
