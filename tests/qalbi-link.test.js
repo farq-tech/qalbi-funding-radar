@@ -479,3 +479,81 @@ test('month summary from Qalbi: off without the link; totals turned into riyals;
   assert.deepEqual(bad, { ok: false, reason: 'status 401' });
   srv.close();
 });
+
+// ---------- item 4: applications linked to a case, no double funding ----------
+
+test('item 4: a request is linked to a case, the case cap holds unless a named person overrides, a proven receipt goes to Qalbi and alerts the other requests', async () => {
+  linkOn();
+  fake.reset();
+  fake.cases = [caseItem('QC-401', { remaining_halalas: 4_000_000 })];
+  assert.equal((await call('POST', '/api/qalbi/refresh')).status, 200);
+  const need = await needByCode('QC-401');
+  assert.ok(need, 'the case was pulled from Qalbi');
+  const donorA = (await call('POST', '/api/donors', { 'الجهة': 'مؤسسة الاختبار أ', 'رابط الموقع الرسمي': 'https://a.example/' })).body;
+  const donorB = (await call('POST', '/api/donors', { 'الجهة': 'مؤسسة الاختبار ب', 'رابط الموقع الرسمي': 'https://b.example/' })).body;
+  const put = (id, body) => call('PUT', `/api/applications/${id}`, { date: '2026-12-01', ...body });
+
+  // 1. No case, no request.
+  const unlinked = await put(donorA.id, { status: 'تم التقديم', requestedAmount: '30000' });
+  assert.equal(unlinked.status, 400);
+  assert.match(unlinked.body.error, /اربط الطلب بالحالة/);
+  assert.equal((await put(donorA.id, { status: 'تم التقديم', requestedAmount: '30000', needId: need.id })).status, 200);
+
+  // 2. Asking more than the case still needs is refused, unless someone named takes the decision with a reason.
+  const over = await put(donorB.id, { status: 'تم التقديم', requestedAmount: '20000', needId: need.id });
+  assert.equal(over.status, 400);
+  assert.match(over.body.error, /يتجاوز المتبقي/);
+  assert.equal((await put(donorB.id, { status: 'تم التقديم', requestedAmount: '20000', needId: need.id, capOverride: { by: 'سارة', reason: '' } })).status, 400, 'a reason is required');
+  const overridden = await put(donorB.id, { status: 'تم التقديم', requestedAmount: '20000', needId: need.id, capOverride: { by: 'سارة', reason: 'الجهة أ لا تموّل عادةً المبلغ كاملاً' } });
+  assert.equal(overridden.status, 200);
+  assert.equal(overridden.body.capOverride.by, 'سارة');
+  let funding = (await call('GET', '/api/case-funding')).body;
+  let row = funding.cases.find(c => c.needId === String(need.id));
+  assert.equal(row.base, 40000);
+  assert.equal(row.committed, 50000);
+  assert.equal(row.overCommitted, true);
+  assert.equal(funding.alerts.length, 0, 'no alert before money is received');
+  await app.qalbiSync.idle();
+  assert.equal(fake.count('PUT', '/api/radar/grants/r-'), 0, 'nothing goes to Qalbi before money is received');
+
+  // 3. Money received needs its date and a proof from the documents.
+  const accepted = { status: 'مقبول', requestedAmount: '30000', approvedAmount: '30000', receivedAmount: '30000', needId: need.id, reference: 'TR-401' };
+  const noProof = await put(donorA.id, { ...accepted, receivedOn: '2026-12-10' });
+  assert.equal(noProof.status, 400);
+  assert.match(noProof.body.error, /إثبات الاستلام إلزامي/);
+  const proof = (await call('POST', '/api/documents', { category: 'مالية', displayName: 'إشعار تحويل الجهة أ', status: 'جاهز', url: 'https://drive.example/receipt-a' })).body;
+  const received = await put(donorA.id, { ...accepted, receivedOn: '2026-12-10', receiptDocumentId: proof.id });
+  assert.equal(received.status, 200, 'recording a receipt is not blocked by the other requests of the case');
+
+  // 4. The receipt goes to Qalbi as a grant for the case, with no patient data.
+  await app.qalbiSync.idle();
+  const id = `r-donor-${donorA.id}`;
+  const sent = fake.calls.filter(c => c.method === 'PUT' && c.path === `/api/radar/grants/${id}`);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body, { case_code: 'QC-401', amount_halalas: 3_000_000, funder_name: 'مؤسسة الاختبار أ', received_on: '2026-12-10', note: 'منحة مستلمة من جهة مانحة، مسجلة في مرصد قلبي · مرجع TR-401' });
+  const view = (await grantsView()).find(g => g.radar_id === id);
+  assert.equal(view.label, 'بانتظار اعتماد قلبي');
+
+  // 5. The remaining amount drops and the other open request is alerted.
+  funding = (await call('GET', '/api/case-funding')).body;
+  row = funding.cases.find(c => c.needId === String(need.id));
+  assert.equal(row.receivedHere, 30000);
+  assert.equal(row.remaining, 10000);
+  assert.equal(funding.alerts.length, 1);
+  assert.equal(funding.alerts[0].key, `donor-${donorB.id}`);
+  assert.equal(funding.alerts[0].tone, 'urgent', 'it asks 20,000 while 10,000 remain');
+  assert.match(funding.alerts[0].text, /المتبقي الآن 10,000 ريال/);
+
+  // 6. Once Qalbi approves, its remaining already counts the money; the receipt can no longer be changed here.
+  Object.assign(fake.grants[id], { status: 'approved', decidedAt: '2026-12-11T10:00:00Z', decidedBy: 'مدير قلبي' });
+  fake.cases = [caseItem('QC-401', { remaining_halalas: 1_000_000, approved_grants_halalas: 3_000_000 })];
+  await call('POST', '/api/qalbi/refresh');
+  row = (await call('GET', '/api/case-funding')).body.cases.find(c => c.needId === String(need.id));
+  assert.equal(row.base, 10000);
+  assert.equal(row.receivedHere, 0, 'not counted twice once Qalbi holds it');
+  assert.equal(row.remaining, 10000);
+  const change = await put(donorA.id, { ...accepted, receivedOn: '2026-12-11', receiptDocumentId: proof.id });
+  assert.equal(change.status, 409);
+  assert.match(change.body.error, /اعتمدت قلبي/);
+  assert.equal((await app.readDb()).applications[String(donorA.id)].receivedOn, '2026-12-10', 'nothing was changed');
+});

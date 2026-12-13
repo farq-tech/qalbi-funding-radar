@@ -164,6 +164,9 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .stat-card:hover{border-color:hsl(162,20%,27%)}
 .search-box,.filter-panel select,.form-field input,.form-field select,.form-field textarea,.application-fields input,.application-fields select,.opportunity-track input,.opportunity-track select,.inline-form input,.inline-form select{border-color:hsl(162,19%,25%)}
 @media(max-width:840px){.card-header{background:linear-gradient(110deg,hsl(168,20%,10%),hsl(168,20%,12%))}}
+.case-funding-alerts{border:1px solid hsl(13,20%,28%);background:hsl(168,20%,13%);color:hsl(10,60%,87%)}
+.case-funding-alert{background:hsl(168,20%,14%);color:hsl(40,60%,89%)}
+.case-funding-alert.tone-urgent{background:hsl(168,20%,13%);color:hsl(10,60%,87%)}
 .today-action-row{border-bottom:1px solid hsl(165,12%,23%)}
 .today-action-copy>strong{color:hsl(178,30%,91%)}
 .today-deadline{border-bottom:1px solid hsl(165,12%,23%)}

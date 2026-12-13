@@ -97,8 +97,13 @@ test('tracking: marking verified sets «آخر تحقق»; the existing status f
   assert.match(updated['آخر تحقق'], /^20\d{2}-\d{2}-\d{2}$/);
   assert.equal(updated['آخر تحقق بواسطة الجمعية'], 'سارة');
   assert.equal(updated['الجهة'], 'مؤسسة alpha الخيرية');
-  const status = await call('PUT', `/api/applications/${alpha.id}`, { status: 'قيد التجهيز', date: '', owner: '', reference: '' });
+  const unlinked = await call('PUT', `/api/applications/${alpha.id}`, { status: 'قيد التجهيز', date: '', owner: '', reference: '' });
+  assert.equal(unlinked.status, 400, 'a request is linked to a case before it is prepared');
+  assert.match(unlinked.body.error, /اربط الطلب بالحالة/);
+  const need = await call('POST', '/api/needs', { name: 'حالة تتبع الجهات' });
+  const status = await call('PUT', `/api/applications/${alpha.id}`, { status: 'قيد التجهيز', date: '', owner: '', reference: '', needId: need.body.id });
   assert.equal(status.status, 200, 'the existing status flow applies to directory funders');
+  assert.equal(status.body.needId, need.body.id);
 });
 
 test('monitor: directory funders get tiers and a directory run fetches at most the batch', async () => {
