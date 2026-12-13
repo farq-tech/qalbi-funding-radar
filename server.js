@@ -1019,8 +1019,8 @@ async function api(req,res,pathName) {
   const monitoredMatch=pathName.match(/^\/api\/opportunity-applications\/([a-f\d]{20})$/i);
   if(monitoredMatch&&req.method==='PUT') {
     const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض']);
-    const windowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']),windowStatus=text(body.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=text(body.windowVerifiedBy,100);
-    if(!statuses.has(text(body.status,80))||!windowStatuses.has(windowStatus)||!validDate(body.date)||!validDate(body.nextFollowup)||windowStatus!=='يحتاج تحقق'&&!windowVerifiedBy)return json(res,400,{error:'تحقق من مرحلة الطلب وحالة النافذة واسم من راجع المصدر.'});
+    const windowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']),windowStatus=text(body.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=body.confirmWindowSource===true?signer(body.windowVerifiedBy):text(body.windowVerifiedBy,100);
+    if(!statuses.has(text(body.status,80))||!windowStatuses.has(windowStatus)||!validDate(body.date)||!validDate(body.nextFollowup)||!validDate(body.teamDeadline)||windowStatus!=='يحتاج تحقق'&&!windowVerifiedBy)return json(res,400,{error:'تحقق من مرحلة الطلب وحالة النافذة واسم من راجع المصدر.'});
     const needId=text(body.needId,80);
     const outcome=outcomeFields(body);if(outcome.error)return json(res,400,{error:outcome.error});
     const sourceItem=(await monitor.getOpportunities().catch(()=>[])).find(o=>o.id===monitoredMatch[1]);
@@ -1028,9 +1028,9 @@ async function api(req,res,pathName) {
       if(needId&&!db.needs.some(need=>need.id===needId))return null;
       const old=db.opportunityApplications[monitoredMatch[1]]||{},now=new Date().toISOString(),windowVerifiedAt=windowStatus==='يحتاج تحقق'?'':body.confirmWindowSource===true?now:old.windowVerifiedAt||'';
       if(text(body.status,80)==='تم التحقق'&&(windowStatus==='يحتاج تحقق'||!windowVerifiedBy||!isRecentManualVerification(windowVerifiedAt)))return 'verification-required';
-      const record={...old,status:text(body.status,80),date:text(body.date,10),reference:text(body.reference,100),owner:text(body.owner,100),needId,windowStatus,windowVerifiedBy,windowVerifiedAt,nextAction:Object.hasOwn(body,'nextAction')?text(body.nextAction,500):String(old.nextAction||''),nextFollowup:Object.hasOwn(body,'nextFollowup')?text(body.nextFollowup,10):String(old.nextFollowup||''),...outcome.values,updatedAt:now};
+      const record={...old,status:text(body.status,80),date:text(body.date,10),reference:text(body.reference,100),owner:text(body.owner,100),needId,windowStatus,windowVerifiedBy,windowVerifiedAt,nextAction:Object.hasOwn(body,'nextAction')?text(body.nextAction,500):String(old.nextAction||''),nextFollowup:Object.hasOwn(body,'nextFollowup')?text(body.nextFollowup,10):String(old.nextFollowup||''),teamDeadline:Object.hasOwn(body,'teamDeadline')?text(body.teamDeadline,10):String(old.teamDeadline||''),...outcome.values,updatedAt:now};
       applyCaseFunding(db,`auto-${monitoredMatch[1]}`,old,record,body,sourceItem?.sourceName||old.funderName);
-      record.history=ws.trackHistory(old,record,['status','windowStatus','windowVerifiedBy','owner','date','needId','nextFollowup','approvedAmount','receivedAmount','receivedOn','decisionDate']);
+      record.history=ws.trackHistory(old,record,['status','windowStatus','windowVerifiedBy','owner','date','needId','nextFollowup','teamDeadline','approvedAmount','receivedAmount','receivedOn','decisionDate']);
       db.opportunityApplications[monitoredMatch[1]]=record;ws.addActivity(db,{type:'monitored-opportunity',id:monitoredMatch[1],action:'update',summary:`${record.status} · ${record.windowStatus}`});qalbiAfterApplicationChange(db);
       if(isApprovedOpen(record.windowStatus,record.windowVerifiedBy,record.windowVerifiedAt)&&!isApprovedOpen(old.windowStatus,old.windowVerifiedBy,old.windowVerifiedAt))record._approvedNow=true;
       return record;
@@ -1047,7 +1047,7 @@ async function api(req,res,pathName) {
   if(pathName==='/api/manual-opportunities'&&req.method==='GET')return json(res,200,(await readDb()).manualOpportunities||[]);
   if(pathName==='/api/manual-opportunities'&&req.method==='POST') {
     const b=await bodyJson(req);
-    const windowStatus=text(b.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=text(b.windowVerifiedBy,100),hasOfficialSource=Boolean(text(b.sourceUrl,500)||text(b.opportunityUrl,500));
+    const windowStatus=text(b.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=windowStatus==='يحتاج تحقق'?text(b.windowVerifiedBy,100):signer(b.windowVerifiedBy),hasOfficialSource=Boolean(text(b.sourceUrl,500)||text(b.opportunityUrl,500));
     const verificationMissing=windowStatus!=='يحتاج تحقق'&&(!windowVerifiedBy||!hasOfficialSource),verifiedStageMissing=text(b.status||'مرصودة',50)==='تم التحقق'&&(windowStatus==='يحتاج تحقق'||!windowVerifiedBy||!hasOfficialSource);
     if(!text(b.title,220)||!text(b.applicationMethod,500)||!manualOpportunityStatuses.has(text(b.status||'مرصودة',50))||!manualOpportunityWindowStatuses.has(windowStatus)||verificationMissing||verifiedStageMissing||!validDate(b.deadline)||!validDate(b.nextFollowup)||!validWebUrl(b.sourceUrl)||!validWebUrl(b.opportunityUrl)||!validWebUrl(b.formUrl)||!validApplicationUrl(b.applicationUrl))return json(res,400,{error:verificationMissing||verifiedStageMissing?'لا تعتمد الفرصة أو نافذتها قبل فتح المصدر الرسمي وتسجيل الرابط واسم المراجع.':'تحقق من عنوان الفرصة وآلية التقديم وحالة نافذة التقديم والتواريخ والروابط.'});
     const record={...newRecord({...b,status:b.status||'مرصودة',windowStatus,windowVerifiedBy},manualOpportunityFields),windowVerifiedAt:windowStatus==='يحتاج تحقق'?'':new Date().toISOString(),amount:text(b.amount,100),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
@@ -1298,18 +1298,22 @@ async function api(req,res,pathName) {
   }
   const changeMatch=pathName.match(/^\/api\/monitor\/changes\/([a-f\d]{20})$/i);
   if(changeMatch&&req.method==='POST'){
-    const b=await bodyJson(req),decision=b.decision==='approve'?'approve':b.decision==='dismiss'?'dismiss':'',by=text(b.by,100);
+    const b=await bodyJson(req),decision=b.decision==='approve'?'approve':b.decision==='dismiss'?'dismiss':'',by=signer(b.by);
     if(!decision||!by)return json(res,400,{error:'اختر اعتماد التغيير أو استبعاده، واكتب اسم من راجع المصدر.'});
     const change=(await monitor.getChanges()).find(c=>c.id===changeMatch[1]);
     if(!change)return json(res,404,{error:'التغيير غير موجود.'});
+    // Decide before writing anything: during a scan the decision is refused, so no opportunity is left behind for a
+    // change that stays pending (review item 15). A change approved before keeps its one opportunity.
+    if(monitor.isRunning())return json(res,409,{error:'الفحص الآلي جارٍ الآن. أعد المحاولة بعد انتهائه.'});
+    if(change.status!=='تحتاج تحقق')return json(res,409,{error:`سبق البت في هذا التغيير (${change.status}).`});
     let opportunityId='';
     if(decision==='approve'){
       const windowStatus=text(b.windowStatus,30),title=text(b.title,220),opportunityUrl=text(b.opportunityUrl||change.url,500);
       if(!title||!['مفتوح','موسمي','مغلق'].includes(windowStatus)||!validDate(b.deadline)||!validWebUrl(opportunityUrl))return json(res,400,{error:'للاعتماد: اكتب عنوان الفرصة كما في المصدر، وحالة التقديم (مفتوح/موسمي/مغلق)، والموعد إن كان معلنًا.'});
       const now=new Date().toISOString();
       const record={...newRecord({title,sourceName:change.sourceName,sourceUrl:change.url,opportunityUrl,windowStatus,windowVerifiedBy:by,applicationMethod:text(b.applicationMethod,500)||'آلية التقديم كما في المصدر الرسمي؛ راجع الرابط.',deadline:text(b.deadline,10),status:'تم التحقق',notes:`اعتُمدت من تغيير رصده المرصد في «${change.sourceName}» بتاريخ ${String(change.detectedAt).slice(0,10)}.`},manualOpportunityFields),windowVerifiedAt:now,createdAt:now,updatedAt:now,fromChange:change.id};
-      await mutateDb(db=>{db.manualOpportunities=db.manualOpportunities||[];db.manualOpportunities.unshift(record);ws.addActivity(db,{type:'manual-opportunity',id:record.id,action:'approve-change',summary:`${record.title} · ${windowStatus} · ${by}`});return record;});
-      opportunityId=record.id;
+      const kept=await mutateDb(db=>{db.manualOpportunities=db.manualOpportunities||[];const earlier=db.manualOpportunities.find(x=>x.fromChange===change.id);if(earlier)return earlier;db.manualOpportunities.unshift(record);ws.addActivity(db,{type:'manual-opportunity',id:record.id,action:'approve-change',summary:`${record.title} · ${windowStatus} · ${by}`});return record;});
+      opportunityId=kept.id;
       if(windowStatus==='مفتوح')approvedOpportunityAlert({title,url:`/opportunities.html#manual-${encodeURIComponent(record.id)}`,by});
     }
     const decided=await monitor.decideChange(change.id,{decision,by,note:text(b.note,500),opportunityId});
@@ -1476,6 +1480,9 @@ async function staticContent(target,encoding) {
 // Radar roles. Qalbi's radar-only roles map to «موظف رصد» (does the work) and «متابعة» (sees everything, changes
 // nothing). Every other Qalbi staff role keeps the full access it had before these roles existed.
 let closedLogged=false;
+// Who verified or decided: the signed-in person's own name (review item 34). A name typed in the form counts only
+// in open mode, where nobody is signed in.
+function signer(typed){const actor=ws.actorStore.getStore();return actor?.signedIn&&actor.name?String(actor.name).slice(0,100):text(typed,100);}
 const RADAR_ROLES={admin:'مدير',monitor:'موظف رصد',viewer:'متابعة'};
 // An allow-list: a Qalbi role not named here opens nothing (it used to fall through to admin).
 const QALBI_TO_RADAR={admin:'admin',cases:'admin',medical:'admin',finance:'admin',comms:'admin',radar_monitor:'monitor',radar_oversight:'viewer'};
@@ -1549,7 +1556,7 @@ async function handler(req,res) {
     const started=Date.now(),session=mode==='open'?null:sessionFor(req),role=session?.role||(mode==='open'||openWithoutSession(pathname)?'admin':'viewer');
     const refused=roleRefusal(role,req.method,pathname);
     if(refused){log.warn('role_refused',{role,method:req.method,path:pathname});return json(res,403,{error:refused,role});}
-    try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role},()=>api(req,res,pathname)); }
+    try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role,signedIn:Boolean(session)},()=>api(req,res,pathname)); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
     if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
@@ -1645,8 +1652,8 @@ async function dispatchDeadlineReminders() {
     const db=await readDb();if(!(db.pushSubscriptions||[]).length)return;
     const opportunities=await monitor.getOpportunities(),donors=await allDonorsWithUpdates(db);
     const candidates=[
-      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},windowStatus=record.windowStatus||item.windowStatus||'يحتاج تحقق';return {id:`auto-${item.id}`,title:item.title,deadline:item.deadline,status:record.status||item.status,windowStatus,verified:windowStatus==='مفتوح'&&Boolean(String(record.windowVerifiedBy||'').trim())&&isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
-      ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,windowStatus:item.windowStatus,verified:item.windowStatus==='مفتوح'&&Boolean(String(item.windowVerifiedBy||'').trim())&&isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
+      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},windowStatus=record.windowStatus||item.windowStatus||'يحتاج تحقق';return {id:`auto-${item.id}`,title:item.title,deadline:record.teamDeadline||item.deadline,status:record.status||item.status,windowStatus,verified:windowStatus==='مفتوح'&&Boolean(String(record.windowVerifiedBy||'').trim()),stale:!isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
+      ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,windowStatus:item.windowStatus,verified:item.windowStatus==='مفتوح'&&Boolean(String(item.windowVerifiedBy||'').trim()),stale:!isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
       ...donors.map(item=>{const listedWindow=item['نافذة مفتوحة الآن؟'],verified=listedWindow==='نعم'&&Boolean(String(item['آخر تحقق بواسطة الجمعية']||'').trim())&&isRecentManualVerification(item['آخر تحقق']);return {id:`donor-${item.id}`,title:item['الجهة'],deadline:item['الموعد النهائي'],status:db.applications?.[String(item.id)]?.status||item['حالة التقديم'],windowStatus:listedWindow==='لا'?'مغلق':listedWindow==='موسمي'?'موسمي':verified?'مفتوح':'يحتاج تحقق',verified,url:`/organization.html?id=${encodeURIComponent(item.id)}`};})
     ];
     const now=new Date(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(now),todayMs=Date.parse(`${today}T12:00:00Z`),events=[];
@@ -1660,11 +1667,12 @@ async function dispatchDeadlineReminders() {
       if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||item.windowStatus==='مغلق'||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
       const days=Math.round((Date.parse(`${item.deadline}T12:00:00Z`)-todayMs)/86400000);
       if(![7,1,0].includes(days))continue;
-      // No alert about anything a team member has not approved; it stays visible, tagged «غير متحقق».
+      // No alert about anything a team member has not approved; it stays visible, tagged «غير متحقق». An approval
+      // older than 7 days still gets its reminder, asking to verify again (review item 11), so work in progress is not dropped.
       if(!item.verified)continue;
       const key=`${item.id}|${item.deadline}|${days}|${item.verified?'verified':'check'}`;if(db.pushEvents?.[key])continue;
       const dayLabel=days===0?'اليوم':days===1?'غدًا':'بعد ٧ أيام';
-      const sent=await deliverPush(item.verified?{title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.`,url:item.url}:{title:`تحقق من الموعد قبل الإغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,100)} · لم يوثق الفريق نافذة تقديم مفتوحة حديثًا؛ افتح المصدر الرسمي للتحقق قبل التقديم.`,url:item.url});
+      const sent=await deliverPush(item.verified?{title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · ${item.stale?'آخر تحقق من النافذة أقدم من ٧ أيام؛ افتح المصدر وأعد التحقق قبل التقديم.':'النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.'}`,url:item.url}:{title:`تحقق من الموعد قبل الإغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,100)} · لم يوثق الفريق نافذة تقديم مفتوحة حديثًا؛ افتح المصدر الرسمي للتحقق قبل التقديم.`,url:item.url});
       if(sent)events.push(key);
     }
     // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).

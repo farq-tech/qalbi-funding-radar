@@ -641,3 +641,20 @@ test('review items 1–3: full backup is admin-only, unknown Qalbi roles open no
   assert.equal(app.accessMode(off, { NODE_ENV: 'production', RADAR_OPEN_ACCESS: '1' }), 'open', 'open only on purpose');
   assert.equal(app.accessMode({ on: true }, { NODE_ENV: 'production' }), 'link');
 });
+
+test('review items 14 and 34: pending changes are never pruned; the verifier is the signed-in person, not a typed name', async () => {
+  const monitorLib = require('../monitor.js');
+  const state = { changes: {} };
+  for (let i = 0; i < monitorLib.CHANGE_LIMIT + 5; i++) state.changes[`p${i}`] = { id: `p${i}`, status: 'تحتاج تحقق', detectedAt: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}Z` };
+  for (let i = 0; i < 10; i++) state.changes[`d${i}`] = { id: `d${i}`, status: 'مستبعد', detectedAt: '2025-01-01T00:00:00Z' };
+  monitorLib.pruneChanges(state);
+  const left = Object.values(state.changes);
+  assert.equal(left.filter(c => c.status === 'تحتاج تحقق').length, monitorLib.CHANGE_LIMIT + 5, 'no pending change dropped');
+  assert.equal(left.filter(c => c.status !== 'تحتاج تحقق').length, 0, 'decided ones go first');
+
+  linkOn();
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  const made = await callAs(monitor, 'POST', '/api/manual-opportunities', { title: 'فرصة تجريبية للتحقق من الاسم', applicationMethod: 'بوابة الجهة', windowStatus: 'مفتوح', windowVerifiedBy: 'اسم آخر مكتوب', sourceUrl: 'https://example.org/grants' });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.windowVerifiedBy, 'موظفة رصد تجريبية');
+});

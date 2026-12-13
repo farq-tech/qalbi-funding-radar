@@ -579,10 +579,16 @@ function noteChange(state, source, prior, html, links, now = new Date()) {
   const id = digest(`${source.id}|${hash}`);
   if (state.changes[id]) return null;
   state.changes[id] = { id, sourceId: source.id, sourceName: source.name, url: source.url, donorId: source.donorId ?? null, priority: Boolean(source.priority), detectedAt: now.toISOString(), added: added.map(x => x.slice(0, 400)), newLinks, status: 'تحتاج تحقق' };
-  const ids = Object.values(state.changes).sort((a, b) => String(b.detectedAt).localeCompare(String(a.detectedAt))).map(x => x.id);
-  for (const extra of ids.slice(CHANGE_LIMIT)) delete state.changes[extra];
+  pruneChanges(state);
   log.info('monitor_change_detected', { sourceId: source.id, added: added.length, newLinks: newLinks.length });
   return state.changes[id];
+}
+// Keeps the list within CHANGE_LIMIT by dropping the oldest changes a person already decided on. A change still
+// «تحتاج تحقق» is never dropped, however many there are (review item 14): only a person decides it away.
+function pruneChanges(state) {
+  const decided = Object.values(state.changes || {}).filter(x => x.status !== 'تحتاج تحقق').sort((a, b) => String(b.detectedAt).localeCompare(String(a.detectedAt)));
+  const pending = Object.keys(state.changes || {}).length - decided.length;
+  for (const extra of decided.slice(Math.max(0, CHANGE_LIMIT - pending))) delete state.changes[extra.id];
 }
 function recordOpportunity(state, source, link, extra={}) {
   const text = String(link.title||'');
@@ -1138,5 +1144,5 @@ async function getStatus() {
     directory:directoryHealth,
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
+module.exports={pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
   _test:{pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
