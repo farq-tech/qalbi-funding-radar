@@ -662,3 +662,15 @@ test('review items 14 and 34: pending changes are never pruned; the verifier is 
   assert.equal(made.status, 201);
   assert.equal(made.body.windowVerifiedBy, 'موظفة رصد تجريبية');
 });
+
+test('review item 38: the same Qalbi payload pulled again is «unchanged» for every case, even with a new export time', () => {
+  const db = { needs: [], activity: [] };
+  const payload = at => ({ generated_at: at, cases: [caseItem('QX-1'), caseItem('QX-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] });
+  assert.equal(link.applyCases(db, payload('2026-12-13T10:00:00Z'), new Date('2026-12-13T10:00:00Z')).created, 2);
+  const again = link.applyCases(db, payload('2026-12-13T10:15:00Z'), new Date('2026-12-13T10:15:00Z'));
+  assert.equal(again.unchanged, 2);
+  assert.equal(again.updated, 0);
+  const moved = link.applyCases(db, { ...payload('2026-12-13T10:30:00Z'), cases: [caseItem('QX-1', { raised_halalas: 2_000_000, remaining_halalas: 3_000_000 }), caseItem('QX-2', { stage: 'funded', stage_label: 'اكتمل التمويل' })] }, new Date('2026-12-13T10:30:00Z'));
+  assert.equal(moved.updated, 1);
+  assert.equal(moved.unchanged, 1);
+});
