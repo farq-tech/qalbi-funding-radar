@@ -674,3 +674,31 @@ test('review item 38: the same Qalbi payload pulled again is «unchanged» for e
   assert.equal(moved.updated, 1);
   assert.equal(moved.unchanged, 1);
 });
+
+test('review item 46: role matrix, one row per action, for the three radar accounts and an unknown Qalbi role', async () => {
+  linkOn();
+  const who = { admin: await sessionAs('admin', 'مدير تجريبي'), monitor: await sessionAs('radar_monitor', 'موظفة رصد تجريبية'), viewer: await sessionAs('radar_oversight', 'متابع تجريبي') };
+  const refused = s => s === 403, allowed = s => s !== 403 && s !== 401;
+  // [method, path, body, admin, monitor, viewer]
+  const matrix = [
+    ['GET', '/api/workspace', undefined, allowed, allowed, allowed],
+    ['GET', '/api/focus', undefined, allowed, allowed, allowed],
+    ['POST', '/api/tasks', { title: 'مهمة مصفوفة الأدوار' }, allowed, allowed, refused],
+    ['POST', '/api/needs', { name: 'احتياج مصفوفة الأدوار' }, allowed, allowed, refused],
+    ['GET', '/api/backup', undefined, allowed, refused, refused],
+    ['POST', '/api/backups', {}, allowed, refused, refused],
+    ['POST', '/api/donors/import', { rows: [] }, allowed, refused, refused],
+    ['POST', '/api/donors/merge', {}, allowed, refused, refused],
+    ['POST', '/api/directory/import', {}, allowed, refused, refused],
+  ];
+  for (const [method, path, body, ...expect] of matrix) {
+    for (const [i, role] of ['admin', 'monitor', 'viewer'].entries()) {
+      const { status } = await callAs(who[role], method, path, body);
+      assert.ok(expect[i](status), `${role} ${method} ${path} → ${status}`);
+    }
+  }
+  // An unknown Qalbi role gets no session at all.
+  const r = await fetch(base + `/sso?t=${token({ role: 'volunteer', name: 'غير معروف', sub: 's-x' })}`, { redirect: 'manual' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('set-cookie'), null);
+});
