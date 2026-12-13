@@ -1046,7 +1046,10 @@ async function api(req,res,pathName) {
   }
   const monitoredMatch=pathName.match(/^\/api\/opportunity-applications\/([a-f\d]{20})$/i);
   if(monitoredMatch&&req.method==='PUT') {
-    const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض']);
+    const body=await bodyJson(req),statuses=new Set(['يحتاج تحقق','تم التحقق','قيد التجهيز','تم التقديم','قيد المراجعة','مقبول','مرفوض','لا يناسبنا']);
+    // Review item 36: «لا يناسبنا» needs a short reason; the opportunity then leaves the active lists but stays in reports.
+    const dismissReason=text(body.dismissReason,300).trim();
+    if(text(body.status,80)==='لا يناسبنا'&&dismissReason.length<3)return json(res,400,{error:'اكتب سببًا مختصرًا لاستبعاد الفرصة.'});
     const windowStatuses=new Set(['مفتوح','مغلق','موسمي','يحتاج تحقق']),windowStatus=text(body.windowStatus||'يحتاج تحقق',30),windowVerifiedBy=body.confirmWindowSource===true?signer(body.windowVerifiedBy):text(body.windowVerifiedBy,100);
     if(!statuses.has(text(body.status,80))||!windowStatuses.has(windowStatus)||!validDate(body.date)||!validDate(body.nextFollowup)||!validDate(body.teamDeadline)||windowStatus!=='يحتاج تحقق'&&!windowVerifiedBy)return json(res,400,{error:'تحقق من مرحلة الطلب وحالة النافذة واسم من راجع المصدر.'});
     const needId=text(body.needId,80);
@@ -1056,10 +1059,10 @@ async function api(req,res,pathName) {
       if(needId&&!db.needs.some(need=>need.id===needId))return null;
       const old=db.opportunityApplications[monitoredMatch[1]]||{},now=new Date().toISOString(),windowVerifiedAt=windowStatus==='يحتاج تحقق'?'':body.confirmWindowSource===true?now:old.windowVerifiedAt||'';
       if(text(body.status,80)==='تم التحقق'&&(windowStatus==='يحتاج تحقق'||!windowVerifiedBy||!isRecentManualVerification(windowVerifiedAt)))return 'verification-required';
-      const record={...old,status:text(body.status,80),date:text(body.date,10),reference:text(body.reference,100),owner:text(body.owner,100),needId,windowStatus,windowVerifiedBy,windowVerifiedAt,nextAction:Object.hasOwn(body,'nextAction')?text(body.nextAction,500):String(old.nextAction||''),nextFollowup:Object.hasOwn(body,'nextFollowup')?text(body.nextFollowup,10):String(old.nextFollowup||''),teamDeadline:Object.hasOwn(body,'teamDeadline')?text(body.teamDeadline,10):String(old.teamDeadline||''),...outcome.values,title:sourceItem?.title?text(sourceItem.title,240):String(old.title||''),funderName:sourceItem?.sourceName?text(sourceItem.sourceName,160):String(old.funderName||''),updatedAt:now};
+      const record={...old,dismissReason:text(body.status,80)==='لا يناسبنا'?dismissReason:'',status:text(body.status,80),date:text(body.date,10),reference:text(body.reference,100),owner:text(body.owner,100),needId,windowStatus,windowVerifiedBy,windowVerifiedAt,nextAction:Object.hasOwn(body,'nextAction')?text(body.nextAction,500):String(old.nextAction||''),nextFollowup:Object.hasOwn(body,'nextFollowup')?text(body.nextFollowup,10):String(old.nextFollowup||''),teamDeadline:Object.hasOwn(body,'teamDeadline')?text(body.teamDeadline,10):String(old.teamDeadline||''),...outcome.values,title:sourceItem?.title?text(sourceItem.title,240):String(old.title||''),funderName:sourceItem?.sourceName?text(sourceItem.sourceName,160):String(old.funderName||''),updatedAt:now};
       applyCaseFunding(db,`auto-${monitoredMatch[1]}`,old,record,body,sourceItem?.sourceName||old.funderName);
-      record.history=ws.trackHistory(old,record,['status','windowStatus','windowVerifiedBy','owner','date','needId','nextFollowup','teamDeadline','approvedAmount','receivedAmount','receivedOn','decisionDate']);
-      db.opportunityApplications[monitoredMatch[1]]=record;ws.addActivity(db,{type:'monitored-opportunity',id:monitoredMatch[1],action:'update',summary:`${record.status} · ${record.windowStatus}`});qalbiAfterApplicationChange(db);
+      record.history=ws.trackHistory(old,record,['status','dismissReason','windowStatus','windowVerifiedBy','owner','date','needId','nextFollowup','teamDeadline','approvedAmount','receivedAmount','receivedOn','decisionDate']);
+      db.opportunityApplications[monitoredMatch[1]]=record;ws.addActivity(db,{type:'monitored-opportunity',id:monitoredMatch[1],action:record.status==='لا يناسبنا'?'dismiss':'update',summary:record.status==='لا يناسبنا'?`لا يناسبنا: ${record.dismissReason}`:`${record.status} · ${record.windowStatus}`});qalbiAfterApplicationChange(db);
       if(isApprovedOpen(record.windowStatus,record.windowVerifiedBy,record.windowVerifiedAt)&&!isApprovedOpen(old.windowStatus,old.windowVerifiedBy,old.windowVerifiedAt))record._approvedNow=true;
       return record;
     });

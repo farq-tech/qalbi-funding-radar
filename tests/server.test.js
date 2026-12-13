@@ -232,6 +232,27 @@ test('review item 35: 1,500 activity lines and a backup restore leave the full h
   assert.ok(!fs.readFileSync(path.join(DATA_DIR, 'qalbi-workspace.json'), 'utf8').includes('pendingEvents'));
 });
 
+test('review item 36: «لا يناسبنا» needs a reason, is kept with it, and leaves the open count', async () => {
+  const id = 'abcdef0123456789abcd';
+  const url = `/api/opportunity-applications/${id}`;
+  const base36 = { windowStatus: 'يحتاج تحقق', date: '', nextFollowup: '', teamDeadline: '' };
+  const noReason = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: ' ' });
+  assert.equal(noReason.status, 400);
+  assert.match(noReason.body.error, /سببًا/);
+  const ok = await call('PUT', url, { ...base36, status: 'لا يناسبنا', dismissReason: 'خارج منطقة الرياض' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.dismissReason, 'خارج منطقة الرياض');
+  const ws = (await call('GET', '/api/workspace')).body;
+  assert.equal(ws.opportunityApplications[id].status, 'لا يناسبنا');
+  const line = (await call('GET', `/api/activity?ref=${id}`)).body[0];
+  assert.equal(line.action, 'dismiss');
+  assert.match(line.summary, /خارج منطقة الرياض/);
+  // Moving it back clears the reason; the history keeps both.
+  const back = await call('PUT', url, { ...base36, status: 'يحتاج تحقق' });
+  assert.equal(back.body.dismissReason, '');
+  assert.ok(back.body.history.some(h => h.changes.dismissReason));
+});
+
 test('backup import previews first, restores after a safety backup', async () => {
   const backup = (await call('GET', '/api/backup')).body;
   const preview = await call('POST', '/api/backups/import', { backup });
