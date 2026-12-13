@@ -369,3 +369,27 @@
 .step-quick{white-space:nowrap}
 .step-note{display:block;margin-top:6px;color:#0B5D57;font-weight:600}.step-note.is-error{color:#B5432B}.step-note a{text-decoration:underline}
 @media (max-width:840px){.step-actions{grid-column:1/-1;width:100%}.step-actions .button{flex:1;justify-content:center}}
+/* «متابعة العمليات» */
+.ops-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.ops-figures span{display:grid;gap:2px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--muted);font-size:13px}
+.ops-figures b{font-size:24px;color:var(--ink,#16302d)}.ops-figures .is-missed b{color:#B5432B}
+.ops-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.ops-tab{min-height:42px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:#fff;font-weight:600;cursor:pointer}
+.ops-tab.active{background:#0B5D57;border-color:#0B5D57;color:#fff}.ops-tab.active .q-count{background:rgba(255,255,255,.2);color:#fff}
+.ops-log{display:grid;border:1px solid var(--line);border-radius:16px;background:#fff;overflow:hidden}
+.ops-row{display:grid;grid-template-columns:200px 150px minmax(0,1fr);gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
+.ops-row:first-child{border-top:0}.ops-row time{color:var(--muted);font-size:13px}
+.ops-who{font-weight:700;color:#0B5D57}
+.ops-grants,.ops-missed{display:grid;gap:12px}
+.ops-grant{padding:16px 18px;border:1px solid var(--line);border-radius:18px;background:#fff}
+.ops-grant.is-missed{border-inline-start:5px solid #B5432B}
+.ops-grant header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ops-grant header small{display:block;color:var(--muted);font-size:13px}
+.ops-grant-line{margin:8px 0 0;font-size:14px;color:var(--ink2,#3b4f4c)}.ops-grant-line .is-warn{color:#B5432B;font-weight:700}
+.ops-timeline{margin-top:10px}.ops-timeline summary{cursor:pointer;font-size:13px;color:#0B5D57;font-weight:600}
+.ops-timeline ol{margin:8px 0 0;padding-inline-start:18px;display:grid;gap:6px;font-size:13px}
+.ops-timeline li{display:flex;flex-wrap:wrap;gap:8px}.ops-timeline time{color:var(--muted)}
+.viewer-banner{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:#E7F1EF;color:#0B5D57;font-weight:600;font-size:14px}
+/* The oversight account reads only: the server refuses its writes; these controls are hidden so it is never offered one. */
+.is-viewer .step-actions .step-quick,.is-viewer .application-update,.is-viewer .page-content form button[type=submit],.is-viewer .page-content .button.primary:not(a),.is-viewer .cap-override{display:none!important}
+@media (max-width:840px){.ops-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-row{grid-template-columns:1fr;gap:2px}}

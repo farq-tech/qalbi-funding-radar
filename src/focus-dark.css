@@ -44,5 +44,3 @@
   .focus-skeleton span{background:linear-gradient(90deg,#16201E,#1D2A27,#16201E);background-size:200% 100%}
   .section-tabs{background:rgba(12,21,19,.92)}
 }
-.tabs-more summary{border-color:hsl(166,20%,26%)}
-.step-note{color:hsl(168,50%,70%)}.step-note.is-error{color:hsl(12,70%,75%)}

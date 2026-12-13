@@ -32,6 +32,7 @@ const profileLib = require('./lib/profile');
 const { store } = require('./lib/store');
 const qalbiLink = require('./lib/qalbi-link');
 const caseFunding = require('./lib/case-funding');
+const operations = require('./lib/operations');
 const sendingNow = new Set();
 
 const ROOT = __dirname;
@@ -564,7 +565,7 @@ async function api(req,res,pathName) {
     const link=qalbiLink.config();
     if(!link.on)return json(res,200,{authenticated:true,configured:true,open:true});
     const session=sessionFor(req);
-    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false});
+    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false});
   }
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);
@@ -657,6 +658,11 @@ async function api(req,res,pathName) {
     const apis=(Array.isArray(b.apis)?b.apis:[]).slice(0,20).map(a=>({path:String(a?.path||'').split('?')[0].replace(/[^\w/.-]/g,'').slice(0,60),ms:ms(a?.ms)})).filter(a=>a.path.startsWith('/api/')&&a.ms!==null);
     log.info('page_timing',{page,ttfb:ms(b.ttfb),dom:ms(b.dom),ready:ms(b.ready),slowestApi:apis.sort((x,y)=>y.ms-x.ms)[0]||null,apis:apis.length,mobile:b.mobile===true});
     res.writeHead(204);return res.end();
+  }
+  // «متابعة العمليات»: every recorded change with who made it, each request's path, and the opportunities missed.
+  if(pathName==='/api/operations'&&req.method==='GET'){
+    const db=await readDb(),[donors,monitored]=await Promise.all([allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+    return json(res,200,operations.operationsView({db,donors,monitored,today:core.riyadhDate()}));
   }
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
@@ -1462,6 +1468,19 @@ async function staticContent(target,encoding) {
 }
 // What stays reachable without a session while the Qalbi link is on: sign-in, health, the bundle and fonts the
 // sign-in page needs, and the PWA manifest, icons and service worker.
+// Radar roles. Qalbi's radar-only roles map to «موظف رصد» (does the work) and «متابعة» (sees everything, changes
+// nothing). Every other Qalbi staff role keeps the full access it had before these roles existed.
+const RADAR_ROLES={admin:'مدير',monitor:'موظف رصد',viewer:'متابعة'};
+function radarRoleOf(qalbiRole){return qalbiRole==='radar_oversight'?'viewer':qalbiRole==='radar_monitor'?'monitor':'admin';}
+// What a role may not do. The oversight account only reads (it may still sign out, report page timings and turn
+// notifications on for its own device); bulk imports, merges and backups stay with the admin.
+const VIEWER_WRITES=new Set(['/api/auth/logout','/api/timing','/api/push/subscriptions']);
+const ADMIN_ONLY=[/^\/api\/backups(?:\/|$)/,/^\/api\/directory\/(?:import|study\/import)$/,/^\/api\/donors\/(?:import|merge)$/];
+function roleRefusal(role,method,pathname){
+  if(role==='viewer'&&method!=='GET'&&!VIEWER_WRITES.has(pathname))return 'حساب المتابعة للاطلاع فقط؛ التعديل من حساب موظف الرصد.';
+  if(role!=='admin'&&ADMIN_ONLY.some(re=>re.test(pathname))&&(method!=='GET'||/^\/api\/backups\/./.test(pathname)))return 'هذا الإجراء لمدير المرصد فقط.';
+  return '';
+}
 const OPEN_PATHS=new Set(['/sso','/healthz','/login.html','/manifest.webmanifest','/sw.js','/apple-touch-icon.png','/logo.jpg','/favicon.ico','/api/auth/status','/api/auth/login','/api/auth/logout']);
 function openWithoutSession(pathname) { return OPEN_PATHS.has(pathname)||/^\/(?:assets|fonts)\/[\w.-]+$/.test(pathname); }
 function ssoPage(res,status,title,message,link) {
@@ -1481,7 +1500,7 @@ function ssoLogin(req,res,link) {
     return ssoPage(res,403,'تعذّر الدخول إلى المرصد',message,`${link.url}/admin/radar`);
   }
   const token=crypto.randomBytes(32).toString('base64url');
-  sessions.set(token,{role:'admin',name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
+  sessions.set(token,{role:radarRoleOf(result.claims.role),name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
   log.info('sso_login',{via:'qalbi'});
   const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
   // Lax (not Strict): the hand-off arrives as a top-level navigation from the Qalbi admin panel.
@@ -1501,8 +1520,10 @@ async function handler(req,res) {
     return send(res,302,'',{'Location':qalbiLink.loginUrl(link,`${url.pathname}${url.search}`)});
   }
   if(pathname.startsWith('/api/')) {
-    const started=Date.now();
-    try { await api(req,res,pathname); }
+    const started=Date.now(),session=link.on?sessionFor(req):null,role=session?.role||'admin';
+    const refused=roleRefusal(role,req.method,pathname);
+    if(refused){log.warn('role_refused',{role,method:req.method,path:pathname});return json(res,403,{error:refused,role});}
+    try { await ws.actorStore.run({name:session?.name||(link.on?'':'حساب الفريق'),role},()=>api(req,res,pathname)); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
     if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});

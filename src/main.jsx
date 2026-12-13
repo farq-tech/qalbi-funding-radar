@@ -21,6 +21,7 @@ const routes = [
   ['requirements','/requirements.html','الوثائق','document'],
   ['tasks','/tasks.html','المهام','check'],
   ['reports','/reports.html','التقارير','chart'],
+  ['operations','/operations.html','متابعة العمليات','check'],
   ['gifts','/gifts.html','التبرعات المقيدة','heart'],
   ['board','/board.html','تقرير المجلس الشهري','document'],
   ['director','/director.html','لوحة المدير التنفيذي','chart'],
@@ -34,7 +35,7 @@ const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home'],more:['calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities','organization'],more:['review','partners','sources']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks','application-file'],more:[]},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['director','reports'],more:['board','gifts','checks']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['operations','director','reports'],more:['board','gifts','checks']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
@@ -446,7 +447,11 @@ function App() {
   if(!auth?.authenticated){location.href='/login.html';return null;}
   const title=names[page]||EXTRA_PAGES[page]||'الصفحة غير موجودة';
   const contentProps={data,workspace,setWorkspace,reloadWorkspace,reloadDonors,mutate};
+  // The oversight account starts on «متابعة العمليات»: it follows the work, it does not do it.
+  if(auth?.role==='viewer'&&page==='home'){location.replace('/operations.html');return null;}
   return <Shell page={page} title={title} moreOpen={moreOpen} setMoreOpen={setMoreOpen} auth={auth}>
+    {auth?.role==='viewer'&&<p className="viewer-banner" role="note">حساب متابعة: ترى كل شيء ولا تغيّر شيئًا. التعديل من حساب موظف الرصد.</p>}
+    {page==='operations'&&<Operations/>}
     {page==='home'&&<TodayFocus {...contentProps}/>}
     {page==='calendar'&&<CalendarPage/>}
     {page==='orgs'&&<Organizations {...contentProps}/>}
@@ -500,6 +505,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
   // Every page is shown; what no team member approved carries «غير متحقق» instead of being hidden.
   const shown=()=>true;
+  useEffect(()=>{document.body.classList.toggle('is-viewer',auth?.role==='viewer');},[auth?.role]);
   const current=sectionOf(page),tabs=[...current.pages,...(current.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page).map(routeOf).filter(Boolean);
   return <div className="app-shell">
     <aside className="sidebar">
@@ -511,7 +517,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
           {on&&(()=>{const list=[...section.pages,...(section.more.includes(page)?[page]:[])].filter(shown).map(routeOf).filter(Boolean);return list.length>1&&<div className="side-sub">{list.map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>;})()}
         </div>;})}
       </nav>
-      <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?'عبر لوحة قلبي':'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
+      <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?`${auth.roleLabel?`${auth.roleLabel} · `:''}عبر لوحة قلبي`:'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
     </aside>
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
@@ -1986,6 +1992,38 @@ function TodayFocus(props){
     </div>
     <ConsistencyCard/>
     <details className="q-disclosure focus-more"><summary>متابعات أخرى ليست عاجلة: {focus.review?.total?`جهات ملاءمتها غير محسومة (${formatNumber(focus.review.total)})، `:''}التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><FitReviewQueue review={focus.review} reload={reload}/><TodayDashboard {...props} embedded/></div></details>
+  </>;
+}
+
+// ---- «متابعة العمليات»: every change and who made it, each request's path, and the opportunities we missed.
+const dateTime=iso=>{try{return new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',day:'numeric',month:'long',year:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(iso));}catch{return String(iso||'');}};
+const ACTION_WORD={create:'إضافة',update:'تعديل',delete:'حذف',allocate:'تخصيص',import:'استيراد',restore:'استعادة',merge:'دمج'};
+const KIND_WORD={donor:'جهة من الدليل',auto:'فرصة مرصودة',manual:'فرصة مسجلة'};
+function Operations(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState(()=>['grants','missed'].includes(location.hash.slice(1))?location.hash.slice(1):'activity'),[who,setWho]=useState(''),[type,setType]=useState(''),[query,setQuery]=useState('');
+  useEffect(()=>{api('/api/operations').then(setData).catch(e=>setError(e.message));},[]);
+  useEffect(()=>{history.replaceState(null,'',`#${tab}`);},[tab]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!data)return <div className="focus-skeleton" aria-busy="true"><span/><span/><span/></div>;
+  const c=data.counts,types=[...new Map(data.activity.map(a=>[a.type,a.typeLabel])).entries()];
+  const activity=data.activity.filter(a=>(!who||a.by===who)&&(!type||a.type===type)&&(!query||`${a.summary} ${a.typeLabel} ${a.by}`.includes(query)));
+  const grants=data.grants.filter(g=>!query||`${g.funder} ${g.title} ${g.caseName} ${g.caseCode} ${g.owner}`.includes(query));
+  const missed=data.missed.items.filter(m=>!query||`${m.title} ${m.funder}`.includes(query));
+  const TabBtn=({id,label,count})=><button type="button" role="tab" aria-selected={tab===id} className={`ops-tab${tab===id?' active':''}`} onClick={()=>setTab(id)}>{label} <span className="q-count">{formatNumber(count)}</span></button>;
+  return <>
+    <PageTitle title="متابعة العمليات" description="كل ما سُجّل في المرصد ومن سجّله، ومسار كل طلب لجهة مانحة، والفرص التي انتهى موعدها قبل أن نقدّم."/>
+    <div className="ops-figures"><span><b>{formatNumber(c.open)}</b>طلبات جارية</span><span><b>{formatNumber(c.accepted)}</b>مقبولة</span><span><b>{formatNumber(c.rejected)}</b>مرفوضة</span><span className={c.missed?'is-missed':''}><b>{formatNumber(c.missed)}</b>فرص فائتة</span></div>
+    <div className="ops-tabs" role="tablist"><TabBtn id="activity" label="سجل العمليات" count={c.activity}/><TabBtn id="grants" label="تقدم كل منحة" count={c.grants}/><TabBtn id="missed" label="الفرص الفائتة" count={c.missed}/></div>
+    <div className="filter-panel"><SearchBox value={query} onChange={setQuery} placeholder="ابحث باسم جهة أو حالة أو موظف"/>{tab==='activity'&&<><select value={who} onChange={e=>setWho(e.target.value)} aria-label="من قام بالعملية"><option value="">كل الأشخاص</option>{data.people.map(p=><option key={p} value={p}>{p}</option>)}</select><select value={type} onChange={e=>setType(e.target.value)} aria-label="نوع العملية"><option value="">كل الأنواع</option>{types.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></>}</div>
+    {tab==='activity'&&(activity.length?<ShowMore className="ops-log" items={activity} limit={40}>{(a,i)=><div className="ops-row" key={`${a.at}-${i}`}><time dateTime={a.at}>{dateTime(a.at)}</time><span className="ops-who">{a.by}</span><span className="ops-what"><Tag tone="muted">{a.typeLabel||'عملية'}</Tag> {ACTION_WORD[a.action]||a.action} {a.summary&&`· ${a.summary}`}</span></div>}</ShowMore>:<Empty>لا عمليات تطابق الاختيار.</Empty>)}
+    {tab==='grants'&&(grants.length?<ShowMore className="ops-grants" items={grants} limit={20}>{g=><article className="ops-grant" key={g.key}>
+      <header><div><a href={g.href}><strong>{g.funder}</strong></a><small>{KIND_WORD[g.kind]}{g.title&&g.title!==g.funder?` · ${g.title}`:''}{g.owner?` · المسؤول: ${g.owner}`:''}</small></div><Tag tone={g.status==='مقبول'?'green':g.status==='مرفوض'?'red':g.status==='قيد التجهيز'?'amber':'muted'}>{stageText(g.status)}</Tag></header>
+      <p className="ops-grant-line">{g.caseName?<>الحالة: <b>{g.caseCode?`${g.caseCode} · `:''}{g.caseName}</b></>:<span className="is-warn">غير مرتبط بحالة</span>}{g.daysInStage!==null&&<> · في هذه المرحلة منذ {formatNumber(g.daysInStage)} يوم</>}{g.sentOn&&<> · أُرسل {formatDate(g.sentOn)}</>}</p>
+      <p className="ops-grant-line">المطلوب {g.requested!=null?sar(g.requested):'غير مسجل'} · المعتمد {g.approved!=null?sar(g.approved):'—'} · المستلم {g.received!=null?sar(g.received):'—'}{g.receivedOn&&` (${formatDate(g.receivedOn)})`}{g.qalbiStatus&&<> · في قلبي: {g.qalbiStatus==='approved'?'معتمدة':g.qalbiStatus==='pending'?'بانتظار الاعتماد':g.qalbiStatus==='rejected'?'مرفوضة':g.qalbiStatus}</>}</p>
+      {g.timeline.length>0?<details className="ops-timeline"><summary>المسار ({formatNumber(g.timeline.length)})</summary><ol>{g.timeline.map((t,i)=><li key={i}><time>{dateTime(t.at)}</time>{t.by&&<span className="ops-who">{t.by}</span>}<span>{t.parts.map(p=>`${p.field}: ${p.from?`${p.from} ← `:''}${p.to||'—'}`).join(' · ')}</span></li>)}</ol></details>:<small className="q-muted">لم يُسجَّل تغيير على هذا الطلب بعد.</small>}
+    </article>}</ShowMore>:<Empty>لا طلبات مسجلة.</Empty>)}
+    {tab==='missed'&&<>{missed.length?<ShowMore className="ops-missed" items={missed} limit={20}>{m=><article className="ops-grant is-missed" key={`${m.kind}-${m.href}`}><header><div><a href={m.href}><strong>{m.title}</strong></a><small>{KIND_WORD[m.kind]}{m.funder&&m.funder!==m.title?` · ${m.funder}`:''}</small></div><Tag tone="red">انتهى {formatDate(m.deadline)}</Tag></header><p className="ops-grant-line">حالتنا عند الإغلاق: <b>{stageText(m.status)}</b>{m.firstSeen&&<> · رُصدت {formatDate(m.firstSeen)}{m.daysAvailable!==null&&` (كان أمامنا ${formatNumber(m.daysAvailable)} يوم)`}</>} · قبل {formatNumber(m.daysAgo)} يوم{m.url&&<> · <a href={m.url} target="_blank" rel="noopener noreferrer">المصدر <Icon name="external" size={12}/></a></>}</p></article>}</ShowMore>:<Empty>لا فرص فائتة: لم ينتهِ موعد مسجل لفرصة قبل أن نقدّم عليها.</Empty>}
+      {(data.missed.undated.auto+data.missed.undated.manual)>0&&<p className="form-hint">لا تُحسب هنا {formatNumber(data.missed.undated.auto+data.missed.undated.manual)} فرصة بلا موعد إغلاق مسجل؛ لا يُحكم على فرصة بأنها فاتت دون موعد معلن.</p>}</>}
   </>;
 }
 

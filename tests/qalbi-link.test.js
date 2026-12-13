@@ -557,3 +557,64 @@ test('item 4: a request is linked to a case, the case cap holds unless a named p
   assert.match(change.body.error, /اعتمدت قلبي/);
   assert.equal((await app.readDb()).applications[String(donorA.id)].receivedOn, '2026-12-10', 'nothing was changed');
 });
+
+// ---------- two radar accounts: موظف رصد and متابعة ----------
+
+async function sessionAs(role, name) {
+  const r = await fetch(base + `/sso?t=${token({ role, name, sub: `s-${role}` })}`, { redirect: 'manual' });
+  return r.headers.get('set-cookie').split(';')[0];
+}
+async function callAs(c, method, url, body) {
+  const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie: c }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+
+test('accounts: the oversight account reads everything and changes nothing; the monitor works but cannot import, merge or back up', async () => {
+  linkOn();
+  const viewer = await sessionAs('radar_oversight', 'متابع تجريبي');
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  const status = await callAs(viewer, 'GET', '/api/auth/status');
+  assert.equal(status.body.role, 'viewer');
+  assert.equal(status.body.roleLabel, 'متابعة');
+  assert.equal((await callAs(monitor, 'GET', '/api/auth/status')).body.role, 'monitor');
+  for (const path of ['/api/workspace', '/api/donors', '/api/operations', '/api/focus']) assert.equal((await callAs(viewer, 'GET', path)).status, 200, path);
+  const refused = await callAs(viewer, 'POST', '/api/needs', { name: 'لا تُنشأ' });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /للاطلاع فقط/);
+  assert.equal((await callAs(viewer, 'POST', '/api/tasks', { title: 'لا تُنشأ' })).status, 403);
+  assert.ok(!(await app.readDb()).needs.some(n => n.name === 'لا تُنشأ'));
+  assert.equal((await callAs(viewer, 'POST', '/api/timing', { page: 'operations' })).status, 204, 'page timings still allowed');
+  // The monitor does the work, signed with their name; bulk and backup actions stay with the admin.
+  const made = await callAs(monitor, 'POST', '/api/needs', { name: 'حالة أنشأها موظف الرصد' });
+  assert.equal(made.status, 201);
+  for (const [method, path] of [['POST', '/api/backups'], ['POST', '/api/donors/merge'], ['POST', '/api/directory/import'], ['POST', '/api/donors/import']]) {
+    assert.equal((await callAs(monitor, method, path, {})).status, 403, path);
+  }
+  assert.equal((await callAs(viewer, 'POST', '/api/backups', {})).status, 403);
+  const entry = (await app.readDb()).activity.find(a => a.type === 'need' && a.summary?.includes('حالة أنشأها موظف الرصد'));
+  assert.equal(entry?.by, 'موظفة رصد تجريبية', 'every change carries who made it');
+});
+
+test('operations: the log names who did what, each request shows its path, and a deadline passed without a request is missed', async () => {
+  linkOn();
+  const monitor = await sessionAs('radar_monitor', 'موظفة رصد تجريبية');
+  const viewer = await sessionAs('radar_oversight', 'متابع تجريبي');
+  const need = (await callAs(monitor, 'POST', '/api/needs', { name: 'حالة متابعة العمليات' })).body;
+  const donor = (await callAs(monitor, 'POST', '/api/donors', { 'الجهة': 'مؤسسة المتابعة', 'رابط الموقع الرسمي': 'https://follow.example/' })).body;
+  assert.equal((await callAs(monitor, 'PUT', `/api/applications/${donor.id}`, { status: 'قيد التجهيز', date: '', needId: need.id })).status, 200);
+  assert.equal((await callAs(monitor, 'PUT', `/api/applications/${donor.id}`, { status: 'تم التقديم', date: '2026-12-01', needId: need.id, requestedAmount: '1000' })).status, 200);
+  const late = (await callAs(monitor, 'POST', '/api/manual-opportunities', { title: 'منحة انتهى موعدها', sourceName: 'جهة تجريبية', applicationMethod: 'بوابة', deadline: '2020-01-15' })).body;
+  const ops = (await callAs(viewer, 'GET', '/api/operations')).body;
+  assert.ok(ops.activity.some(a => a.by === 'موظفة رصد تجريبية' && a.type === 'donor-application'));
+  assert.ok(ops.people.includes('موظفة رصد تجريبية'));
+  const g = ops.grants.find(x => x.key === `donor-${donor.id}`);
+  assert.equal(g.status, 'تم التقديم');
+  assert.equal(g.caseName, 'حالة متابعة العمليات');
+  assert.deepEqual(g.timeline.map(t => t.parts.find(p => p.field === 'المرحلة')?.to).filter(Boolean), ['قيد التجهيز', 'تم التقديم']);
+  assert.ok(g.timeline.every(t => t.by === 'موظفة رصد تجريبية'));
+  const m = ops.missed.items.find(x => x.title === 'منحة انتهى موعدها');
+  assert.ok(m, 'a passed deadline without a request is missed');
+  assert.equal(m.status, 'مرصودة');
+  assert.ok(late.id);
+  assert.ok(!ops.missed.items.some(x => x.title === 'مؤسسة المتابعة'), 'a request already sent is never missed');
+});

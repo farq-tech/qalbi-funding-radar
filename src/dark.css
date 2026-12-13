@@ -290,6 +290,18 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .tabs-more summary{border:1px dashed hsl(166,20%,26%)}
 .step-note{color:hsl(176,60%,91%)}
 .step-note.is-error{color:hsl(10,60%,80%)}
+.ops-figures span{background:hsl(168,20%,10%)}
+.ops-figures b{color:var(--ink,hsl(173,37%,94%))}
+.ops-figures .is-missed b{color:hsl(10,60%,80%)}
+.ops-tab{background:hsl(168,20%,10%)}
+.ops-tab.active .q-count{background:hsla(168,20%,10%,0.2)}
+.ops-log{background:hsl(168,20%,10%)}
+.ops-who{color:hsl(176,60%,91%)}
+.ops-grant{background:hsl(168,20%,10%)}
+.ops-grant-line{color:var(--ink2,hsl(168,12%,78%))}
+.ops-grant-line .is-warn{color:hsl(10,60%,80%)}
+.ops-timeline summary{color:hsl(176,60%,91%)}
+.viewer-banner{background:hsl(168,12%,16%);color:hsl(176,60%,91%)}
 :root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
 :root .dir-card.is-closed{border-inline-start-color:#8A9896}
 :root .dir-card.is-contact{border-inline-start-color:#D9B776}
