@@ -218,7 +218,9 @@ function scheduleBackups() {
   setInterval(run,24*60*60*1000).unref();
 }
 function mutateDb(fn) {
-  const job=dbQueue.then(async()=>{const db=await readDb();const value=await fn(db);await writeDb(db);return value;});
+  // Another process wrote in between (deploy overlap): read the newer document and apply the change again, so
+  // neither write is lost (review item 13).
+  const job=dbQueue.then(async()=>{for(let attempt=1;;attempt++){const db=await readDb();const value=await fn(db);try{await writeDb(db);return value;}catch(error){if(error.code!=='STORE_CONFLICT'||attempt>=3)throw error;}}});
   dbQueue=job.catch(()=>{});
   return job;
 }

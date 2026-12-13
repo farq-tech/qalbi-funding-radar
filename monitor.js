@@ -452,8 +452,11 @@ async function readState() {
 }
 let stateWriteQueue = Promise.resolve();
 function writeState(state) {
+  // The monitor writes the state it built from its own scan; the scan lock keeps a second process from scanning at
+  // the same time, so after a conflict its state is the one to keep.
   const job = stateWriteQueue.then(async () => {
-    await store().writeRaw('monitor', JSON.stringify(state, null, 2));
+    try { await store().writeRaw('monitor', JSON.stringify(state, null, 2)); }
+    catch (error) { if (error.code !== 'STORE_CONFLICT') throw error; await store().writeRaw('monitor', JSON.stringify(state, null, 2), { force: true }); }
   });
   stateWriteQueue = job.catch(() => {});
   return job;
@@ -771,7 +774,8 @@ async function runMonitor(sourceIds=null, options={}) {
   if (restoring) return {started:false, reason:'restoring'};
   running = true;
   const startedAt = Date.now();
-  try { await scan(sourceIds, options); }
+  // One scan at a time across processes (a deploy runs the old and new instance side by side for a moment).
+  try { const ran = await store().withLock('radar-monitor-scan', async () => { await scan(sourceIds, options); return true; }); if (!ran) { log.info('monitor_run_skipped', { reason: 'another_process_scanning' }); running = false; return { started: false, reason: 'running' }; } }
   catch (error) {
     log.error('monitor_run_failed', {error});
     try { const state = await readState(); state.status = {...state.status, running:false, lastRunAt:new Date().toISOString(), error:errorMessage(error)}; await writeState(state); } catch {}
