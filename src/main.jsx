@@ -699,8 +699,8 @@ const socialLinks=value=>[...new Set((String(value||'').match(/(?:https?:\/\/|ww
 function monitorChip(m){
   if(!m)return null;
   if(m.status==='monitored'){
-    const when=m.lastResult==='success'&&m.lastSuccessAt?`آخر فحص ${formatDate(m.lastSuccessAt)}`:m.lastResult==='never-checked'||!m.lastAttemptAt?'لم يُفحص بعد':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':'تعذر آخر فحص';
-    const tone=m.lastResult==='error'||m.lastResult==='blocked-by-robots'?'warn':'teal';
+    const when=m.lastResult==='success'&&m.lastSuccessAt?`آخر فحص ${formatDate(m.lastSuccessAt)}`:m.lastResult==='never-checked'||!m.lastAttemptAt?'لم يُفحص بعد':m.lastResult==='blocked-by-robots'?'الموقع يمنع الفحص الآلي':m.lastResult==='page-blocked'?'الصفحة محجوبة أو فارغة':'تعذر آخر فحص';
+    const tone=['error','blocked-by-robots','page-blocked'].includes(m.lastResult)?'warn':'teal';
     return <Chip tone={tone} qicon="follow" title={`رصد آلي (${TIER_TEXT[m.tier]||TIER_TEXT.normal})${m.sharedWith?` ضمن «${m.sharedWith}»`:''}${m.lastError?` · ${m.lastError}`:''}`}>رصد {TIER_TEXT[m.tier]||''} · {when}</Chip>;
   }
   if(m.status==='needs-fix')return <Chip tone="warn" title="رابط الموقع في الدليل لا يُقرأ بلا لبس؛ صححه من «تحديث بيانات الجهة»">رابط يحتاج تصحيحًا</Chip>;
@@ -2324,7 +2324,7 @@ function ReviewQueue(){
   </>;
 }
 // ---- Source status: last check of every automatic source and the priority sources' daily success rate.
-const SOURCE_RESULT={success:'نجح','error':'فشل','blocked-by-robots':'الموقع يمنع الفحص الآلي','never-checked':'لم يُفحص بعد','manual-only':'مراجعة يدوية'};
+const SOURCE_RESULT={success:'نجح','error':'فشل','blocked-by-robots':'الموقع يمنع الفحص الآلي','page-blocked':'الصفحة محجوبة أو فارغة','never-checked':'لم يُفحص بعد','manual-only':'مراجعة يدوية'};
 function SourceStatus(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[view,setView]=useState('priority'),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
   const load=()=>api('/api/monitor/sources').then(setData).catch(e=>setError(e.message));

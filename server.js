@@ -1645,6 +1645,10 @@ function registerMonitorHandlers() {
     // team member approves it from its official source (see approvedOpportunityAlert).
     createOpportunityTask(opportunity).catch(error=>log.error('auto_task_failed',{error}));
   });
+  monitor.setSourceFailureHandler(({id,name,failures})=>{
+    log.warn('priority_source_failing',{source:id,failures});
+    if(pushConfigured)deliverPush({title:'مصدر رصد أساسي متوقف',body:`${String(name||'مصدر').slice(0,80)}: تعذّر فحصه ${failures} مرات متتالية. افتحه يدويًا حتى لا تفوتنا فرصة.`,url:'/sources.html'}).catch(error=>log.error('push_dispatch_failed',{error}));
+  });
   const check=()=>ensurePermitTask().catch(error=>log.error('permit_task_failed',{error}));
   setTimeout(check,5*60*1000).unref?.();setInterval(check,12*3600*1000).unref?.();
 }

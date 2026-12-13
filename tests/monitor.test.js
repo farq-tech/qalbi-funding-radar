@@ -298,3 +298,12 @@ test('funder sites broken on their side go to manual review with the reason, whi
   assert.equal(by(902).manualOnly, true); assert.match(by(902).manualReason, /robots/);
   assert.equal(by(903).manualOnly, false);
 });
+
+test('review item 16: a blocked or empty page is a failed check, a normal page is not', () => {
+  const { pageLooksBlocked } = monitor._test;
+  assert.match(pageLooksBlocked('<html><title>Just a moment...</title><div id="challenge-platform"></div></html>'), /حجب/);
+  assert.match(pageLooksBlocked('<html><body><div id="root"></div><noscript>You need to enable JavaScript to run this app.</noscript></body></html>'), /حجب|فارغة/);
+  assert.match(pageLooksBlocked('<html><body><div id="app"></div></body></html>'), /فارغة/);
+  const real = `<html><body><h1>المنح</h1><p>${'تعلن المؤسسة عن فتح باب التقديم على منح البرامج الصحية للجمعيات المسجلة. '.repeat(4)}</p><a href="/a">أ</a><a href="/b">ب</a><a href="/c">ج</a></body></html>`;
+  assert.equal(pageLooksBlocked(real), '');
+});

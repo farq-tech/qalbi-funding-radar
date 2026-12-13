@@ -47,6 +47,19 @@ function plain(value) {
   return decodeEntities(String(value).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '))
     .replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim();
 }
+/**
+ * Review item 16: a 200 response is not proof the page was read. A bot challenge, a WAF block or a page that only
+ * renders with JavaScript returns almost no text; such a check is a failure the team must see, not a quiet success.
+ * Returns a short Arabic reason, or '' when the page has readable content.
+ */
+const BLOCK_MARKERS = /(?:cf-browser-verification|challenge-platform|cf-chl-|Just a moment\.\.\.|Attention Required!|captcha|Access Denied|Request Rejected|Incapsula incident|_Incapsula_Resource|Please enable JavaScript|You need to enable JavaScript|يرجى تفعيل (?:الجافا ?سكربت|JavaScript))/i;
+function pageLooksBlocked(html) {
+  const raw = String(html || ''), text = plain(raw);
+  if (BLOCK_MARKERS.test(raw) && text.length < 2000) return 'الصفحة تعرض حجبًا أو تحققًا آليًا بدل المحتوى';
+  const links = (raw.match(/<a\s[^>]*href=/gi) || []).length;
+  if (text.length < 150 && links < 3) return 'الصفحة شبه فارغة (قد تعمل بالجافاسكربت فقط)';
+  return '';
+}
 function removeRepeatedRuns(value) {
   const words=plain(value).split(' ').filter(Boolean),seen=new Map();
   for(let i=0;i<=words.length-12;i++){
@@ -542,6 +555,8 @@ function touchOpportunity(state, source, link) {
 }
 let newOpportunityHandler = null;
 function setNewOpportunityHandler(handler) { newOpportunityHandler = typeof handler === 'function' ? handler : null; }
+let sourceFailureHandler = null;
+function setSourceFailureHandler(handler) { sourceFailureHandler = typeof handler === 'function' ? handler : null; }
 // Daily change detection. Only sentences about grants, support or applying are compared, so a changing date, counter
 // or news ticker elsewhere on the page is not a change. A change goes to the «تحتاج تحقق» list: it is never counted
 // or alerted until a named team member approves it.
@@ -964,6 +979,8 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           if (page.notModified && !Array.isArray(prior.monitorLinks)) page = await fetchPage(source.url, {});
           if (!page.notModified) {
           const html = page.html;
+          const blocked = pageLooksBlocked(html);
+          if (blocked) throw Object.assign(new Error(`${blocked}؛ افتحها يدويًا وتحقق من الإعلانات.`), { pageBlocked: true });
           const pageLinks = linksIn(html, page.finalUrl);
           if (source.kind === 'website' || source.kind === 'grant-list') noteChange(state, source, prior, html, candidateLinks(pageLinks));
           const own = source.kind === 'website' ? pageAnnouncement(html) : null;
@@ -1007,6 +1024,9 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
       } catch (error) {
         prior.lastCheckedAt=new Date().toISOString(); prior.lastError=errorMessage(error);
         recordCheck(prior,{ok:false,startedAt,error:prior.lastError,robotsBlocked:!!error.robotsBlocked});
+        if(error.pageBlocked)prior.lastResult='page-blocked';
+        // A priority source that fails twice in a row is told to the team once per streak (not on every retry).
+        if(source.priority&&prior.consecutiveFailures===2){try{sourceFailureHandler?.({id:source.id,name:source.name,url:source.url,error:prior.lastError,failures:prior.consecutiveFailures});}catch(e){log.error('source_failure_handler_failed',{error:e});}}
         prior.name=source.name; prior.url=source.url; prior.kind=source.kind;
         state.sources[source.id]=prior; failed++; await saveProgress();
         // Names the failing page (public URL host and path only, no query) so the team can see which source to fix.
@@ -1148,5 +1168,5 @@ async function getStatus() {
     directory:directoryHealth,
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
-  _test:{pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
+module.exports={pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
+  _test:{pageLooksBlocked,pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
