@@ -353,7 +353,14 @@ async function focusData(db) {
   const cal=focus.calendar({donors,db,monitored,funders,alerts,cases,today});
   const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,today});
   const pipe=focus.pipeline(apps);
-  return {today,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
+  const [sourceHealth,changes]=await Promise.all([monitor.getSourceHealth().catch(()=>({sources:[]})),monitor.getChanges().catch(()=>[])]);
+  const PREPARING=new Set(['قيد التجهيز','تم التحقق']);
+  const prepared=[
+    ...monitored.map(o=>({o,r:db.opportunityApplications?.[o.id]})).filter(x=>x.r&&PREPARING.has(x.r.status)).map(({o,r})=>({title:o.title,deadline:r.teamDeadline||o.deadline||'',owner:r.owner||''})),
+    ...(db.manualOpportunities||[]).filter(m=>PREPARING.has(m.status)).map(m=>({title:m.title,deadline:m.deadline||'',owner:m.owner||''})),
+  ];
+  const attention=focus.attention({sources:sourceHealth.sources||[],changes,qalbi:qalbiLink.statusView(db),prepared,today});
+  return {today,attention,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
     counts:{apply:view.summary.standing.counts.apply||0,unverifiedApply:view.summary.standing.unverifiedCounts?.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
     review:focus.reviewQueue(funders),monitorHealth:view.summary.monitorHealth,conflicts:view.summary.conflicts};
 }

@@ -113,3 +113,26 @@ test('review item 17: board report for a past month, money by the day it arrived
   const november = focus.boardReport({ apps, month: '2026-11', today: '2026-12-13' });
   assert.equal(november.cover.received.amount, 40000);
 });
+
+test('review item 44: «يحتاج تدخلك» lists only what a person must fix, and is empty when all is well', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const calm = focus.attention({ sources: [{ name: 'أ', consecutiveFailures: 0 }], changes: [{ status: 'معتمد' }], qalbi: { on: true, lastPullOkAt: '2026-12-13T11:50:00Z' }, prepared: [{ title: 'ب', deadline: '2026-12-15', owner: 'نورة' }], today: '2026-12-13', now });
+  assert.deepEqual(calm, []);
+  const busy = focus.attention({
+    sources: [{ name: 'مصدر أولوية (وهمي)', priority: true, consecutiveFailures: 4 }, { name: 'يدوي', manualOnly: true, consecutiveFailures: 9 }],
+    changes: [{ status: 'تحتاج تحقق', detectedAt: '2026-12-10T08:00:00Z' }, { status: 'تحتاج تحقق', detectedAt: '2026-12-12T08:00:00Z' }],
+    qalbi: { on: true, lastPullOkAt: '2026-12-13T04:00:00Z' },
+    prepared: [{ title: 'فرصة (وهمية)', deadline: '2026-12-18', owner: '' }, { title: 'بعيدة', deadline: '2027-01-30', owner: '' }],
+    today: '2026-12-13', now,
+  });
+  assert.deepEqual(busy.map(i => i.kind), ['sources', 'changes', 'qalbi', 'owner']);
+  assert.equal(busy[0].title, 'مصدر رصد متوقف');
+  assert.equal(busy[0].tone, 'red');
+  assert.equal(busy[1].title, 'تغييران في صفحات الجهات بانتظار المراجعة');
+  assert.match(busy[1].why, /2026-12-10/);
+  assert.equal(busy[2].title, 'آخر سحب ناجح من قلبي قبل 8 ساعات');
+  assert.equal(busy[2].tone, 'red');
+  assert.equal(busy[3].count, 1);
+  // The link off: no Qalbi item at all.
+  assert.equal(focus.attention({ qalbi: { on: false }, today: '2026-12-13', now }).length, 0);
+});

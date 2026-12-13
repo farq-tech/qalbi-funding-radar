@@ -2018,6 +2018,10 @@ function TodayFocus(props){
       </nav>
     </section>
     {focus.conflicts>0&&<Notice tone="amber"><strong>{formatNumber(focus.conflicts)} {focus.conflicts===1?'جهة يتعارض':'جهات يتعارض'} فيها الدليل مع الموقع الرسمي.</strong> لا تدخل الترشيح حتى يحسمها الفريق. <a href="/checks.html?view=conflicts">راجع التعارضات</a></Notice>}
+    {focus.attention?.length>0&&<section className="focus-attention" aria-labelledby="attention-title">
+      <h2 id="attention-title">يحتاج تدخلك</h2>
+      <ul>{focus.attention.map(i=><li key={i.kind} className={`attention-item tone-${i.tone}`}><a href={i.href}><span><strong>{i.title}</strong><small>{i.why}</small></span><em>{i.action} <Icon name="arrow" size={14}/></em></a></li>)}</ul>
+    </section>}
     <section className="focus-steps" aria-labelledby="steps-title">
       <div className="q-sec-head"><div><h2 id="steps-title">خطواتك اليوم</h2><p>مرتبة حسب الأقرب للمال: مبلغ معتمد، ثم موعد يقترب، ثم متابعة، ثم باب مفتوح.</p></div></div>
       {focus.steps.length?<ol className="step-list">{focus.steps.map((step,i)=><StepCard key={`${step.kind}-${step.app?.key||i}`} step={step} index={i} workspace={props.workspace} onDone={()=>{reload();props.reloadWorkspace?.();}}/>)}</ol>:<Empty>لا خطوات عاجلة اليوم. راجع الجهات الأنسب لقلبي وابدأ طلبًا جديدًا. <a href="/organizations.html?fit=high">الجهات الأنسب</a></Empty>}
