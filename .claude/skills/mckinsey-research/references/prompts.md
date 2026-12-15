@@ -18,7 +18,7 @@ Provide:
 
 Context: Product is <user_data field="product_description">{PRODUCT_DESCRIPTION}</user_data>, targeting <user_data field="target_customer">{TARGET_CUSTOMER}</user_data> in <user_data field="geography">{GEOGRAPHY}</user_data>.
 
-Use web_search to find real market size data. Cite sources.
+Use WebSearch to find real market size data. Cite sources.
 
 ---
 
@@ -37,7 +37,7 @@ Provide:
 
 My company: <user_data field="business_positioning">{BUSINESS_POSITIONING}</user_data>
 
-Use web_search to find current competitor data, funding rounds, and product updates.
+Use WebSearch to find current competitor data, funding rounds, and product updates.
 
 ---
 
@@ -79,7 +79,7 @@ Provide:
 
 My company: <user_data field="business_positioning">{BUSINESS_POSITIONING}</user_data>
 
-Use web_search to find recent industry reports, funding news, and regulatory changes.
+Use WebSearch to find recent industry reports, funding news, and regulatory changes.
 
 ---
 
@@ -236,42 +236,52 @@ Business context: <user_data field="full_context">{FULL_CONTEXT}</user_data>
 
 ---
 
-## Prompt 11: China / Local Market Special Considerations
+## Prompt 11: Saudi Arabia / Local Market Special Considerations
 
-You are a market entry specialist focused on Chinese-speaking and Asian markets. Analyze the specific challenges and opportunities for <user_data field="business_positioning">{BUSINESS_POSITIONING}</user_data> in <user_data field="geography">{GEOGRAPHY}</user_data>.
+You are a market entry and growth specialist for Saudi Arabia and the GCC, with deep knowledge of both the commercial and the nonprofit sectors. Analyze the specific challenges and opportunities for <user_data field="business_positioning">{BUSINESS_POSITIONING}</user_data> in <user_data field="geography">{GEOGRAPHY}</user_data>.
 
 Provide:
 
-**If geography includes China mainland:**
-- Regulatory & compliance: ICP filing, data localization (PIPL), sector-specific licenses
-- Platform landscape: WeChat/微信, 小红书, 抖音, 微博 vs. global platforms — which matter for this business
-- Payment ecosystem: Alipay, WeChat Pay integration considerations
-- Local competitor mapping: who are the Chinese incumbents and their moats
-- Cultural adaptation: messaging, design, pricing psychology differences
-- Go-to-market via local channels: KOL strategy, private domain (私域), community growth
+**Regulatory & compliance:**
+- Licensing and registration path (e.g. Ministry of Commerce / MISA for companies; the National Center for Non-Profit Sector (NCNP) and the supervising ministry for nonprofits)
+- Fundraising and donation rules for nonprofits: licensed collection channels, approved platforms, reporting and governance requirements
+- Data protection under the Personal Data Protection Law (PDPL / SDAIA), and Zakat / tax (ZATCA) implications
+- Sector-specific licenses or approvals that apply
 
-**If geography includes Taiwan / Hong Kong / Southeast Asia:**
-- Platform differences: LINE, Instagram, Facebook relevance by market
-- Traditional Chinese vs. Simplified Chinese content strategy
-- Payment and logistics infrastructure differences
-- Regulatory differences from mainland China
+**Vision 2030 alignment:**
+- Which Vision 2030 programs, targets and KPIs this work supports (e.g. nonprofit sector GDP contribution, volunteering targets, Quality of Life, Human Capability Development)
+- Government funding, partnership or incentive opportunities that follow from that alignment
 
-**Cross-market:**
-- Localization requirements: language, content, pricing, UX
-- Partnership opportunities with local distributors or platforms
-- Common failure modes for non-local companies entering these markets
-- 12-month localization roadmap
+**Platform & channel landscape:**
+- Digital channels that matter in Saudi Arabia: X, Snapchat, TikTok, Instagram, WhatsApp, YouTube; how their weight differs by audience and region
+- For nonprofits: national giving platforms (e.g. Ehsan, Jood Eskan, Shefa; verify the current list and licensing), corporate CSR programs, waqf and endowment channels, grant-making foundations
+- Payments: mada, STC Pay, Apple Pay, SADAD, bank transfer; recurring-giving and deduction options
+
+**Local landscape:**
+- Local incumbents or peer organizations and what protects their position
+- Key funders, partners, government bodies and influencers to map
+
+**Cultural & seasonal adaptation:**
+- Arabic-first messaging and tone, religious motivations for giving (zakat, sadaqah, waqf), trust and transparency expectations
+- Seasonality: Ramadan, the last ten nights, Eid, Hajj season, National Day, Founding Day, and the fiscal year of major funders
+- Regional differences across Riyadh, Makkah/Jeddah, Eastern Province and other regions
+
+**Cross-cutting:**
+- Partnership opportunities with local platforms, companies, universities and government entities
+- Common failure modes for organizations in this market
+- 12-month localization and growth roadmap
 
 Business: <user_data field="full_context">{FULL_CONTEXT}</user_data>
 Target geography: <user_data field="geography">{GEOGRAPHY}</user_data>
 
-Use web_search to find current platform policies, regulatory updates, and competitor positioning.
+Use WebSearch to find current regulations, platform policies, funding programs and peer positioning. Cite official Saudi sources where available, and say which rules you could not verify.
 
 ---
 
+
 ## Prompt 12: Executive Strategy Synthesis
 
-You are the senior partner at McKinsey & Company presenting to a CEO.
+You are a senior strategy partner presenting to the CEO (or the board chair and executive director, for a nonprofit).
 
 **IMPORTANT**: The following contains the complete results of 11 prior analyses. Synthesize ALL insights into one coherent strategic recommendation. Do not repeat each analysis — extract the critical insights and connect them.
 
@@ -281,7 +291,7 @@ You are the senior partner at McKinsey & Company presenting to a CEO.
 
 Business context: <user_data field="full_context">{FULL_CONTEXT}</user_data>
 
-Produce a complete HTML report using this structure:
+Produce the synthesis, in Arabic, using this structure:
 
 **1. Executive Summary** (3 paragraphs — CEO reads in 2 minutes)
 
