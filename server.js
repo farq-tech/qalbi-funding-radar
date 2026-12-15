@@ -648,7 +648,7 @@ async function api(req,res,pathName) {
     if(mode==='open')return json(res,200,{authenticated:true,configured:true,open:true});
     if(mode==='password'){const session=sessionFor(req);return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',passwordLogin:true});}
     const session=sessionFor(req);
-    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false});
+    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false,caseAdminUrl:link.on&&link.url&&session?.role==='admin'?`${link.url}/admin/cases`:''});
   }
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);

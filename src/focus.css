@@ -430,3 +430,8 @@
 .attention-item small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .attention-item em{font-style:normal;font-size:13px;font-weight:700;color:var(--tone);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
 @media (max-width:640px){.attention-item a{flex-direction:column;align-items:flex-start}}
+
+/* ---- Link to the Qalbi store's case admin (admin role, opens in a new tab) */
+.case-admin-link{margin:6px 0 0;border:1px dashed var(--line);border-radius:14px;color:var(--teal)}
+.case-admin-link small{margin-inline-start:auto;font-size:13px;color:var(--muted)}
+.more-sheet .case-admin-link{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:12px;padding:0 14px;font-weight:700}

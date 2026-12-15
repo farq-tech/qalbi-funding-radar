@@ -558,6 +558,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
           {on&&(()=>{const list=[...section.pages,...openNow(section,page)].filter(shown).map(routeOf).filter(Boolean);return list.length>1&&<div className="side-sub">{list.map(([id,href,label])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}>{tabLabel(id,label)}</a>)}</div>;})()}
         </div>;})}
       </nav>
+      {auth?.caseAdminUrl&&<a href={auth.caseAdminUrl} target="_blank" rel="noopener" className="side-section-link case-admin-link"><QIcon name="cases" size={19}/><span>إدارة الحالات</span><small aria-hidden="true">↗</small></a>}
       <div className="sidebar-bottom"><div className="avatar">{signedIn&&auth.name?auth.name.trim().charAt(0):'ق'}</div><div className="account-label"><strong>{signedIn&&auth.name?auth.name:'حساب الفريق'}</strong><small>{signedIn?(auth.via==='qalbi'?`${auth.roleLabel?`${auth.roleLabel} · `:''}عبر لوحة قلبي`:'جمعية قلبي'):'جمعية قلبي'}</small></div>{signedIn&&<button type="button" className="sign-out-link" onClick={signOut}>خروج</button>}</div>
     </aside>
     <main className="main-area">
@@ -569,7 +570,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
       {SECTIONS.map(section=>{const first=routeOf(section.pages[0]);return <a key={section.id} href={first[1]} className={section.id===current.id?'active':''} aria-current={section.id===current.id?'page':undefined}><Icon name={section.icon} size={20}/><span>{section.label}</span></a>;})}
     </nav>
-    {moreOpen&&<><button className="sheet-scrim" aria-label="إغلاق القائمة" onClick={()=>setMoreOpen(false)}></button><section className="more-sheet" aria-label="المزيد من الصفحات"><div className="sheet-handle"/><h2>الحساب</h2>{signedIn&&<div className="sheet-account"><span><strong>{auth.name||'حساب الفريق'}</strong><small>{auth.via==='qalbi'?'عبر لوحة قلبي':'كلمة مرور الفريق'}</small></span><button type="button" className="sign-out-link" onClick={signOut}>خروج</button></div>}</section></>}
+    {moreOpen&&<><button className="sheet-scrim" aria-label="إغلاق القائمة" onClick={()=>setMoreOpen(false)}></button><section className="more-sheet" aria-label="المزيد من الصفحات"><div className="sheet-handle"/><h2>الحساب</h2>{signedIn&&<div className="sheet-account"><span><strong>{auth.name||'حساب الفريق'}</strong><small>{auth.via==='qalbi'?'عبر لوحة قلبي':'كلمة مرور الفريق'}</small></span><button type="button" className="sign-out-link" onClick={signOut}>خروج</button></div>}{auth?.caseAdminUrl&&<a href={auth.caseAdminUrl} target="_blank" rel="noopener" className="sheet-link case-admin-link"><QIcon name="cases" size={19}/><span>إدارة الحالات في لوحة قلبي</span><small aria-hidden="true">↗</small></a>}</section></>}
     {pushTarget&&createPortal(<PushControl/>,pushTarget)}
   </div>;
 }
