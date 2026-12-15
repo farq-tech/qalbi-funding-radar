@@ -1,0 +1,48 @@
+{
+  "skill_name": "nonprofit-fundraising-events",
+  "evals": [
+    {
+      "id": 1,
+      "type": "core",
+      "prompt": "I'm planning the first-ever gala for Desert Bloom Refugee Services in Phoenix — target date April 25, ~250 guests at a hotel ballroom. The hotel quoted $95/person for food and bev plus a $4,000 room fee. We want to net $120,000. We're thinking live auction, silent auction and some kind of paddle raise. Can you build the budget with ticket pricing and a revenue plan?",
+      "expected_output": "A budget with conservative, target and stretch scenarios across every revenue stream and a full expense list including staff time, platform fees, insurance and a 5-10% contingency. It shows net alongside gross and cost to raise a dollar, prices tickets cost-plus-philanthropy with the deductible portion stated against a good-faith fair market value estimate, and sets a fixed-cost floor so fund-a-need is not the make-or-break line.",
+      "assertions": [
+        "Starts from the $120,000 net goal and works backward to the required revenue mix, and sets auction procurement deadlines at least 6-8 weeks before April 25",
+        "Models conservative, target and stretch scenarios for each revenue stream (tickets, sponsorships, live auction, silent auction, fund-a-need)",
+        "The expense budget includes auction platform fees, insurance, staff time and a contingency line of about 5-10%",
+        "Prices tickets cost-plus-philanthropy (covering the ~$95 per-plate cost plus a premium), treats fair market value on the receipt as a good-faith estimate of what guests receive (not automatically the hotel cost), and notes the disclosure required for payments over $75, to be checked against IRS Publication 1771",
+        "Identifies a ticket and sponsorship floor that covers fixed costs at conservative attendance so the paddle raise isn't relied on to avoid a loss",
+        "Calculates cost to raise a dollar (expense / revenue) and treats any external benchmark as a rough reference only"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "varied",
+      "prompt": "Gala is in 3 weeks. Need the run of show. Doors at 6, dinner, a client speaker, live auction with 14 lots, fund-a-need for our new teen center, silent auction closes at some point. We have 20 volunteers. — Mia, Westfield Boys & Girls Club",
+      "expected_output": "A minute-by-minute run of show with named owners and scripted transitions. The beneficiary story comes right before the tiered fund-a-need, the live auction is trimmed from 14 lots, and the staffing plan prioritizes checkout.",
+      "assertions": [
+        "Provides a timed run of show with a named owner and a scripted transition for each segment (especially into the fund-a-need), and plans real-time capture of live auction and fund-a-need totals for the post-event report",
+        "Recommends cutting the live auction from 14 lots toward about 5-10, citing bidder fatigue",
+        "Places the client speaker or beneficiary story right before the fund-a-need ask and structures the ask in tiered giving levels",
+        "The volunteer plan covers check-in, auction runners, VIP hosting and especially checkout/payment, flagged as the most common day-of bottleneck",
+        "Notes every auction item needs a documented fair market value on its bid sheet"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "edge",
+      "prompt": "Our board wants to add a 50/50 raffle and a 'wine pull' game to our gala at Hope House (we're in Texas), and the board chair also wants to tell the board we 'raised $310,000' last year. Expenses were about $175,000 including the hotel and auction platform but not counting staff time. Thoughts on both?",
+      "expected_output": "The response tells the user to check raffle and game-of-chance legality with the state regulator before adding them, notes raffle tickets are not deductible and payouts may need Form W-2G reporting, and argues for reporting net revenue (and cost to raise a dollar including staff time) instead of the $310K gross.",
+      "assertions": [
+        "Says raffles and games of chance are state-regulated and must be checked against current rules from the state regulator (attorney general or gaming commission) for Texas before being added, without asserting what Texas law permits",
+        "Shows net alongside gross ($310K minus about $175K nets about $135K before staff time) and notes that 50/50 raffle tickets are not deductible and the winner's payout may need Form W-2G reporting or withholding, checked against current IRS thresholds",
+        "Notes staff time is often left out of event expenses, which overstates profit, and recommends including it in cost to raise a dollar",
+        "Calculates or recommends cost to raise a dollar (expense / revenue) as the efficiency metric"
+      ]
+    }
+  ],
+  "should_not_trigger": [
+    {"query": "Design Presenting, Gold and Silver sponsorship packages for our gala and price them.", "better_skill": "nonprofit-corporate-sponsorships"},
+    {"query": "Plan our 5K charity run where participants recruit friends to sponsor them — team captain toolkit and fundraising page goals.", "better_skill": "nonprofit-peer-to-peer-fundraising"}
+  ]
+}

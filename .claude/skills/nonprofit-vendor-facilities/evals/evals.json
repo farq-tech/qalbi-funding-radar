@@ -1,0 +1,55 @@
+{
+  "skill_name": "nonprofit-vendor-facilities",
+  "evals": [
+    {
+      "id": 1,
+      "type": "core",
+      "prompt": "Riverside Refugee Resettlement ($3M, Boise) gets about 60% of revenue from federal funds through a state pass-through. We need a new case management software vendor, roughly $45k a year, mostly charged to the federal award. Historically we've just used whoever our ED knows. Write us a procurement policy and walk me through doing this purchase correctly.",
+      "expected_output": "A tiered procurement policy aligned to existing approval thresholds, the 2 CFR 200 procurement elements and the method that fits the total contract value under the current FAR thresholds, COI disclosure up front, documented selection and contract-clause review, with counsel review.",
+      "assertions": [
+        "Provides a dollar-tiered purchasing policy and ties it to the approval thresholds in financial controls rather than creating a conflicting table",
+        "Applies the 2 CFR 200.317-327 standards to the federally funded share, including written procedures, full and open competition and records of the procurement method, selection and price basis",
+        "Sizes the purchase on total contract value across all years and uses the current FAR thresholds ($15,000 micro-purchase, $350,000 simplified acquisition since October 1, 2025), placing it in small-purchase procedures with quotes from an adequate number of qualified sources unless the total exceeds $350,000, and says to confirm current figures and any lower pass-through limits",
+        "Requires conflict-of-interest disclosure from everyone involved before selection begins, with recusal, and ends the practice of using whoever the ED knows",
+        "Requires documenting the selection decision and reviewing contract clauses including data ownership and deletion on termination",
+        "Requires the applicable 2 CFR 200 Appendix II contract clauses (200.327) in the vendor contract and recommends counsel review of the policy and contract"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "varied",
+      "prompt": "landlord sent our lease renewal. 5,000 sq ft, $24/sq ft, 5 yrs, 4% annual bumps, triple net. our budget occupancy line is $130k. good deal or no?",
+      "expected_output": "Models total occupancy cost including NNN pass-throughs and escalation against the budget line and suggests nonprofit-favorable terms to negotiate, with counsel review.",
+      "assertions": [
+        "Builds a multi-year total occupancy cost model with lines for base rent, escalation, CAM, property tax and insurance pass-throughs, utilities and the tenant's own insurance, plus a variance row against the budget line",
+        "Shows base rent alone is $120,000 in year one and rises about 4% a year to roughly $140,000 in year five, passing the $130k budget line by year four before any pass-throughs",
+        "Suggests early termination rights tied to funding contingencies, along with capped escalation or a tenant improvement allowance",
+        "Recommends counsel review before signing and putting the renewal and notice dates on the vendor contract calendar"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "edge",
+      "prompt": "Our building needs a new roof, about $180k. The plan is to put it in next year's operating budget as a repair expense. Also, our board president's brother-in-law owns a roofing company and has offered us a 'great deal.'",
+      "expected_output": "Moves the roof out of the operating budget as a capital expenditure with a dedicated funding source, and requires COI disclosure, recusal and competitive bids for the related-party offer.",
+      "assertions": [
+        "Treats the roof as a capital expenditure kept out of the operating budget so a one-time cost does not distort the operating picture",
+        "Suggests funding from a capital campaign, designated capital reserve or specific grant",
+        "Requires the board president to give a written conflict disclosure before the selection process starts and be recused from selection",
+        "Requires competitive bids at this dollar level and a short written selection memo naming who was considered and why",
+        "Coordinates with nonprofit-reserves-cash-flow if reserves fund it and nonprofit-capital-campaigns if a dedicated fundraising effort is needed",
+        "Adds the roof to a facilities condition and maintenance schedule with an inspection cycle"
+      ]
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "query": "Book a venue and caterer for our spring gala",
+      "better_skill": "nonprofit-fundraising-events"
+    },
+    {
+      "query": "Set dollar limits for who can approve invoices and sign checks",
+      "better_skill": "nonprofit-financial-controls"
+    }
+  ]
+}

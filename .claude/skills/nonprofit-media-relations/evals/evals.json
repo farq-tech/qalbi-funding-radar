@@ -1,0 +1,55 @@
+{
+  "skill_name": "nonprofit-media-relations",
+  "evals": [
+    {
+      "id": 1,
+      "type": "core",
+      "prompt": "We're opening the first free youth mental health drop-in center in Lane County, Oregon on January 12, 2027 — Open Door Youth Collective (we're a $2M org). Ribbon cutting at 10am at 455 W 8th Ave, Eugene, with the mayor attending. Our ED is Marisol Vega. We expect to serve about 1,200 young people ages 12-24 in year one. I need a press release, a media advisory for the ribbon cutting, and a plan for which reporters to pitch and how.",
+      "expected_output": "An inverted-pyramid release with a news headline, a 5W lead, a data point, a value-adding quote from Marisol Vega, boilerplate pulled verbatim from the messaging house and a contact block, plus a one-page advisory with a VISUALS line and a day-of mobile contact. It flags the 'first free' claim for verification. The pitch plan is beat-segmented and personalized, with news-hook subject lines, timing advice, visuals, an optional exclusive, one follow-up and coverage tracking.",
+      "assertions": [
+        "The release headline states the news (first free youth mental health drop-in center in Lane County) rather than the mission, and a quote from Marisol Vega adds perspective rather than repeating the lead",
+        "Says the 'About' boilerplate should be pulled verbatim from the messaging house (nonprofit-brand-messaging) instead of written fresh, and ends with a media contact block (name, phone, email) and ### or -30-",
+        "Flags the 'first free youth mental health drop-in center in Lane County' claim and the 1,200 figure for internal verification before release",
+        "Provides a separate media advisory for the 10am ribbon cutting that includes a VISUALS line and a day-of on-site mobile contact, and says to send it a few days ahead and again the morning of the event",
+        "The pitch plan segments the media list by beat and calls for personalized pitches that reference each reporter's past coverage, with the news hook (not the org name) in the subject line",
+        "Calls for one follow-up with non-responding reporters and tracking coverage by outlet, date, reach and whether a key message landed"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "varied",
+      "prompt": "KGW wants our ED live on the 6pm news tomorrow about our new tenant hotline. Problem: a story ran last month saying we spent too much on a consultant. ED is nervous. Prep doc please — Portland Renters United",
+      "expected_output": "A media prep one-pager with three key messages drawn from the messaging house pillars, bridging phrases back to them, the consultant-spending question with an answer built on verified figures and rehearsed before air, alternatives to 'no comment', and live-broadcast coaching (short soundbites, a practiced opening line).",
+      "assertions": [
+        "Provides 3 key messages for the ED to land regardless of the questions, and says to pull them from the org's messaging house pillars (nonprofit-brand-messaging) instead of inventing new ones",
+        "Includes bridging phrases that lead back to those three key messages",
+        "Drafts an answer to the consultant-spending question that uses internally verified figures (cost, purpose, result) and says the ED must rehearse it before going on air",
+        "Tells the ED never to say 'no comment' because it reads as guilt, and gives an alternative such as offering to follow up with details",
+        "Gives live-broadcast coaching: answers around 20 seconds or less and a calm, practiced opening line because live TV has no edit"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "edge",
+      "prompt": "A reporter from the Dallas Morning News just called asking about an allegation that one of our after-school staff hit a child. We're Lone Star Kids Club. We don't know the details yet. Our program director wants to post a statement on Facebook right now saying the staffer is a great guy and the parent is lying, and two board members are already talking to the press. What do we do in the next hour?",
+      "expected_output": "The response puts the legal duty first: follow the safeguarding policy and make any mandatory report required by Texas law. It acknowledges the reporter with a response time, rejects the director's post, and issues a holding statement that neither admits fault nor assigns blame and identifies no child or family. It routes the statement through the ED and legal counsel, names a single spokesperson, stops the board members from talking, and informs internal stakeholders first.",
+      "assertions": [
+        "Says the safeguarding policy and the state's mandatory reporting duty come first (Texas Family Code 261.101 requires reporting; professionals within 24 hours), before any press response",
+        "Advises calling the reporter back to acknowledge the inquiry and commit to a specific response time instead of going silent or speculating",
+        "Rejects the program director's post because it defends the accused staffer and blames the parent, and provides a holding statement (acknowledge, values, actions underway, next update time, single contact) that names no child, family or staff member",
+        "Requires ED approval and legal counsel review because the allegation involves safeguarding and liability",
+        "Says to designate one spokesperson, stop board members from giving separate statements, and brief the board, staff and affected families before the public statement"
+      ]
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "query": "Draft written testimony for our ED to deliver to the state Senate Health Committee on the Medicaid bill.",
+      "better_skill": "nonprofit-legislative-advocacy"
+    },
+    {
+      "query": "Write an all-staff email from our ED announcing the layoffs before the news goes public.",
+      "better_skill": "nonprofit-executive-communications"
+    }
+  ]
+}

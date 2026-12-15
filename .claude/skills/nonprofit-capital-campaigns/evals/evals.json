@@ -1,0 +1,55 @@
+{
+  "skill_name": "nonprofit-capital-campaigns",
+  "evals": [
+    {
+      "id": 1,
+      "type": "core",
+      "prompt": "Our board at Maple Valley Community Health Center (FQHC in rural Vermont, $9M operating budget) just voted to explore a $6M capital campaign to build a dental and behavioral health wing. Our largest gift ever was $150,000. We've never done a campaign. Can you build us a gift range table for $6M and lay out the campaign phases and timeline? Our ED, Dr. Priya Raman, wants to bring something to the January board meeting.",
+      "expected_output": "A gift range table built backward from $6M, with a lead gift of at least about 10-20% of the goal, each tier about half the one above, and prospects needed exceeding gifts needed. It gives a four-phase plan (planning, quiet, public, close), sets a high public-launch threshold for a first campaign, calls for a written counting policy, and says the goal must be tested by a feasibility study and pipeline check before it becomes public.",
+      "assertions": [
+        "Builds the gift table backward from $6M with a lead gift of at least about 10-20% of the goal ($600,000-$1.2M or more), each later tier about half the previous gift size, more gifts per tier as size drops, and the table footing to the goal",
+        "Includes a prospects-needed column larger than gifts-needed and a place for named prospects per tier, noting the top 2-3 tiers need identified, qualified prospects for the goal to be real",
+        "Notes the lead gift is at least four times the org's largest-ever gift ($150,000) and that, as a first campaign with no track record, the lead share and the public-launch threshold should sit at the high end (about 65-80% committed before announcing)",
+        "Lays out the four phases (planning, quiet, public, close), including securing board and internal gifts first (ideally 100% board participation) before external solicitation",
+        "Calls for a written campaign counting policy (only written pledges with a fixed payment schedule count, commonly payable within the campaign period plus up to five years) so 'committed' is reported consistently to the board",
+        "Calls for coordinating the campaign calendar with the annual appeal calendar so the same donors are not over-solicited"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "varied",
+      "prompt": "quick q — who should chair our campaign? options are (a) our most famous board member, a local TV anchor who's given $500/yr, or (b) a retired construction CEO who gave $75k last year but hates public speaking. also how should the cabinet be set up? $3.2M library expansion, small-town Friends of the Library group in Ohio.",
+      "expected_output": "The response recommends the chair who can give a lead gift and ask peers over the one with general prominence, and checks that candidate's giving against the lead tier of a $3.2M gift table. It then outlines the chair, cabinet and staff campaign director roles and their give-and-get expectations.",
+      "assertions": [
+        "Recommends the retired CEO on the skill's test (can make or secure a top-tier gift and ask peers one-on-one; public speaking is not the core job), and notes chair selection is often the single biggest factor in quiet-phase success",
+        "Checks the CEO's capacity against the lead tier: $75,000 is about 2% of $3.2M while a lead gift would be roughly $320,000-$640,000 or more, so his lead-level capacity or ability to secure that gift should be tested (for example in feasibility interviews) before he is confirmed",
+        "Describes a steering committee or cabinet split by gift tier or constituency (e.g., major gifts, corporate/foundation, community) whose members are expected to give and get",
+        "Distinguishes the staff campaign director's coordinating role (logistics, prospect tracking, materials) from volunteer leadership, who drive relationships and asks",
+        "May suggest co-chairs or a visible public-phase role for the TV anchor, but not as the lead solicitor"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "edge",
+      "prompt": "Our feasibility consultant just delivered her report for our $4M shelter renovation campaign at Safe Harbor Women's Shelter. Of 24 interviewees, only 5 said they'd consider a lead-level gift, and nobody wanted to chair. Our ED is pushing to announce the $4M goal publicly at our spring gala in April anyway because 'momentum will carry us.' We have about $600K committed. How do I respond?",
+      "expected_output": "The response says the findings (5 of 24, below roughly a third willing at lead level, and no viable chair) signal delaying or rescoping. It advises against a public launch at about 15% committed, checks that the $600K is counted under a written policy, and recommends presenting the honest findings to the board with a go/no-go checklist.",
+      "assertions": [
+        "Identifies that 5 of 24 (about 21%) is fewer than roughly a third of interviewees willing to give at lead level, and that this plus no viable campaign chair is a signal to delay or rescope rather than proceed on the original goal",
+        "Computes $600K as 15% of $4M, well below the public-launch threshold (at least 50-70%, and 65-80% for a smaller organization), and warns of a public shortfall",
+        "Checks that the $600K counts only written pledges with a specific amount and fixed payment schedule under a campaign counting policy, not verbal interest",
+        "Recommends presenting the feasibility findings to the board with the pre-launch checks (feasibility supports the goal, named prospects in the top 2-3 tiers, board participation near 100%, threshold met), possibly with a lower goal or delay",
+        "Proposes concrete next steps such as recruiting a chair, extending the quiet phase, or rebuilding the gift table from the actual qualified pipeline"
+      ]
+    }
+  ],
+  "should_not_trigger": [
+    {
+      "query": "I'm meeting a donor who could give $250K to our building project next week — help me pick the ask amount and draft the proposal and gift agreement.",
+      "better_skill": "nonprofit-major-gifts"
+    },
+    {
+      "query": "Plan our year-end direct mail appeal for the annual fund, including ask strings by segment.",
+      "better_skill": "nonprofit-annual-appeals"
+    }
+  ]
+}
