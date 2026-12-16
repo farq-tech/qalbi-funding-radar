@@ -435,3 +435,7 @@
 .case-admin-link{margin:6px 0 0;border:1px dashed var(--line);border-radius:14px;color:var(--teal)}
 .case-admin-link small{margin-inline-start:auto;font-size:13px;color:var(--muted)}
 .more-sheet .case-admin-link{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:12px;padding:0 14px;font-weight:700}
+
+/* ---- Project from the waiting list: live preview of the name and amount */
+.waiting-preview{display:grid;gap:4px;padding:12px 14px;border-radius:14px;background:var(--mint);color:var(--teal)}
+.waiting-preview span{font-size:13px;color:var(--ink2)}
