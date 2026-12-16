@@ -439,3 +439,4 @@
 /* ---- Project from the waiting list: live preview of the name and amount */
 .waiting-preview{display:grid;gap:4px;padding:12px 14px;border-radius:14px;background:var(--mint);color:var(--teal)}
 .waiting-preview span{font-size:13px;color:var(--ink2)}
+.reference-hint{color:var(--amber-ink,#8a5a00)}
