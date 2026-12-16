@@ -5,6 +5,8 @@ import json, os, subprocess, sys, wave, array, math
 
 rec, out = sys.argv[1], sys.argv[2]
 here = os.path.dirname(os.path.abspath(__file__))
+walk = os.environ.get('WALK_DIR') or here  # folder with narration.tsv
+audio_dir = os.environ.get('AUDIO_DIR') or os.path.join(walk, 'audio')
 data = json.load(open(os.path.join(rec, 'timeline.json')))
 frames, timeline = data['frames'], data['timeline']
 t0 = frames[0]['t']
@@ -25,10 +27,10 @@ subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i
 SR = 22050
 total = int((end + 1) * SR)
 buf = array.array('h', bytes(2 * total))
-lines = dict(l.rstrip('\n').split('\t', 1) for l in open(os.path.join(here, 'narration.tsv' if os.path.exists(os.path.join(here, 'narration.tsv')) else 'lines.tsv'), encoding='utf-8'))
+lines = dict(l.rstrip('\n').split('\t', 1) for l in open(os.path.join(walk, 'narration.tsv' if os.path.exists(os.path.join(walk, 'narration.tsv')) else 'lines.tsv'), encoding='utf-8'))
 subs = []
 for st in timeline:
-    w = wave.open(os.path.join(here, 'audio', f"{st['id']}.wav"))
+    w = wave.open(os.path.join(audio_dir, f"{st['id']}.wav"))
     assert w.getframerate() == SR and w.getnchannels() == 1
     a = array.array('h', w.readframes(w.getnframes()))
     start = int((st['t'] - t0 + 0.25) * SR)

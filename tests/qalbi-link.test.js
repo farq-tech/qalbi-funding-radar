@@ -581,6 +581,10 @@ test('accounts: the oversight account reads everything and changes nothing; the 
   assert.equal(status.body.role, 'viewer');
   assert.equal(status.body.roleLabel, 'متابعة');
   assert.equal((await callAs(monitor, 'GET', '/api/auth/status')).body.role, 'monitor');
+  assert.equal(status.body.caseAdminUrl, '', 'the case admin link is for admins only');
+  assert.equal((await callAs(monitor, 'GET', '/api/auth/status')).body.caseAdminUrl, '');
+  const admin = await sessionAs('cases', 'مدير تجريبي');
+  assert.match((await callAs(admin, 'GET', '/api/auth/status')).body.caseAdminUrl, /\/admin\/cases$/);
   for (const path of ['/api/workspace', '/api/donors', '/api/operations', '/api/focus']) assert.equal((await callAs(viewer, 'GET', path)).status, 200, path);
   const refused = await callAs(viewer, 'POST', '/api/needs', { name: 'لا تُنشأ' });
   assert.equal(refused.status, 403);
