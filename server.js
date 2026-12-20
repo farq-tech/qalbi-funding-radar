@@ -129,6 +129,11 @@ async function migrateStoredWorkspace() {
 }
 // Adds the funders confirmed in the December 2026 review once, after a safety backup.
 // SEED_DISABLED=1 skips it (tests, or a team that wants an empty workspace).
+// On the disk itself, not only in the system's memory, before anyone is told it is saved.
+async function writeDurably(target,data) {
+  const handle=await fs.open(target,'w',0o600);
+  try{await handle.writeFile(data);await handle.sync();}finally{await handle.close();}
+}
 async function retireFile(stored) {
   if(!/^[\da-f-]{36}(-[\da-f]{12})?\.[a-z]+$/.test(stored))return;
   await fs.mkdir(path.join(FILES_DIR,'trash'),{recursive:true});
@@ -208,7 +213,7 @@ async function createBackup({force=false}={}) {
     const content=Buffer.from(JSON.stringify({version:1,createdAt:date.toISOString(),workspace,opportunityMonitor,donors,files,filesSkipped}));
     const compressed=zlib.gzipSync(content,{level:zlib.constants.Z_BEST_SPEED});
     const target=path.join(BACKUP_DIR,name),temp=`${target}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await fs.writeFile(temp,compressed,{mode:0o600});
+    await writeDurably(temp,compressed);
     await fs.rename(temp,target);
     await pruneBackups(date);
     return {created:true,...(await listBackups()).find(item=>item.name===name)};
@@ -1344,7 +1349,7 @@ async function api(req,res,pathName) {
     const data=Buffer.concat(chunks),sha256=crypto.createHash('sha256').update(data).digest('hex'),stored=`${id}-${sha256.slice(0,12)}${ext}`;
     await fs.mkdir(FILES_DIR,{recursive:true});
     const temp=path.join(FILES_DIR,`${stored}.${crypto.randomUUID()}.tmp`);
-    await fs.writeFile(temp,data,{mode:0o600});await fs.rename(temp,path.join(FILES_DIR,stored));
+    await writeDurably(temp,data);await fs.rename(temp,path.join(FILES_DIR,stored));
     const file={name,stored,size,type:ext.slice(1),sha256,uploadedAt:new Date().toISOString()};
     const saved=await mutateDb(db=>{const doc=(db.documents||[]).find(x=>x.id===id);if(!doc)return null;const old=doc.file;doc.file=file;doc.updatedAt=file.uploadedAt;ws.addActivity(db,{type:'document',id,action:'upload',summary:`${doc.displayName} · ${name}`});return {doc,old};});
     if(!saved){await fs.unlink(path.join(FILES_DIR,stored)).catch(()=>{});return json(res,404,{error:'الوثيقة غير موجودة.'});}
