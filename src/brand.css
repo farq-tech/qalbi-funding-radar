@@ -87,7 +87,7 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
 .logo-tile img{width:78%!important;height:78%!important;flex:none!important;object-fit:contain;border-radius:0}
 .brand-text{display:grid;line-height:1.15}
 .brand-text strong{font-size:22px;font-weight:900;color:var(--ink)}
-.brand-text small{font-size:12px;font-weight:500;color:var(--muted)}
+.brand-text small{font-size:14px;font-weight:500;color:var(--muted)}
 .mobile-brand .logo-tile{width:42px;height:42px;flex-basis:42px;border-radius:13px}
 .mobile-brand .brand-text strong{font-size:18px}
 
@@ -110,7 +110,7 @@ h1,h2,h3,strong,.brand,.button{font-family:'Huwiya',Tahoma,sans-serif}
 .pulse-unit{font-size:17px;opacity:.92}
 .pulse-hero hr{width:100%;max-width:420px;border:0;border-top:1px solid rgba(255,255,255,.22);margin:14px 0 8px}
 .pulse-line{font-size:18px;font-weight:700}
-.pulse-hero small{font-size:13px;opacity:.75}
+.pulse-hero small{font-size:14px;opacity:.75}
 
 /* Splash: the beating heart on teal, like the app opening */
 .loading-page{background:linear-gradient(160deg,#12807A,#073B37)!important;color:#fff!important;align-content:center;gap:6px}

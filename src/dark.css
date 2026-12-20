@@ -212,11 +212,10 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 :root .standing-card{background:var(--q-surface,hsl(168,20%,10%));border:1px solid var(--q-line,hsl(37,20%,25%))}
 :root .standing-head span,:root .standing-note{color:var(--q-muted,hsl(168,7%,68%))}
 :root .standing-bar{background:hsl(36,14%,18%)}
-:root .standing-bar .tone-grey,:root .standing-line.standing-closed b{background:hsl(168,20%,40%)}
-:root .standing-bar .tone-sand,:root .standing-line.standing-contact b{background:hsl(39,21%,36%)}
+:root .standing-bar .tone-grey{background:hsl(168,20%,40%)}
+:root .standing-bar .tone-sand{background:hsl(39,21%,36%)}
 :root .standing-figures .tone-grey{border-top-color:hsl(169,6%,35%)}
 :root .standing-figures .tone-sand{border-top-color:hsl(39,20%,36%)}
-:root .standing-line span{color:var(--q-muted,hsl(168,7%,68%))}
 :root .notice.muted{background:var(--sand-soft,hsl(39,18%,16%));color:var(--ink,hsl(177,42%,93%));border-inline-start-color:hsl(37,19%,31%)}
 :root .dir-card{border:1.5px solid hsl(161,20%,26%)}
 :root .dir-card.is-closed{border-inline-start-color:hsl(169,6%,35%)}
@@ -233,7 +232,7 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .section-tabs a:hover{border-color:hsl(166,20%,26%)}
 .step-card{background:hsl(168,20%,10%)}
 .step-card:first-child{border-color:hsl(166,20%,26%)}
-.focus-skeleton span{background:linear-gradient(90deg,hsl(37,14%,17%),hsl(168,20%,13%),hsl(37,14%,17%))}
+.skel i{background:linear-gradient(90deg,hsl(37,14%,17%),hsl(168,20%,13%),hsl(37,14%,17%))}
 .mini-pipe-bar{background:hsl(168,20%,15%)}
 .mini-pipe-col.stage-rejected .mini-pipe-bar i{background:hsl(37,6%,27%)}
 .mini-pipe-col.stage-preparing .mini-pipe-bar i{background:linear-gradient(180deg,hsl(39,25%,33%),#B88A3E)}
@@ -254,11 +253,8 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .consistency-list li a{color:var(--teal,hsl(176,60%,89%))}
 .consistency-tag{color:hsl(38,60%,85%)}
 .consistency-list li.is-error .consistency-tag{color:hsl(10,60%,80%)}
-.pipe-totals div{background:hsl(168,20%,10%)}
 .pipe-totals div::before{background:hsl(37,6%,27%)}
-.pipe-totals .is-approved{background:hsl(168,20%,15%);border-color:hsl(42,20%,28%)}
 .pipe-totals .is-approved dt,.pipe-totals .is-approved dd{color:hsl(37,60%,87%)}
-.pipe-totals .is-received{background:hsl(168,20%,15%);border-color:hsl(145,20%,28%)}
 .pipe-totals .is-received dt,.pipe-totals .is-received dd{color:hsl(155,60%,90%)}
 .money-line .is-approved b{color:hsl(37,60%,87%)}
 .money-line .is-received b{color:hsl(155,60%,90%)}
@@ -272,7 +268,6 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .doc-alert.is-expired{border-color:hsl(14,20%,26%);background:hsl(168,20%,14%);color:hsl(10,60%,85%)}
 .dup-option.is-on{background:hsl(148,18%,16%)}
 .board-sec{background:hsl(168,20%,10%)}
-.board-kpis div{background:hsl(168,20%,14%)}
 @media print{body{background:hsl(168,20%,10%)!important}}
 @media print{.board-sec{border-color:hsl(0,0%,25%)}}
 @media print{.board-kpis div{background:hsl(168,20%,13%)}}
@@ -290,9 +285,6 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .tabs-more summary{border:1px dashed hsl(166,20%,26%)}
 .step-note{color:hsl(176,60%,91%)}
 .step-note.is-error{color:hsl(10,60%,80%)}
-.ops-figures span{background:hsl(168,20%,10%)}
-.ops-figures b{color:var(--ink,hsl(173,37%,94%))}
-.ops-figures .is-missed b{color:hsl(10,60%,80%)}
 .ops-tab{background:hsl(168,20%,10%)}
 .ops-tab.active .q-count{background:hsla(168,20%,10%,0.2)}
 .ops-log{background:hsl(168,20%,10%)}
