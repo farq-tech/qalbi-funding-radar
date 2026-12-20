@@ -1729,7 +1729,7 @@ function registerMonitorHandlers() {
   });
   monitor.setSourceFailureHandler(({id,name,failures})=>{
     log.warn('priority_source_failing',{source:id,failures});
-    if(pushConfigured)deliverPush({title:'مصدر رصد أساسي متوقف',body:`${String(name||'مصدر').slice(0,80)}: تعذّر فحصه ${failures} مرات متتالية. افتحه يدويًا حتى لا تفوتنا فرصة.`,url:'/sources.html'}).catch(error=>log.error('push_dispatch_failed',{error}));
+    if(pushConfigured)deliverPush({title:'مصدر رصد أساسي متوقف',body:`${String(name||'مصدر').slice(0,80)}: تعذّر فحصه ${failures===2?'مرتين متتاليتين':`${failures} مرات متتالية`}. افتحه يدويًا حتى لا تفوتنا فرصة.`,url:'/sources.html'}).catch(error=>log.error('push_dispatch_failed',{error}));
   });
   const check=()=>ensurePermitTask().catch(error=>log.error('permit_task_failed',{error}));
   setTimeout(check,5*60*1000).unref?.();setInterval(check,12*3600*1000).unref?.();
@@ -1770,7 +1770,7 @@ async function dispatchDeadlineReminders() {
     for(const doc of focusNow.alerts){
       if(![30,14,7,0].includes(doc.daysLeft))continue;
       const key=`doc|${doc.id}|${doc.expiresAt}|${doc.daysLeft}`;if(db.pushEvents?.[key])continue;
-      const sent=await deliverPush({title:doc.daysLeft===0?`تنتهي اليوم: ${doc.name}`:`تنتهي بعد ${doc.daysLeft} يومًا: ${doc.name}`,body:`${doc.askedBy?`تطلبها ${doc.askedBy} جهة عند التقديم. `:''}جدّدها وارفع النسخة الجديدة حتى لا يتعطل أي طلب.`,url:'/requirements.html#document-kit'});
+      const sent=await deliverPush(focus.documentReminder(doc));
       if(sent)events.push(key);
     }
     for(const cycle of focusNow.calendar.cycles){

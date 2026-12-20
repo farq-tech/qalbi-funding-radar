@@ -136,3 +136,10 @@ test('review item 44: «يحتاج تدخلك» lists only what a person must fi
   // The link off: no Qalbi item at all.
   assert.equal(focus.attention({ qalbi: { on: false }, today: '2026-12-13', now }).length, 0);
 });
+
+test('a document reminder counts days and funders in correct Arabic', () => {
+  const say = (daysLeft, askedBy) => focus.documentReminder({ name: 'الترخيص', daysLeft, askedBy });
+  assert.deepEqual([0, 1, 2, 7, 14, 30].map(n => say(n).title), ['تنتهي اليوم: الترخيص', 'تنتهي بعد يوم: الترخيص', 'تنتهي بعد يومين: الترخيص', 'تنتهي بعد 7 أيام: الترخيص', 'تنتهي بعد 14 يومًا: الترخيص', 'تنتهي بعد 30 يومًا: الترخيص']);
+  assert.deepEqual([1, 2, 5, 12].map(n => say(7, n).body.split(' عند')[0]), ['تطلبها جهة واحدة', 'تطلبها جهتان', 'تطلبها 5 جهات', 'تطلبها 12 جهة']);
+  assert.ok(say(7, 0).body.startsWith('جدّدها'));
+});
