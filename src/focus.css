@@ -579,3 +579,46 @@
   :root .answer-list>li{grid-template-columns:minmax(0,1fr)}
   :root .answer-list>li>.action-group{grid-column:1;grid-row:auto}
 }
+
+/* ---- Computer screens: use the width, show the work sooner */
+.wide-only{margin-inline-start:-4px}
+@media(min-width:841px){
+  /* Funders: two lead filters, the rest behind «تصفية», and a card of two lines. */
+  :root .page-orgs .opp-filter-toggle{display:inline-flex}
+  :root .page-orgs .dir-filters:not(.is-open){display:none}
+  :root .page-orgs .dir-filter-group{grid-template-columns:120px minmax(0,1fr);align-items:center;gap:4px 12px}
+  :root .dir-card>.dir-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+  :root .dir-card>.dir-head>*{flex-basis:100%}
+  :root .dir-card>.dir-head>.standing-line,:root .dir-card>.dir-head>p:nth-child(2){flex:none;margin:0}
+  :root .dir-card>.dir-head>.standing-line{order:1}
+  :root .dir-card>.dir-head>p:nth-child(2){order:2}
+  :root .dir-card>.dir-head>:nth-child(n+3):not(.standing-line){order:3}
+  /* Sources: one line each. */
+  :root .check-row.is-source{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 20px;padding:10px 18px}
+  :root .check-row.is-source>p{grid-column:1/-1;margin:0;padding:0}
+  :root .check-row.is-source>.check-facts{display:flex;gap:20px;margin:0}
+  :root .check-row.is-source>.check-facts>div{min-width:104px;padding:0;background:none}
+  /* Tasks: date and owner on one line, buttons beside them. */
+  :root .task-card>.record-meta{flex-direction:row;flex-wrap:wrap;gap:2px 18px;margin-top:4px}
+  :root .task-card>.task-notes-block{grid-column:1;margin-top:2px}
+  :root .task-card>.record-actions{grid-row:2/span 2;align-self:center}
+  /* Cases and projects: the buttons share the amounts' line. */
+  :root .need-list>.need-card:not(.qalbi-case){grid-template-columns:minmax(0,1fr) auto;gap:8px 24px}
+  :root .need-list>.need-card:not(.qalbi-case)>*{grid-column:1/-1}
+  :root .need-list>.need-card:not(.qalbi-case)>.amount-row{grid-column:1}
+  :root .need-list>.need-card:not(.qalbi-case)>.amount-row+*{grid-column:1/-1}
+  :root .need-list>.need-card:not(.qalbi-case)>.amount-row~.record-actions{grid-column:2;grid-row:2;align-self:center;margin:0}
+  .page-calendar .cal-month .event-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+}
+@media screen and (min-width:841px){
+  .board-report{max-width:none}
+  .board-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .board-kpis:has(>:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media screen and (min-width:1180px){
+  /* The director's page: the road on one side, what to do about it on the other. */
+  .board-report.director{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr;align-items:start}
+  .director>:not(.board-sec){grid-column:1/-1}
+  .director>.board-sec:nth-of-type(1){grid-row:3/span 2}
+  .director .board-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
