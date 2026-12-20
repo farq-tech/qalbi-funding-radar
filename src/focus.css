@@ -4,8 +4,16 @@
 .side-nav{gap:6px}
 .side-section-link{display:flex;align-items:center;gap:11px;min-height:46px;padding:0 13px;font-weight:700;font-size:15px}
 
-.section-tabs{position:sticky;top:64px;z-index:4;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:10px 34px;background:rgba(251,249,246,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
-.section-tabs::-webkit-scrollbar{display:none}
+.section-tabs{position:sticky;top:64px;z-index:4;background:rgba(251,249,246,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
+.section-tabs-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:10px 34px}
+.section-tabs-row::-webkit-scrollbar{display:none}
+/* Rows that scroll sideways fade at the edge that has more, so a cut-off label reads as "more this way". */
+@property --fade-s{syntax:'<length>';inherits:false;initial-value:0px}
+@property --fade-e{syntax:'<length>';inherits:false;initial-value:0px}
+@keyframes edge-fade{0%{--fade-s:0px;--fade-e:28px}8%,92%{--fade-s:28px;--fade-e:28px}100%{--fade-s:28px;--fade-e:0px}}
+@supports (animation-timeline:scroll()){
+  .section-tabs-row,:root .q-filter-chips{mask-image:linear-gradient(to left,transparent,black var(--fade-s),black calc(100% - var(--fade-e)),transparent);animation:edge-fade linear both;animation-timeline:scroll(self inline)}
+}
 .section-tabs a{display:inline-flex;align-items:center;gap:7px;flex:none;min-height:40px;padding:0 15px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink2);font-size:14px;font-weight:600;white-space:nowrap;transition:background .16s ease,color .16s ease,border-color .16s ease}
 .section-tabs a:hover{border-color:#cfe0dc;color:var(--teal)}
 .section-tabs a.active{background:#0B5D57;border-color:#0B5D57;color:#fff;box-shadow:0 6px 14px rgba(11,93,87,.2)}
@@ -13,9 +21,10 @@
 .mobile-search-toggle{display:none;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--teal);cursor:pointer}
 .mobile-account{display:none;border:0;background:none;padding:0;min-width:44px;min-height:44px;cursor:pointer}
 .mobile-account .avatar{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;font-weight:800}
-@media(max-width:1100px){.section-tabs{padding-inline:24px}}
+@media(max-width:1100px){.section-tabs-row{padding-inline:24px}}
 @media(max-width:840px){
-  .section-tabs{top:var(--mobile-header-h,64px);padding:8px 14px;margin:0}
+  .section-tabs{top:var(--mobile-header-h,64px);margin:0}
+  .section-tabs-row{padding:8px 14px}
   .section-tabs a{min-height:44px;padding:0 13px;font-size:14px}
   .mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
   .mobile-nav>a{font-size:14px;font-weight:600}
