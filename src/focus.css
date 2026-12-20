@@ -506,6 +506,8 @@
 :root .q-figure{justify-content:flex-start}
 :root b.is-zero,:root .q-figure.is-zero b,:root .q-figure b.is-zero,:root .board-kpis .is-zero b{color:var(--muted);font-weight:600}
 .focus-figures b.is-zero{color:inherit;opacity:.65}
+/* A tile whose value is words («غير مسجل») is quieter than a real figure, at the height of a number line */
+:root .q-figure.is-text b{font-size:17px;font-weight:600;color:var(--muted);min-height:1.45em;align-items:center}
 /* A row of tiles with nothing in it shrinks to one line. */
 :root .q-figures:not(:has(.q-figure:not(.is-zero))){display:flex;flex-wrap:wrap;gap:4px 18px;padding:12px 16px;border:1px solid var(--line);border-radius:16px;background:var(--white)}
 :root .q-figures:not(:has(.q-figure:not(.is-zero))) .q-figure{flex-direction:row;gap:6px;min-height:0;padding:0;border:0;background:none}

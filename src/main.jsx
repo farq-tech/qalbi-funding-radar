@@ -392,6 +392,8 @@ function Skeleton({kind='list'}) {
   return <div className="skel" role="status" aria-busy="true" aria-label="جارٍ التحميل">{SKELETONS[kind].map((part,index)=>part==='tiles'?<div key={index} className="sk-tiles"><i/><i/><i/><i/></div>:part==='events'?<div key={index} className="sk-events">{[0,1,2,3].map(n=><React.Fragment key={n}><i/><i/></React.Fragment>)}</div>:<i key={index} className={`sk-${part}`}/>)}</div>;
 }
 const isZero=value=>value===0||value==='0';
+// A figure that holds words («غير مسجل») instead of a number: shown quieter, so a missing value does not read like a result.
+const isWord=value=>typeof value==='string'&&!/\d/.test(value);
 /** One colour per meaning, on every page: amber = our turn, teal = sent and moving, green = done, grey = ended or not started. Red is kept for what is late or broken. */
 const stageTone=status=>({'قيد التجهيز':'amber','تم التقديم':'teal','قيد المراجعة':'teal','مقبول':'green'})[status]||'muted';
 function Stat({label,value,note,icon}) { return <article className="stat-card"><div className="stat-heading">{icon&&<Icon name={icon} size={17}/>}<span>{label}</span></div><strong><CountUp value={value}/></strong>{note&&<small>{note}</small>}</article>; }
@@ -411,7 +413,7 @@ function StandingBoard({title,subtitle,buckets,note}) {
     <div className="q-figures four standing-figures">{buckets.map(b=>{const inner=<><b className={isZero(b.count)?'is-zero':undefined}><CountUp value={b.count}/></b><span>{b.label}</span>{b.note&&<small>{b.note}</small>}</>;return b.href?<a key={b.key} className={`q-figure is-action tone-${b.tone}`} href={b.href} title={b.title||b.label}>{inner}</a>:<button key={b.key} type="button" className={`q-figure is-action tone-${b.tone}${b.pressed?' is-pressed':''}`} aria-pressed={Boolean(b.pressed)} onClick={b.onClick} title={b.title||b.label}>{inner}</button>;})}</div>
     {note&&<p className="standing-note">{note}</p>}</section>;
 }
-function FigureLink({value,label,href,note,title}) { return <a className={`q-figure is-action${isZero(value)?' is-zero':''}`} href={href} title={title||label}><b><CountUp value={value}/></b><span>{label}</span>{note&&<small>{note}</small>}</a>; }
+function FigureLink({value,label,href,note,title}) { return <a className={`q-figure is-action${isZero(value)?' is-zero':''}${isWord(value)?' is-text':''}`} href={href} title={title||label}><b><CountUp value={value}/></b><span>{label}</span>{note&&<small>{note}</small>}</a>; }
 // The app's empty states: an outline heart waiting to be filled, a short line, and the next step when there is one.
 function Empty({title,children,action}) { return <div className="empty-state"><svg className="empty-heart" width="38" height="36" viewBox="0 0 100 96" aria-hidden="true"><path d={HEART_PATH} fill="none" stroke="currentColor" strokeWidth="6" strokeLinejoin="round"/></svg><div>{title&&<strong>{title}</strong>}{children}</div>{action}</div>; }
 function SearchBox({value,onChange,placeholder='ابحث في هذه الصفحة',onSubmit}) { return <label className="search-box"><Icon name="search" size={18}/><input value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&onSubmit)onSubmit();}} placeholder={placeholder} aria-label={placeholder}/>{value&&<button type="button" onClick={()=>onChange('')} aria-label="مسح البحث"><Icon name="close" size={15}/></button>}</label>; }
@@ -434,7 +436,7 @@ function Chip({children,tone='teal',icon,qicon,title,className=''}) { return <sp
 /** Figure tile (Impact.swift): a big number over a short muted label. Optionally a button that applies a filter. */
 function FigureTile({value,label,title,onClick,pressed,unit,note}) {
   const body=<><b><CountUp value={value}/>{unit&&<small className="q-unit"> {unit}</small>}</b><span>{label}</span>{note&&<small>{note}</small>}</>;
-  return onClick?<button type="button" className={`q-figure is-action${pressed?' is-on':''}${isZero(value)?' is-zero':''}`} title={title} aria-pressed={Boolean(pressed)} onClick={onClick}>{body}</button>:<div className={`q-figure${isZero(value)?' is-zero':''}`} title={title}>{body}</div>;
+  return onClick?<button type="button" className={`q-figure is-action${pressed?' is-on':''}${isZero(value)?' is-zero':''}${isWord(value)?' is-text':''}`} title={title} aria-pressed={Boolean(pressed)} onClick={onClick}>{body}</button>:<div className={`q-figure${isZero(value)?' is-zero':''}${isWord(value)?' is-text':''}`} title={title}>{body}</div>;
 }
 /** Filter chips (CasesView.swift): capsules; the chosen one is solid teal. */
 function FilterChips({label,options,value,onChange}) {
