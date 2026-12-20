@@ -51,4 +51,8 @@
   .attention-item{--tone:#E3BE7A}
   .attention-item.tone-red{--tone:#F2977D}
   .attention-item a{background:var(--white)}
+  /* The generated dark borders reset the coloured edge; give it back its width and colour. */
+  :root .dir-card{border-inline-start-width:6px}
+  :root .doc-kit-row{border-inline-start-width:5px}
+  .step-card:first-child{border-inline-start-color:var(--tone)}
 }
