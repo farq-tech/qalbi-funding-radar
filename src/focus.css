@@ -499,10 +499,11 @@
   :root .card>.clean-list+.tag{margin:0 16px 16px}
   :root .card>.application-fields~small{padding:4px 16px 16px}
   :root .q-figures:not(.four):not(.three):not(.q-five)>:last-child:nth-child(odd){grid-column:1/-1}
-  :root .q-figures.q-five>:last-child:nth-child(5){grid-column:span 2}
 }
 
 /* ---- One calm system: zeros, tiles, folds, menus, spacing */
+/* Figures in one row start at the top, so their numbers line up when one tile carries a note */
+:root .q-figure{justify-content:flex-start}
 :root b.is-zero,:root .q-figure.is-zero b,:root .q-figure b.is-zero,:root .board-kpis .is-zero b{color:var(--muted);font-weight:600}
 .focus-figures b.is-zero{color:inherit;opacity:.65}
 /* A row of tiles with nothing in it shrinks to one line. */
@@ -583,8 +584,11 @@
   :root .page-content{gap:16px;padding-top:18px}
   :root .fold>:not(summary){margin-inline:16px}
   :root .fold>summary.card-header{padding-inline:16px}
-  :root .q-figures.four,:root .q-figures.q-five{grid-template-columns:repeat(2,minmax(0,1fr))}
-  :root .q-figures.q-five>:last-child:nth-child(5){grid-column:1/-1}
+  :root .q-figures.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* Five figures in two rows, three then two, instead of a tall 2-2-1 stack */
+  :root .q-figures.q-five{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+  :root .q-figures.q-five>*{grid-column:span 2}
+  :root .q-figures.q-five>:nth-child(n+4){grid-column:span 3}
   :root .answer-list>li{grid-template-columns:minmax(0,1fr)}
   :root .answer-list>li>.action-group{grid-column:1;grid-row:auto}
 }
