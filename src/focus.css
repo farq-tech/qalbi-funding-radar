@@ -20,7 +20,7 @@
 @media(max-width:1100px){.section-tabs{padding-inline:24px}}
 @media(max-width:840px){
   .section-tabs{top:var(--mobile-header-h,64px);padding:8px 14px;margin:0}
-  .section-tabs a{min-height:38px;padding:0 13px;font-size:13px}
+  .section-tabs a{min-height:44px;padding:0 13px;font-size:13px}
   .mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
   .mobile-nav>a{font-size:13px;font-weight:600}
   .mobile-account{display:grid;place-items:center}

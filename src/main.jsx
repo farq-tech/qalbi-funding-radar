@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import './styles.css';
@@ -548,6 +548,13 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   const shown=()=>true;
   useEffect(()=>{document.body.classList.toggle('is-viewer',auth?.role==='viewer');},[auth?.role]);
   const current=sectionOf(page),tabs=[...current.pages,...openNow(current,page)].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page).map(routeOf).filter(Boolean);
+  // On a phone the tabs are wider than the screen: the open one is centred, and «المزيد» brings its links into view.
+  const tabsRef=useRef(null);
+  useLayoutEffect(()=>{
+    const centre=()=>{const nav=tabsRef.current,tab=nav?.querySelector('a.active');if(!tab)return;const n=nav.getBoundingClientRect(),t=tab.getBoundingClientRect();nav.scrollLeft+=(t.left+t.right-n.left-n.right)/2;};
+    centre();document.fonts?.ready.then(centre);
+  },[page]);
+  const showMoreTabs=event=>{const nav=tabsRef.current;if(!event.currentTarget.open||!nav)return;nav.scrollBy({left:event.currentTarget.getBoundingClientRect().right-nav.getBoundingClientRect().right+14,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};
   return <div className={`app-shell section-${current.id} page-${page}`}>
     <aside className="sidebar">
       <Brand/>
@@ -564,7 +571,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></header>
       <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a><span id="mobile-push-slot" className="push-slot mobile-push-slot"/>{signedIn&&<button type="button" className="mobile-account" onClick={()=>setMoreOpen(true)} aria-label="الحساب"><span className="avatar">{auth.name?auth.name.trim().charAt(0):'ق'}</span></button>}<div className="mobile-search"><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
-      {(tabs.length>1||moreTabs.length>0)&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}>{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}{moreTabs.length>0&&<details className="tabs-more"><summary>المزيد</summary><div className="tabs-more-menu">{moreTabs.map(([id,href,label,icon])=><a key={id} href={href}><Icon name={icon} size={15}/><span>{tabLabel(id,label)}</span></a>)}</div></details>}</nav>}
+      {(tabs.length>1||moreTabs.length>0)&&<nav ref={tabsRef} className="section-tabs" aria-label={`صفحات ${current.label}`}>{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}{moreTabs.length>0&&<details className="tabs-more" onToggle={showMoreTabs}><summary>المزيد</summary><div className="tabs-more-menu">{moreTabs.map(([id,href,label,icon])=><a key={id} href={href}><Icon name={icon} size={15}/><span>{tabLabel(id,label)}</span></a>)}</div></details>}</nav>}
       <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
