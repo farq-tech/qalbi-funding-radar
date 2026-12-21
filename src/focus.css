@@ -761,3 +761,5 @@
 @media(min-width:841px){:root .fold>summary h2{flex:none}:root .fold>summary::after{margin-inline-start:auto}}
 /* A card that ends with a list («متطلبات الجهة» in صفحة الجهة) had its last line almost on the border; give it the same bottom space as the cards beside it. */
 :root .card>.clean-list:last-child{margin-bottom:18px}
+/* التقارير on desktop: the two cards in each row of the grid end at the same line instead of ragged bottoms (the grid is used on this page only). */
+@media(min-width:841px){:root .dashboard-grid{align-items:stretch}}
