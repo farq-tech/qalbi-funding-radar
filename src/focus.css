@@ -443,6 +443,12 @@
   .page-orgs .page-title p { display: none; }
   .page-orgs .page-title .action-group { flex-wrap: nowrap; margin-top: 0; }
   .page-orgs .page-title .action-group .button { flex: 1 1 0; width: auto; min-height: 40px; padding-inline: 10px; }
+  /* Needs page: the main action (new need) first at full width; the secondary ones share one row below it. */
+  .page-needs .page-title .page-action { flex: 1 1 100%; }
+  .page-needs .page-title .action-group { width: 100%; gap: 8px; margin-top: 4px; }
+  .page-needs .page-title .action-group .button { flex: 1 1 0; min-width: 0; padding-inline: 10px; line-height: 1.3; text-align: center; }
+  .page-needs .page-title .action-group .button.primary { order: -1; flex-basis: 100%; }
+  .page-needs .page-title .action-group .button:not(.primary) svg { display: none; }
 }
 .wide-only { display: inline; }
 @media (max-width: 840px) {
