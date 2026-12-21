@@ -749,3 +749,11 @@
   :root .modal .form-wide.form-prose{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   :root .modal .form-prose>.form-field:has(textarea){grid-column:auto}
 }
+/* «عرض حالة كل مصدر»: a flex summary loses the browser's arrow, so it gets the same chevron as the other disclosures, beside its words. */
+:root .source-disclosure>summary{justify-content:flex-start;gap:10px;list-style:none}
+:root .source-disclosure>summary::-webkit-details-marker{display:none}
+:root .source-disclosure>summary::after{content:'';flex:none;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+:root .source-disclosure[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+@media(prefers-reduced-motion:reduce){:root .source-disclosure>summary::after{transition:none}}
+/* «متابعات أخرى ليست عاجلة» in «اليوم»: on wide screens the arrow sat about 550px from its words; keep it beside them. */
+@media(min-width:841px){:root .focus-more>summary{justify-content:flex-start}}
