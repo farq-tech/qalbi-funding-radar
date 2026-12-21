@@ -634,14 +634,14 @@
   :root .need-list>.need-card:not(.qalbi-case)>.amount-row+*{grid-column:1/-1}
   :root .need-list>.need-card:not(.qalbi-case)>.amount-row~.record-actions{grid-column:2;grid-row:2;align-self:center;margin:0}
   .page-calendar .cal-month .event-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
-  /* Two columns leave «بعد 10 أيام» up to 400px from its event: it joins the kind line instead («مهمة · بعد 10 أيام»). */
-  .page-calendar .cal-month .event-row{grid-template-columns:auto auto minmax(0,1fr);column-gap:0}
-  .page-calendar .cal-month .event-row time{grid-row:1/3;margin-inline-end:12px}
-  .page-calendar .cal-month .event-copy{display:contents}
-  .page-calendar .cal-month .event-copy small{grid-column:2;grid-row:1;align-self:end}
-  .page-calendar .cal-month .event-copy strong{grid-column:2/4;grid-row:2;align-self:start}
-  .page-calendar .cal-month .event-when{grid-column:3;grid-row:1;align-self:end;justify-self:start}
-  .page-calendar .cal-month .event-when::before{content:"·";margin-inline:6px}
+  /* Two columns (and «القادم خلال أسبوعين» in اليوم) leave «بعد 10 أيام» up to 400px from its event: it joins the kind line instead («مهمة · بعد 10 أيام»). */
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-row{grid-template-columns:auto auto minmax(0,1fr);column-gap:0}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-row time{grid-row:1/3;margin-inline-end:12px}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-copy{display:contents}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-copy small{grid-column:2;grid-row:1;align-self:end}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-copy strong{grid-column:2/4;grid-row:2;align-self:start}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-when{grid-column:3;grid-row:1;align-self:end;justify-self:start}
+  :is(.page-calendar .cal-month,.page-home .focus-grid) .event-when::before{content:"·";margin-inline:6px}
 }
 /* Wide screens: the task's text on one side, its status and buttons together on the other, so each card is only as tall as its text. */
 @media(min-width:1100px){
