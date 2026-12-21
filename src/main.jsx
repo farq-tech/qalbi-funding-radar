@@ -32,7 +32,7 @@ const routes = [
 // Four places to go; every older page lives under one of them as a tab.
 // `pages` are the tabs used every week; `more` are reached from «المزيد» so the tabs stay few.
 const SECTIONS = [
-  {id:'today',label:'اليوم',icon:'home',pages:['home'],more:['calendar']},
+  {id:'today',label:'اليوم',icon:'home',pages:['home','calendar'],more:[]},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities'],more:['review','partners','sources'],extra:['organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks'],more:[],extra:['application-file']},
   {id:'reports',label:'التقارير',icon:'chart',pages:['operations','director','reports'],more:['board','gifts','checks']},
@@ -599,6 +599,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   },[page]);
   const showMoreTabs=event=>{const nav=tabsRef.current;if(!event.currentTarget.open||!nav)return;nav.scrollBy({left:event.currentTarget.getBoundingClientRect().right-nav.getBoundingClientRect().right+14,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};
   return <div className={`app-shell section-${current.id} page-${page}`}>
+    <a className="button primary skip-link" href="#page-content">انتقل إلى المحتوى</a>
     <aside className="sidebar">
       <Brand/>
       <p className="workspace-label">إدارة التمويل</p>
@@ -612,7 +613,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/>{page!=='orgs'&&<SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/>}</div></header>
       <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a>{page!=='orgs'&&<button type="button" className="mobile-search-toggle" aria-label={searchOpen?'إغلاق البحث':'البحث عن جهة'} aria-expanded={searchOpen} onClick={()=>setSearchOpen(value=>!value)}><Icon name={searchOpen?'close':'search'} size={20}/></button>}<span id="mobile-push-slot" className="push-slot mobile-push-slot"/>{signedIn&&<button type="button" className="mobile-account" onClick={()=>setMoreOpen(true)} aria-label="الحساب"><span className="avatar">{auth.name?auth.name.trim().charAt(0):'ق'}</span></button>}<div ref={searchRef} className={`mobile-search${searchOpen?' is-open':''}`}><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
       {(tabs.length>1||moreTabs.length>0)&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}><div ref={tabsRef} className="section-tabs-row">{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}{moreTabs.length>0&&<details className="tabs-more" onToggle={showMoreTabs}><summary>المزيد</summary><div className="tabs-more-menu">{moreTabs.map(([id,href,label,icon])=><a key={id} href={href}><Icon name={icon} size={15}/><span>{tabLabel(id,label)}</span></a>)}</div></details>}</div></nav>}
-      <div className="page-content">{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
+      <div id="page-content" className="page-content" tabIndex={-1}>{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
       {SECTIONS.map(section=>{const first=routeOf(section.pages[0]);return <a key={section.id} href={first[1]} className={section.id===current.id?'active':''} aria-current={section.id===current.id?'page':undefined}><Icon name={section.icon} size={20}/><span>{section.label}</span></a>;})}

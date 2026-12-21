@@ -404,8 +404,8 @@
 .tabs-more{display:inline-flex;align-items:center;flex:none}
 .tabs-more summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 15px;border:1px dashed #cfe0dc;border-radius:999px;background:transparent;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .tabs-more summary::-webkit-details-marker{display:none}
-.tabs-more summary::after{content:'›';transform:rotate(90deg);display:inline-block}
-.tabs-more[open] summary::after{transform:rotate(-90deg)}
+.tabs-more summary::after{content:'';width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg)}
+.tabs-more[open] summary::after{transform:translateY(2px) rotate(-135deg)}
 .tabs-more-menu{display:inline-flex;gap:6px;margin-inline-start:6px}
 .step-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .step-quick{white-space:nowrap}
@@ -659,3 +659,8 @@
 :root .search-box:focus-within{border-color:var(--teal-mid);box-shadow:0 0 0 1px var(--teal-mid),0 0 0 4px var(--mint)}
 /* Desktop: the top bar already names the radar and the page, so the line above each page title repeats it. */
 @media screen and (min-width:841px){:root .page-title .eyebrow{display:none}}
+
+/* Keyboard: the first Tab offers a jump past the sidebar, search and tabs straight to the page. */
+.skip-link{position:fixed;top:-80px;inset-inline-start:16px;z-index:200;min-height:44px}
+.skip-link:focus{top:12px}
+.page-content:focus{outline:0}
