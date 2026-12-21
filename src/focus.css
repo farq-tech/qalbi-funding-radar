@@ -553,11 +553,13 @@
 :root .dir-card>.org-more{grid-column:auto;margin:0;border-top:0}
 :root .dir-card>.org-more>summary{min-height:44px;padding:0 4px;gap:8px}
 :root .dir-card>.org-more:only-of-type:nth-child(2),:root .dir-card>.org-more[open]{grid-column:1/-1}
+/* No website button: «التفاصيل» and its arrow stay together at the end, as on the other cards. */
+:root .dir-card>.org-more:only-of-type:nth-child(2):not([open]){justify-self:end}
 :root .dir-about{display:grid;gap:10px;padding:6px 0 14px}
 :root .dir-about>*{margin:0}
 :root .dir-card .dir-title-row{flex-wrap:nowrap;align-items:flex-start}
 :root .dir-card .org-name{min-width:0;font-size:17px;line-height:1.5}
-@media(min-width:841px){:root .org-card.dir-card{grid-template-columns:minmax(0,1fr) auto auto}:root .dir-card>.dir-head{grid-column:1}:root .dir-card .dir-primary{width:auto}:root .dir-card>.org-more:only-of-type:nth-child(2){grid-column:3}:root .dir-card>.org-more[open]{grid-column:1/-1}}
+@media(min-width:841px){:root .org-card.dir-card{grid-template-columns:minmax(0,1fr) auto auto}:root .dir-card>.dir-head{grid-column:1}:root .dir-card .dir-primary{width:auto}:root .dir-card>.org-more:only-of-type:nth-child(2):not([open]){grid-column:3}:root .dir-card>.org-more[open]{grid-column:1/-1}}
 
 /* «ينقصنا N متطلبات»: one line that opens. */
 :root details.verdict{padding:0 12px}
