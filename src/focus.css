@@ -560,6 +560,8 @@
 :root .dir-card .dir-title-row{flex-wrap:nowrap;align-items:flex-start}
 :root .dir-card .org-name{min-width:0;font-size:17px;line-height:1.5}
 @media(min-width:841px){:root .org-card.dir-card{grid-template-columns:minmax(0,1fr) auto auto}:root .dir-card>.dir-head{grid-column:1}:root .dir-card .dir-primary{width:auto}:root .dir-card>.org-more:only-of-type:nth-child(2):not([open]){grid-column:3}:root .dir-card>.org-more[open]{grid-column:1/-1}}
+/* Wide screens: funders in two columns, so names sit next to their buttons and the list is half as long. */
+@media(min-width:1200px){:root .org-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}:root .org-card.dir-card{grid-template-columns:minmax(0,1fr) auto}:root .dir-card>.dir-head,:root .dir-card>.org-more:only-of-type:nth-child(2):not([open]){grid-column:1/-1}}
 
 /* «ينقصنا N متطلبات»: one line that opens. */
 :root details.verdict{padding:0 12px}
