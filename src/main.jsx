@@ -1923,7 +1923,7 @@ function Requirements({data,workspace,reloadWorkspace,mutate}) {
     </Fold>
     <Fold id="funder-requirements" title="متطلبات كل جهة" meta={countLabel(filtered.length,'جهة')}><div className="filter-panel"><SearchBox value={query} onChange={setQuery} placeholder="ابحث باسم الجهة أو المتطلب"/><span className="filter-count">{countLabel(filtered.length,'جهة')}</span></div>
     <ShowMore className="requirements-list" limit={6} items={filtered}>{d=><details className="requirement-card" key={d.id}>
-      <summary><span><strong>{d['الجهة']}</strong><small>{d['التصنيف']}</small></span><Icon name="more" size={18}/></summary>
+      <summary><span><strong>{d['الجهة']}</strong><small>{d['التصنيف']}</small></span></summary>
       <ul>{String(d['أبرز المتطلبات']||'غير محددة في الملف').split(/[؛;]/).filter(Boolean).map((r,i)=><li key={i}>{r.trim()}</li>)}</ul>
       <a className="inline-link" href={`/organization.html?id=${d.id}`}>ملف الجهة الكامل <Icon name="arrow" size={14}/></a>
     </details>}</ShowMore></Fold>

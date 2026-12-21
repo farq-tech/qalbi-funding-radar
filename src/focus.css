@@ -701,3 +701,19 @@
   .application-guide>ol>li:has(>div>.guide-requirements button){grid-column:1/-1}
   .application-guide>ol>li:has(>div>.guide-requirements button) .guide-requirements{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
 }
+/* «متطلبات كل جهة»: each funder opens with the same chevron as the folds around it (it showed «…», which reads as a menu),
+   and on wide screens the funders sit in two columns instead of one long list of short rows. */
+:root .requirement-card>summary::after{content:'';flex:none;width:9px;height:9px;margin-inline-end:6px;border-right:2px solid var(--teal);border-bottom:2px solid var(--teal);transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+:root .requirement-card[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+@media(prefers-reduced-motion:reduce){:root .requirement-card>summary::after{transition:none}}
+@media(min-width:1200px){:root .fold .requirements-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px;align-items:start}}
+/* «الشركاء والمتبرعون» on wide screens: the record's text on one side, its status and buttons together on the other,
+   as in task cards, so each card is only as tall as its text. */
+@media(min-width:1100px){
+  :root .page-partners .record-list>.record-card{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:16px;align-items:center}
+  :root .page-partners .record-list>.record-card>.record-heading{display:contents}
+  :root .page-partners .record-list>.record-card>.record-heading>div:first-child,:root .page-partners .record-list>.record-card>.record-meta,:root .page-partners .record-list>.record-card>.record-notes,:root .page-partners .record-list>.record-card>.q-disclosure{grid-column:1}
+  :root .page-partners .record-list>.record-card>.record-meta:empty{display:none}
+  :root .page-partners .record-list>.record-card>.record-heading>.tag{grid-column:2;grid-row:1/span 4;align-self:center}
+  :root .page-partners .record-list>.record-card>.record-actions{grid-column:3;grid-row:1/span 4;align-self:center;margin:0;flex-wrap:nowrap}
+}
