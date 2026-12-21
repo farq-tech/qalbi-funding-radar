@@ -732,3 +732,9 @@
 }
 /* بين 1200 و1399 يضيق العمود الرئيسي: التفاصيل وخطوات الدليل والحزمة في عمود واحد كما على الشاشات الأضيق */
 @media(min-width:1200px) and (max-width:1399px){:root .org-body .q-detail-rows,:root .org-body .application-guide ol,:root .org-body .application-guide>ol>li .guide-requirements{grid-template-columns:1fr}}
+/* Long forms (update or add a funder, a partner contact, a manual opportunity: 15 to 27 short fields) on wide screens:
+   a wider dialog in three columns, so less scrolling and long links fit. Short forms and the text-heavy «احتياج» form keep 620px. */
+@media(min-width:1200px){
+  :root .modal:has(.form-wide){width:min(940px,100%)}
+  :root .modal .form-wide{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
