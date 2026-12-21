@@ -672,3 +672,13 @@
 .skip-link{position:fixed;top:-80px;inset-inline-start:16px;z-index:200;min-height:44px}
 .skip-link:focus{top:12px}
 .page-content:focus{outline:0}
+/* Desktop tabs: when «المزيد» opens, the tabs wrap to a second line instead of scrolling the first tab out of view;
+   the opened pages read as secondary: plain text pills beside a pressed «المزيد», not copies of the main tabs. */
+@media(min-width:841px){
+  .section-tabs-row{flex-wrap:wrap;overflow:visible;mask-image:none;animation:none}
+  .tabs-more{flex:0 1 auto;min-width:0;flex-wrap:wrap;gap:6px}
+  .tabs-more-menu{flex-wrap:wrap;margin-inline-start:0}
+  .tabs-more[open] summary{border-style:solid;border-color:var(--line);background:var(--sand);color:var(--ink2)}
+  .section-tabs .tabs-more-menu a{background:transparent;border-color:transparent;font-weight:500}
+  .section-tabs .tabs-more-menu a:hover{border-color:var(--line);background:var(--sand)}
+}
