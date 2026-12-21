@@ -684,3 +684,20 @@
 }
 /* «التفاصيل» in partner cards: arrow beside its label, as in task cards */
 :root .record-card>.q-disclosure>summary{justify-content:flex-start;width:max-content;max-width:100%}
+/* Dialogs: the title and close button stay at the top, and on desktop the save and cancel buttons stay at the bottom,
+   so long forms (a new need, a partner contact) never hide them while scrolling. Close is a 44px target. */
+:root .modal>header{position:sticky;top:-20px;z-index:2;margin:-20px -20px 16px;padding:16px 20px 12px;background:var(--white);border-bottom:1px solid var(--line)}
+:root .modal>header .icon-button{flex:0 0 44px;width:44px;height:44px;border-radius:12px}
+:root .modal>header .icon-button:hover{background:var(--sand);color:var(--ink)}
+@media(min-width:841px){
+  :root .modal .modal-actions{position:sticky;bottom:-20px;z-index:2;margin:4px -20px -20px;padding:12px 20px 20px;background:var(--white);border-top:1px solid var(--line)}
+}
+@media(max-width:840px){
+  :root .modal>header{top:-12px;margin:-12px -18px 12px;padding:12px 18px 10px}
+}
+/* «حزمة الطلب الجاهزة» on wide screens: the ready-to-copy texts take the full width in two columns,
+   instead of one long column beside a mostly empty box. */
+@media(min-width:1100px){
+  .application-guide>ol>li:has(>div>.guide-requirements button){grid-column:1/-1}
+  .application-guide>ol>li:has(>div>.guide-requirements button) .guide-requirements{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
+}
