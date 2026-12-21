@@ -1389,6 +1389,8 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const automaticOpportunityUrls=new Set(items.map(item=>canonicalOpportunityUrl(item.opportunityUrl)).filter(Boolean));
   const manualDisplayRecords=manual.filter(item=>!item.opportunityUrl||!automaticOpportunityUrls.has(canonicalOpportunityUrl(item.opportunityUrl)));
   const manualMatches=autoKind==='services'||autoFit?[]:manualDisplayRecords.filter(item=>(!query||textSearch(item,query))&&(!manualStatus||item.status===manualStatus)&&(!windowFilter||windowOf(item)===windowStatusLabel(windowFilter)));
+  // No opportunity at all yet: the empty state alone, without tabs, search and filters that have nothing to act on.
+  const noneYet=!loading&&!items.length&&!manualDisplayRecords.length;
   const combined=[...(segment==='auto'?[]:manualMatches.map(item=>({kind:'manual',item,state:windowOf(item)}))),...(segment==='manual'?[]:autoMatches.map(item=>({kind:'auto',item,state:windowOf(item)})))].sort(byState);
   const pageSize=20,pageCount=Math.max(1,Math.ceil(combined.length/pageSize));
   const visible=combined.slice(page*pageSize,(page+1)*pageSize);
@@ -1429,7 +1431,7 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
     {error&&<Notice tone="red">{error}</Notice>}{status?.error&&<Notice tone="red">تعذّر إكمال الفحص الأخير: {status.error}</Notice>}
     <section className="opp-list-section" id="manual-opportunities" aria-labelledby="opp-list">
       <SectionHead title="الفرص" id="opp-list"/>
-      <FilterChips label="مصدر الفرصة" value={segment} onChange={value=>{setSegment(value);resetPage();}} options={[['all','الكل',manualMatches.length+autoMatches.length],['manual','الواردة',manualMatches.length],['auto','المرصودة آليًا',autoMatches.length]]}/>
+      {!noneYet&&<><FilterChips label="مصدر الفرصة" value={segment} onChange={value=>{setSegment(value);resetPage();}} options={[['all','الكل',manualMatches.length+autoMatches.length],['manual','الواردة',manualMatches.length],['auto','المرصودة آليًا',autoMatches.length]]}/>
       <div className="opp-toolbar"><SearchBox value={query} onChange={value=>{setQuery(value);resetPage();}} placeholder="ابحث عن فرصة أو جهة أو مجال"/><button type="button" className={`button opp-filter-toggle${activeFilterCount?' has-active':''}`} aria-expanded={filtersOpen} aria-controls="opp-filters" onClick={()=>setFiltersOpen(value=>!value)}><Icon name="filter" size={16}/>تصفية{activeFilterCount>0&&<span className="q-count">{formatNumber(activeFilterCount)}</span>}</button></div>
       <div id="opp-filters" className={`opp-filters${filtersOpen?' is-open':''}`}>
         <label className="filter-select-label">حالة النافذة<select value={windowFilter} onChange={e=>{setWindowFilter(e.target.value);resetPage();}}><option value="">كل الحالات</option>{applicationWindowStatuses.map(s=><option key={s} value={s}>{windowStatusText(s)}</option>)}</select></label>
@@ -1439,7 +1441,7 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
         {segment!=='manual'&&<label className="filter-select-label">صلة العرض بقلبي<select value={autoFit} onChange={e=>{setAutoFit(e.target.value);resetPage();}}><option value="">كل درجات الصلة · {typedAutomaticItems.length}</option>{fitCategories.map(category=><option key={category} value={category}>{category} · {typedAutomaticItems.filter(item=>item.fitCategory===category).length}</option>)}</select></label>}
       </div>
       <p className="q-count-line" aria-live="polite">{countLabel(combined.length,'فرصة')}{autoKind==='grants'&&segment!=='manual'&&queriedAutomaticItems.some(isCatalogOffer)?' · الخدمات والمزايا من «تصفية»':''}</p>
-      {visible.length?<div className="opp-list">{visible.map(entry=>entry.kind==='auto'?renderAuto(entry.item):renderManual(entry.item))}</div>:(loading?<Skeleton kind="cards"/>:<Empty title={query||activeFilterCount?'لا نتائج مطابقة':'لا توجد فرص بعد'} action={query||activeFilterCount?<Button onClick={()=>{setQuery('');setWindowFilter('');setManualStatus('');setAutoFit('');setAutoKind('grants');resetPage();}}>مسح التصفية</Button>:<Button onClick={()=>{setManualError('');setManualModal({status:'مرصودة'});}}>تسجيل فرصة</Button>}>{emptyText}</Empty>)}
+      </>}{visible.length?<div className="opp-list">{visible.map(entry=>entry.kind==='auto'?renderAuto(entry.item):renderManual(entry.item))}</div>:(loading?<Skeleton kind="cards"/>:<Empty title={query||activeFilterCount?'لا نتائج مطابقة':'لا توجد فرص بعد'} action={query||activeFilterCount?<Button onClick={()=>{setQuery('');setWindowFilter('');setManualStatus('');setAutoFit('');setAutoKind('grants');resetPage();}}>مسح التصفية</Button>:<Button onClick={()=>{setManualError('');setManualModal({status:'مرصودة'});}}>تسجيل فرصة</Button>}>{emptyText}</Empty>)}
       {combined.length>pageSize&&<div className="opportunity-pagination"><Button variant="secondary" type="button" disabled={page===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>السابق</Button><span>صفحة {page+1} من {pageCount} · عرض {page*pageSize+1}–{Math.min((page+1)*pageSize,combined.length)} من {combined.length}</span><Button variant="secondary" type="button" disabled={page>=pageCount-1} onClick={()=>setPage(p=>Math.min(pageCount-1,p+1))}>التالي</Button></div>}
     </section>
     <section className="opp-sources">
@@ -2132,7 +2134,7 @@ function TodayFocus(props){
         {soon.length?<div className="event-list">{soon.map(e=><EventRow key={`${e.date}-${e.kind}-${e.title}`} e={e}/>)}</div>:<Empty title="لا مواعيد خلال أسبوعين">تأتي المواعيد من الطلبات والمهام والوثائق المسجلة.</Empty>}
       </Card>
       <Card title="مسار الطلبات" action={<LinkButton href="/applications.html">فتح المسار</LinkButton>}>
-        <MiniPipeline pipeline={focus.pipeline}/>
+        {focus.pipeline.columns.some(c=>c.items.length)?<MiniPipeline pipeline={focus.pipeline}/>:<Empty title="لا توجد طلبات نشطة">حدّث مرحلة أي فرصة إلى «قيد التجهيز» لتظهر هنا.</Empty>}
         {focus.pipeline.totals.requested>0&&<p className="q-card-line money-line"><span>المطلوب <b>{riyal(focus.pipeline.totals.requested)}</b></span><span className="is-approved">المعتمد <b>{riyal(focus.pipeline.totals.approved)}</b></span><span className="is-received">المستلم <b>{riyal(focus.pipeline.totals.received)}</b></span></p>}
       </Card>
     </div>
