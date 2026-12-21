@@ -645,3 +645,10 @@
   .director>.board-sec:nth-of-type(1){grid-row:3/span 2}
   .director .board-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ---- Funder eligibility: badge beside its line, text wraps beside it, note inside the card edge */
+:root .card>.check-list{list-style:none;padding:6px 0 4px;display:grid;gap:10px}
+:root .check-list>li{display:flex;align-items:flex-start;gap:10px;line-height:1.7}
+:root .check-list>li>.tag{flex:none;min-width:76px;margin-top:-3px}
+:root .card>.check-list+.q-count-line{margin:0;padding:8px 20px 2px}
+@media(max-width:840px){:root .card>.check-list+.q-count-line{padding-inline:16px}}
