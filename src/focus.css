@@ -719,3 +719,16 @@
 }
 /* Partner cards on wide screens: «التفاصيل» sits under the text without a rule that stopped halfway across the card. */
 @media(min-width:1100px){:root .page-partners .record-list>.record-card>.q-disclosure{border-top:0}}
+/* صفحة الجهة: الروابط والأهلية والمتطلبات في عمود جانبي على الكمبيوتر، وبالترتيب السابق على الشاشات الأضيق */
+.org-layout{display:grid;gap:inherit;min-width:0}
+.org-aside,.org-body{display:contents}
+:root .org-layout>*>*{margin-block:0}
+@media(max-width:1199px){.org-aside>:first-child{order:1}.org-body>*{order:2}.org-aside>*+*{order:3}.org-body>#application-status{order:4}}
+@media(min-width:1200px){
+  .org-body .application-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .org-layout{grid-template-columns:minmax(0,1fr) clamp(330px,30%,380px);gap:20px;align-items:start}
+  .org-aside,.org-body{display:grid;gap:20px;min-width:0;grid-row:1}
+  .org-aside{grid-column:2}.org-body{grid-column:1}
+}
+/* بين 1200 و1399 يضيق العمود الرئيسي: التفاصيل وخطوات الدليل والحزمة في عمود واحد كما على الشاشات الأضيق */
+@media(min-width:1200px) and (max-width:1399px){:root .org-body .q-detail-rows,:root .org-body .application-guide ol,:root .org-body .application-guide>ol>li .guide-requirements{grid-template-columns:1fr}}
