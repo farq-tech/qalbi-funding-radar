@@ -757,3 +757,7 @@
 @media(prefers-reduced-motion:reduce){:root .source-disclosure>summary::after{transition:none}}
 /* «متابعات أخرى ليست عاجلة» in «اليوم»: on wide screens the arrow sat about 550px from its words; keep it beside them. */
 @media(min-width:841px){:root .focus-more>summary{justify-content:flex-start}}
+/* «الوثائق والمتطلبات» on wide screens: each section's count («2 من 10») sat about 1000px from its title at 1440; keep it beside the title, the chevron stays at the end. */
+@media(min-width:841px){:root .fold>summary h2{flex:none}:root .fold>summary::after{margin-inline-start:auto}}
+/* A card that ends with a list («متطلبات الجهة» in صفحة الجهة) had its last line almost on the border; give it the same bottom space as the cards beside it. */
+:root .card>.clean-list:last-child{margin-bottom:18px}
