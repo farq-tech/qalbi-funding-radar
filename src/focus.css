@@ -492,7 +492,7 @@
 /* ---- Finishing: edges, lone tiles, small links, select arrows */
 :root .card>p.q-muted{margin:0;padding:4px 20px 18px}
 :root .card>.clean-list+.tag{margin:0 20px 18px}
-:root .card>.application-fields~small{display:block;padding:4px 20px 16px}
+:root .card>.application-fields~small{display:block;padding:4px 0 16px}
 :root .board-cover>p{padding:0 10px 10px}
 :root .verdict-missing a,:root .board-report .warn-list a,:root .board-report .board-list a,:root .board-table a,:root .card>.application-fields~small a,:root .notice>a{display:inline-block;padding-block:12px;margin-block:-10px}
 :root .notice>a,:root .card>.application-fields~small a{font-weight:700;text-decoration:underline}
@@ -503,7 +503,7 @@
 @media(max-width:840px){
   :root .card>p.q-muted{padding:4px 16px 16px}
   :root .card>.clean-list+.tag{margin:0 16px 16px}
-  :root .card>.application-fields~small{padding:4px 16px 16px}
+  :root .card>.application-fields~small{padding:4px 0 16px}
   :root .q-figures:not(.four):not(.three):not(.q-five)>:last-child:nth-child(odd){grid-column:1/-1}
 }
 
@@ -682,3 +682,5 @@
   .section-tabs .tabs-more-menu a{background:transparent;border-color:transparent;font-weight:500}
   .section-tabs .tabs-more-menu a:hover{border-color:var(--line);background:var(--sand)}
 }
+/* «التفاصيل» in partner cards: arrow beside its label, as in task cards */
+:root .record-card>.q-disclosure>summary{justify-content:flex-start;width:max-content;max-width:100%}
