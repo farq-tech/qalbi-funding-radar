@@ -654,3 +654,8 @@
 :root .check-list>li>.tag{flex:none;min-width:76px;margin-top:-3px}
 :root .card>.check-list+.q-count-line{margin:0;padding:8px 20px 2px}
 @media(max-width:840px){:root .card>.check-list+.q-count-line{padding-inline:16px}}
+/* Keyboard focus: one clear ring on tabs, cards and links, and on search fields (the old tab ring was 35% teal, the search ring almost invisible). */
+:root :focus-visible,:root .section-tabs a:focus-visible,:root .pipe-card:focus-visible{outline:3px solid var(--teal-mid);outline-offset:2px}
+:root .search-box:focus-within{border-color:var(--teal-mid);box-shadow:0 0 0 1px var(--teal-mid),0 0 0 4px var(--mint)}
+/* Desktop: the top bar already names the radar and the page, so the line above each page title repeats it. */
+@media screen and (min-width:841px){:root .page-title .eyebrow{display:none}}
