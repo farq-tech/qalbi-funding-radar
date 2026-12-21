@@ -1995,7 +1995,7 @@ function OrganizationDetail({data,workspace,mutate,reloadWorkspace,reloadDonors}
   const id=new URLSearchParams(location.search).get('id'),d=data.find(x=>String(x.id)===String(id));
   const [editOpen,setEditOpen]=useState(false),[editError,setEditError]=useState(''),[appMessage,setAppMessage]=useState(null),[standingInfo,setStandingInfo]=useState(null);
   useEffect(()=>{if(!id||!d)return;let active=true;api(`/api/standing?id=${encodeURIComponent(id)}`).then(value=>{if(active)setStandingInfo(value.standing||null);}).catch(()=>{});return()=>{active=false;};},[id,Boolean(d),d?.updatedAt]);
-  if(!d)return <><PageTitle title="الجهة غير موجودة"/><LinkButton href="/organizations.html">العودة إلى الجهات</LinkButton></>;
+  if(!d)return <><PageTitle title="الجهة غير موجودة"/><Empty action={<LinkButton href="/organizations.html" variant="primary">العودة إلى الجهات</LinkButton>}/></>;
   const rec=workspace.applications?.[String(id)]||{status:d['حالة التقديم']||'غير موثق في ملف المتابعة',owner:'',date:'',reference:''};
   const routeKind=donorRouteKind(d),windowFieldLabel=routeKind==='grant'?'نافذة التقديم':routeKind==='partnership'?'استقبال مقترحات الشراكة':routeKind==='incubator'?'دورة التسجيل والقبول':'توافر التمويل المسترد',windowFieldValue=routeKind==='partnership'?(d['دورة التقديم']||donorRouteNote(d)):`${windowStatusLabel(donorWindowStatus(d))} · ${d['دورة التقديم']||donorRouteNote(d)}`;
   const saveApplication=async e=>{e.preventDefault();setAppMessage(null);try{await mutate(`/api/applications/${id}`,'PUT',Object.fromEntries(new FormData(e.currentTarget).entries()));await reloadWorkspace();setAppMessage({tone:'green',text:'حُفظت حالة الطلب.'});}catch(error){setAppMessage({tone:'red',text:error.message});}};
