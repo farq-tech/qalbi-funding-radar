@@ -763,3 +763,6 @@
 :root .card>.clean-list:last-child{margin-bottom:18px}
 /* التقارير on desktop: the two cards in each row of the grid end at the same line instead of ragged bottoms (the grid is used on this page only). */
 @media(min-width:841px){:root .dashboard-grid{align-items:stretch}}
+/* Desktop hover: text links and text toggles («التفاصيل»، «عرض 7 أخرى»، «متابعات أخرى») gave no sign under the mouse; underline them like a link, and «المزيد» in the tabs answers like the tabs beside it. */
+@media(hover:hover){:root .inline-link:hover,:root .text-link:hover,:root .q-more:hover,:root .q-disclosure:not(.dir-sec)>summary:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}}
+.tabs-more summary:hover{border-color:#cfe0dc;color:var(--teal)}
