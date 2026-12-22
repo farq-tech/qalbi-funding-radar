@@ -82,8 +82,9 @@
 :root .q-disclosure,:root .q-detail-sec .application-guide{margin:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
 :root .q-disclosure>summary,:root .q-detail-sec .application-guide>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 0;color:var(--teal);font-size:14px;font-weight:700;cursor:pointer;list-style:none}
 :root .q-disclosure>summary::-webkit-details-marker,:root .q-detail-sec .application-guide>summary::-webkit-details-marker{display:none}
-:root .q-disclosure>summary::after,:root .q-detail-sec .application-guide>summary::after{content:'';flex:none;width:8px;height:8px;margin-inline-end:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
-:root .q-disclosure[open]>summary::after,:root .q-detail-sec .application-guide[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+:root .q-disclosure>summary::after,:root .application-guide>summary::after{content:'';flex:none;width:8px;height:8px;margin-inline-end:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+:root .q-disclosure[open]>summary::after,:root .application-guide[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+:root .application-guide>summary span{margin-inline-start:auto}
 :root .q-detail-sec .application-guide>summary span{margin-inline-start:auto;font-size:14px;font-weight:500;color:var(--muted)}
 :root .q-detail-sec .application-guide ol{grid-template-columns:1fr;gap:0;margin:0 0 8px}
 :root .q-detail-sec .application-guide li{padding:10px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
