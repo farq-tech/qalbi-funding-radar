@@ -143,3 +143,22 @@ test('a document reminder counts days and funders in correct Arabic', () => {
   assert.deepEqual([1, 2, 5, 12].map(n => say(7, n).body.split(' عند')[0]), ['تطلبها جهة واحدة', 'تطلبها جهتان', 'تطلبها 5 جهات', 'تطلبها 12 جهة']);
   assert.ok(say(7, 0).body.startsWith('جدّدها'));
 });
+
+test('an overdue task (a permit to renew) is a step today, not a «non-urgent» follow-up', () => {
+  const tasks = [
+    { id: 't1', title: 'تجديد تصريح التبرع', dueDate: '2026-12-14', status: 'جديدة' },
+    { id: 't2', title: 'مهمة منجزة', dueDate: '2026-12-01', status: 'مكتملة' },
+    { id: 't3', title: 'مهمة قادمة', dueDate: '2027-01-30', status: 'جديدة' },
+  ];
+  const steps = focus.todaySteps({ tasks, today: '2026-12-24' });
+  assert.deepEqual(steps.map(s => s.title), ['تجديد تصريح التبرع']);
+  assert.equal(steps[0].kind, 'task');
+  assert.match(steps[0].why, /متأخرة 10 أيام · بلا مسؤول/);
+});
+
+test('shortlist: best fit first, without conflicts, out-of-region funders or ones we already applied to', () => {
+  const f = (id, score, extra = {}) => ({ id, name: `جهة ${id}`, fit: { level: 'medium', score, reasons: ['تدعم الصحة'], label: 'ملاءمة متوسطة' }, standing: { key: 'apply', label: 'يمكن التقديم الآن' }, ...extra });
+  const list = focus.shortlist([f(1, 30), f(2, 50), f(3, 90, { scope: { excludesRiyadh: true } }), f(4, 80, { fit: { level: 'low', score: 80 } }), f(5, 60)], [{ funder: 'جهة 5' }]);
+  assert.deepEqual(list.map(x => x.id), [2, 1]);
+  assert.equal(list[0].why, 'تدعم الصحة');
+});

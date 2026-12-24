@@ -456,7 +456,7 @@
   /* The two main filters each sit on one line: a short label, then the chips that scroll sideways. */
   :root .page-orgs .dir-filter-group.is-lead { display: flex; align-items: center; gap: 8px; }
   :root .page-orgs .dir-filter-group.is-lead > span { flex: none; max-width: 4.6em; font-size:14px; line-height: 1.3; }
-  :root .page-orgs .dir-filter-group.is-lead .q-filter-chip { min-height: 40px; padding: 0 13px; font-size:14px; }
+  :root .page-orgs .dir-filter-group.is-lead .q-filter-chip { min-height: 44px; padding: 0 13px; font-size:14px; }
   .page-orgs .page-content { gap: 12px; }
 }
 @media (max-width: 840px) {
@@ -766,3 +766,6 @@
 /* Desktop hover: text links and text toggles («التفاصيل»، «عرض 7 أخرى»، «متابعات أخرى») gave no sign under the mouse; underline them like a link, and «المزيد» in the tabs answers like the tabs beside it. */
 @media(hover:hover){:root .inline-link:hover,:root .text-link:hover,:root .q-more:hover,:root .q-disclosure:not(.dir-sec)>summary:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}}
 .tabs-more summary:hover{border-color:#cfe0dc;color:var(--teal)}
+
+/* Phone: the funders list starts on the first screen; fit and standing chips open with «تصفية» like the rest. */
+@media (max-width: 640px) { :root .page-orgs .dir-filter-group.is-lead.is-folded { display: none; } }

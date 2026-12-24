@@ -411,7 +411,7 @@ async function focusData(db) {
   const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,today});
   const matches=focus.caseMatches({cases,funders});
   const cal=focus.calendar({donors,db,monitored,funders,alerts,cases,today});
-  const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,today});
+  const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,tasks:db.tasks||[],today});
   const pipe=focus.pipeline(apps);
   const [sourceHealth,changes]=await Promise.all([monitor.getSourceHealth().catch(()=>({sources:[]})),monitor.getChanges().catch(()=>[])]);
   const PREPARING=new Set(['قيد التجهيز','تم التحقق']);
@@ -422,7 +422,7 @@ async function focusData(db) {
   const attention=focus.attention({sources:sourceHealth.sources||[],changes,qalbi:qalbiLink.statusView(db),prepared,today});
   return {today,attention,steps,monthly:focus.monthlyLine({apps,gifts:db.gifts||[],needs:db.needs||[],today}),pipeline:pipe,calendar:cal,matches,alerts,
     counts:{apply:view.summary.standing.counts.apply||0,unverifiedApply:view.summary.standing.unverifiedCounts?.apply||0,fitHigh:view.summary.fit.high||0,cases:cases.length,applications:apps.length},
-    review:focus.reviewQueue(funders),monitorHealth:view.summary.monitorHealth,conflicts:view.summary.conflicts};
+    shortlist:focus.shortlist(funders,apps),review:focus.reviewQueue(funders),monitorHealth:view.summary.monitorHealth,conflicts:view.summary.conflicts};
 }
 async function directoryView(db) {
   const donors=await allDonorsWithUpdates(db);
@@ -440,6 +440,8 @@ async function directoryView(db) {
     fundersOut[donor.id].standing=standing.funderStanding({donor,study:entry?.study||null,monitorStatus:fundersOut[donor.id].monitor?.status,today:core.riyadhDate(),openVisible:true});
     const scope=funderCheck.geoScope(records,entry?.study||null);
     fundersOut[donor.id].scope=scope;
+    // A funder whose scope leaves Riyadh out is not «يمكن التقديم الآن» for Qalbi, whatever its portal says.
+    if(scope.excludesRiyadh&&fundersOut[donor.id].standing.key==='apply')fundersOut[donor.id].standing={...fundersOut[donor.id].standing,key:'closed',label:'لا تشمل الرياض',reason:`${scope.label}؛ بابها مفتوح لغيرنا`,next:'لا تقدّم إلا إن أكدت الجهة أنها تقبل جمعية في الرياض'};
     const gate=funderCheck.conditions(entry?.study||null,{scope});
     fundersOut[donor.id].check={...gate,conflicts:funderCheck.conflicts(records,entry?.study||null)};
     // Shown either way; «غير متحقق» until a named team member approves it (never counted, never «ملاءمة عالية»).
@@ -452,6 +454,8 @@ async function directoryView(db) {
   for(const donor of donors){
     const f=fundersOut[donor.id],k=kitById.get(String(donor.id));
     f.fit=focus.fitOf({study:f.study||null,standing:f.standing,donor,kit:k,review:db.fitReviews?.[String(donor.id)]||null,gate:{...f.check,verified:f.verification.verified}});
+    // Outside our region: last in «الأنسب لقلبي أولًا» and never above «ضعيفة» unless the team decided otherwise.
+    if(f.scope?.excludesRiyadh&&!f.fit.review)f.fit={...f.fit,level:'low',label:'ملاءمة ضعيفة · لا تشمل الرياض',score:Math.min(f.fit.score,0)-50,cautions:[...(f.fit.cautions||[]),f.scope.label]};
     f.missingLabels=(k?.missing||[]).map(id=>kindLabel.get(id)||id);f.kitKnown=Boolean(k?.kinds?.length);
   }
   // «بابها مفتوح» and every other standing count include verified funders only; unverified ones are counted apart.
@@ -1700,6 +1704,9 @@ async function createOpportunityTask(opportunity) {
   const fit=monitor.enrichQalbiFit(opportunity);
   if((fit.fitPriority??9)>2)return null;
   const day=core.riyadhDate();
+  // Judge the opportunity as the page shows it (official calendars close grants the raw page still lists).
+  const shown=(await monitor.getOpportunities().catch(()=>[])).find(item=>String(item.id)===String(opportunity.id));
+  if(shown?.windowStatus==='مغلق')return null;
   if(opportunity.summary||opportunity.windowStatus==='مغلق'||(/^\d{4}-\d{2}-\d{2}$/.test(String(opportunity.deadline||''))&&opportunity.deadline<day))return null;
   return mutateDb(db=>{
     if(db.tasks.some(task=>task.relatedType==='فرصة مرصودة'&&String(task.relatedId)===String(opportunity.id)))return null;
@@ -1707,6 +1714,20 @@ async function createOpportunityTask(opportunity) {
     const now=new Date().toISOString();
     const task={id:crypto.randomUUID(),title:`تحقق من فرصة: ${String(opportunity.title||'').slice(0,140)}`,relatedType:'فرصة مرصودة',relatedId:String(opportunity.id),dueDate:addDays(day,3),owner:'',status:'جديدة',notes:`أنشأها المرصد آليًا (${fit.fitCategory}). افتح المصدر الرسمي وتحقق من النافذة والأهلية وشرط التسجيل المسبق.`,source:'monitor',createdAt:now,updatedAt:now};
     db.tasks.unshift(task);ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
+  });
+}
+// An automatic «تحقق من فرصة» nobody has touched is closed by itself once the opportunity closes: nothing left to check.
+async function closeStaleOpportunityTasks() {
+  const closed=new Set((await monitor.getOpportunities().catch(()=>[])).filter(item=>item.windowStatus==='مغلق').map(item=>String(item.id)));
+  if(!closed.size)return 0;
+  return mutateDb(db=>{
+    const now=new Date().toISOString();let n=0;
+    for(const task of db.tasks||[]){
+      if(task.source!=='monitor'||task.relatedType!=='فرصة مرصودة'||task.status!=='جديدة'||String(task.owner||'').trim()||!closed.has(String(task.relatedId)))continue;
+      Object.assign(task,{status:'مكتملة',completedAt:now,updatedAt:now,notes:`${task.notes||''}\nأُغلقت آليًا: الفرصة مغلقة الآن.`.trim()});n++;
+    }
+    if(n)ws.addActivity(db,{type:'task',id:'auto-close',action:'update',summary:`إغلاق ${n} من مهام التحقق الآلية لفرص مغلقة`});
+    return n;
   });
 }
 async function ensurePermitTask() {
@@ -1814,6 +1835,8 @@ async function main() {
   configurePush();
   registerMonitorHandlers();
   startDeadlineReminders();
+  closeStaleOpportunityTasks().catch(error=>log.error('auto_task_close_failed',{error}));
+  setInterval(()=>closeStaleOpportunityTasks().catch(error=>log.error('auto_task_close_failed',{error})),6*3600_000).unref();
   startConsistencyChecks();
   if(qalbiSync.start())log.info('qalbi_link',{on:true});
   const server=createAppServer();
