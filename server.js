@@ -842,7 +842,9 @@ async function api(req,res,pathName) {
   if(fitMatch&&(req.method==='PUT'||req.method==='DELETE')){
     const donorId=idOf(fitMatch[1]),body=req.method==='PUT'?await bodyJson(req):{};
     if(!donorId)return json(res,404,{error:'الجهة غير موجودة.'});
-    const level=text(body.level,10),by=text(body.by,100),note=text(body.note,500);
+    // Signed in through Qalbi: the decision carries the person's own name, not one typed on the device.
+    const actor=ws.actorStore.getStore();
+    const level=text(body.level,10),by=actor?.via==='qalbi'&&actor.name?text(actor.name,100):text(body.by,100),note=text(body.note,500);
     if(req.method==='PUT'&&!focus.REVIEW_LEVELS.includes(level))return json(res,400,{error:'اختر مستوى الملاءمة.'});
     const saved=await mutateDb(async db=>{
       const donor=(await allDonorsWithUpdates(db)).find(item=>Number(item.id)===donorId);if(!donor)return null;
@@ -1651,7 +1653,7 @@ async function handler(req,res) {
     const started=Date.now(),session=mode==='open'?null:sessionFor(req),role=session?.role||(mode==='open'||openWithoutSession(pathname)?'admin':'viewer');
     const refused=roleRefusal(role,req.method,pathname);
     if(refused){log.warn('role_refused',{role,method:req.method,path:pathname});return json(res,403,{error:refused,role});}
-    try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role,signedIn:Boolean(session)},()=>api(req,res,pathname)); }
+    try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role,signedIn:Boolean(session),via:session?.via||''},()=>api(req,res,pathname)); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
     if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
