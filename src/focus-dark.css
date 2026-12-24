@@ -57,3 +57,16 @@
 @media (prefers-color-scheme: dark) {
   :root .page-footer span strong{color:#7FD6CB}
 }
+
+/* Dark: one colour per meaning, the save toast, the welcome. */
+@media (prefers-color-scheme: dark){
+  :root .standing-line.standing-apply b{background:rgba(95,211,158,.14);color:#7FE0B3}
+  :root .standing-line.standing-contact b,:root .standing-line.standing-nosite b,:root .standing-line.standing-closed b{background:rgba(255,255,255,.07);color:#C9D4D2}
+  :root .dir-card.is-closed,:root .dir-card.is-contact,:root .dir-card.is-nosite{border-inline-start-color:rgba(255,255,255,.12)}
+  :root .dir-card.is-apply{border-inline-start-color:#5FD39E}
+  .fit-badge.fit-medium{background:rgba(127,200,189,.12);color:#9ED9CF}
+  .dir-next-inline{color:#E6EEEC}
+  .save-toast{background:#E6EEEC;color:#10201F}
+  .welcome-step svg{color:#7FC8BD}
+  :root .empty-state strong{color:#E6EEEC}
+}

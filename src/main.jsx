@@ -169,7 +169,8 @@ const API_CACHE=new Map(),API_CACHE_MS=30_000,API_NO_CACHE=new Set(['/api/auth/s
 function clearApiCache(){API_CACHE.clear();}
 async function api(url, options={}) {
   const method=(options.method||'GET').toUpperCase();
-  if(method!=='GET'){clearApiCache();return apiFetch(url,options);}
+  // Every save the team makes ends in one short «حُفظ» at the bottom of the screen; sign-in and alerts set-up do not.
+  if(method!=='GET'){clearApiCache();return apiFetch(url,options).then(value=>{if(!/^\/api\/(auth|push|metrics|timing)/.test(String(url)))window.dispatchEvent(new CustomEvent('radar-saved'));return value;});}
   if(options.fresh||API_NO_CACHE.has(String(url).split('?')[0]))return apiFetch(url,options);
   const hit=API_CACHE.get(url);
   if(hit&&Date.now()-hit.at<API_CACHE_MS)return hit.promise;
@@ -415,6 +416,11 @@ function StandingBoard({title,subtitle,buckets,note}) {
 }
 function FigureLink({value,label,href,note,title}) { return <a className={`q-figure is-action${isZero(value)?' is-zero':''}${isWord(value)?' is-text':''}`} href={href} title={title||label}><b><CountUp value={value}/></b><span>{label}</span>{note&&<small>{note}</small>}</a>; }
 // The app's empty states: an outline heart waiting to be filled, a short line, and the next step when there is one.
+function SaveToast(){
+  const [on,setOn]=useState(false);
+  useEffect(()=>{let t;const show=()=>{setOn(true);clearTimeout(t);t=setTimeout(()=>setOn(false),2200);};window.addEventListener('radar-saved',show);return()=>{window.removeEventListener('radar-saved',show);clearTimeout(t);};},[]);
+  return <div className={`save-toast${on?' is-on':''}`} role="status" aria-live="polite">{on?'حُفظ ✓':''}</div>;
+}
 function Empty({title,children,action}) { return <div className="empty-state"><svg className="empty-heart" width="38" height="36" viewBox="0 0 100 96" aria-hidden="true"><path d={HEART_PATH} fill="none" stroke="currentColor" strokeWidth="6" strokeLinejoin="round"/></svg><div>{title&&<strong>{title}</strong>}{children}</div>{action}</div>; }
 function SearchBox({value,onChange,placeholder='ابحث في هذه الصفحة',onSubmit}) { return <label className="search-box"><Icon name="search" size={18}/><input value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&onSubmit)onSubmit();}} placeholder={placeholder} aria-label={placeholder}/>{value&&<button type="button" onClick={()=>onChange('')} aria-label="مسح البحث"><Icon name="close" size={15}/></button>}</label>; }
 function LinkButton({href,children,variant='secondary'}) { return <a href={href} className={`button ${variant}`}>{children}</a>; }
@@ -613,7 +619,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
       <header className="topbar"><div className="breadcrumbs"><span>مرصد الفرص</span><span aria-hidden="true">/</span><strong>{title}</strong></div><div className="topbar-tools"><span id="desktop-push-slot" className="push-slot desktop-push-slot"/>{page!=='orgs'&&<SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/>}</div></header>
       <div className="mobile-header"><a href="/index.html" className="mobile-brand"><span className="logo-tile"><img src="/logo.jpg" alt="شعار جمعية رعاية مرضى القلب (قلبي)"/></span><span className="brand-text"><strong>قلبي</strong><small>{title}</small></span></a>{page!=='orgs'&&<button type="button" className="mobile-search-toggle" aria-label={searchOpen?'إغلاق البحث':'البحث عن جهة'} aria-expanded={searchOpen} onClick={()=>setSearchOpen(value=>!value)}><Icon name={searchOpen?'close':'search'} size={20}/></button>}<span id="mobile-push-slot" className="push-slot mobile-push-slot"/>{signedIn&&<button type="button" className="mobile-account" onClick={()=>setMoreOpen(true)} aria-label="الحساب"><span className="avatar">{auth.name?auth.name.trim().charAt(0):'ق'}</span></button>}<div ref={searchRef} className={`mobile-search${searchOpen?' is-open':''}`}><SearchBox value={search} onChange={onSearch} onSubmit={submitSearch} placeholder="ابحث عن جهة أو مجال دعم"/></div></div>
       {(tabs.length>1||moreTabs.length>0)&&<nav className="section-tabs" aria-label={`صفحات ${current.label}`}><div ref={tabsRef} className="section-tabs-row">{tabs.map(([id,href,label,icon])=><a key={id} href={href} className={page===id?'active':''} aria-current={page===id?'page':undefined}><Icon name={icon} size={16}/><span>{tabLabel(id,label)}</span></a>)}{moreTabs.length>0&&<details className="tabs-more" onToggle={showMoreTabs}><summary>المزيد</summary><div className="tabs-more-menu">{moreTabs.map(([id,href,label,icon])=><a key={id} href={href}><Icon name={icon} size={15}/><span>{tabLabel(id,label)}</span></a>)}</div></details>}</div></nav>}
-      <div id="page-content" className="page-content" tabIndex={-1}>{children}<footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
+      <div id="page-content" className="page-content" tabIndex={-1}>{children}<SaveToast/><footer className="page-footer"><span lang="en" dir="ltr">Made by <strong>Farq</strong> Technology</span></footer></div>
     </main>
     <nav className="mobile-nav" aria-label="التنقل الرئيسي">
       {SECTIONS.map(section=>{const first=routeOf(section.pages[0]);return <a key={section.id} href={first[1]} className={section.id===current.id?'active':''} aria-current={section.id===current.id?'page':undefined}><Icon name={section.icon} size={20}/><span>{section.label}</span></a>;})}
@@ -901,17 +907,16 @@ function FunderCard({row,dir,workspace,onSaved}){
     <header className="org-main dir-head">
       <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
       {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
-      {(info?.standing||info?.verification)&&<p className={`standing-line standing-${info.standing?.key}`}>{info.standing&&<b>{info.standing.label}</b>}{info.verification&&!info.verification.verified&&<UnverifiedTag reasons={info.verification.reasons}/>}</p>}
+      {/* One line: where it stands, then what to do. The why and the sources are under «التفاصيل». */}
+      {(info?.standing||info?.verification)&&<p className={`standing-line standing-${info.standing?.key}`}>{info.standing&&<b>{info.standing.label}</b>}{(next||info?.standing?.next)&&<span className="dir-next-inline">{next||info.standing.next}</span>}{info.verification&&!info.verification.verified&&<UnverifiedTag reasons={info.verification.reasons}/>}</p>}
       {info?.check?.conflicts?.length>0&&<p className="check-conflict" role="note"><Icon name="bell" size={14}/> تعارض بين الدليل والموقع الرسمي: {info.check.conflicts[0]}. خارج الترشيح حتى يحسمه الفريق.</p>}
-      {info?.scope?.excludesRiyadh&&scopeLine}
     </header>
-    {primary&&<a className={`button ${sk==='closed'?'':'primary '}dir-primary`} href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
+    {primary&&<a className="button dir-primary" href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
     <details className="q-disclosure org-more"><summary>التفاصيل</summary>
       <div className="dir-about">
-        {next&&<p className="dir-next"><span><b>الخطوة التالية:</b> {next}</span></p>}
         {info?.standing&&<p className="dir-note">{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</p>}
         {info?.verification&&!info.verification.verified&&<UnverifiedWhy reasons={info.verification.reasons}/>}
-        {!info?.scope?.excludesRiyadh&&scopeLine}
+        {scopeLine}
         {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
   {what&&<ClampText className="dir-what"><b>{what[0]}:</b> {what[1]}</ClampText>}
         {what&&<p className="fact-source">{st&&stated(st.fundsWhat)?<>المصدر: {(st.basisUrl||st.sources?.[0]||st.officialSite)?<a href={st.basisUrl||st.sources?.[0]||st.officialSite} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={11}/></a>:'الموقع الرسمي'}{st.checkedAt?` · فُحص ${formatDate(st.checkedAt)}`:' · تاريخ الفحص غير مسجل'}{st.checkStatus==='failed'?' · تعذّر الفحص الأخير':''}</>:<>المصدر: دليل الجهات المانحة (غير متحقق من الموقع الرسمي)</>}</p>}
@@ -1097,7 +1102,7 @@ function Organizations({data,workspace,mutate,reloadDonors,reloadWorkspace}) {
   const onSaved=async()=>{await Promise.all([reloadDonors(),reloadDirectory(),reloadWorkspace?.()]);};
   const clearAll=()=>{setQuery('');setView('');setType('');setRegion('');setVerification('');setStandingKey('');setFitLevel('');};
   const monitoredCount=rows.filter(row=>row.info?.monitor?.status==='monitored').length;
-  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<div className="action-group"><Button variant="primary" onClick={()=>setImportOpen(true)}><Icon name="document" size={17}/> استيراد<span className="wide-only"> دليل الجهات</span></Button><Button onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة<span className="wide-only"> دعم</span></Button></div>}/>
+  return <><PageTitle title="جهات الدعم" description="الجهات ومجالات الدعم وروابط التقديم والمتطلبات." action={<div className="action-group"><Button onClick={()=>setImportOpen(true)}><Icon name="document" size={17}/> استيراد<span className="wide-only"> دليل الجهات</span></Button><Button onClick={()=>{setNewError('');setNewOpen(true);}}><Icon name="plus" size={17}/> إضافة جهة<span className="wide-only"> دعم</span></Button></div>}/>
     {dirError&&<Notice tone="red">تعذر تحميل بيانات الدليل: {dirError}</Notice>}
     {s&&s.records>0&&<details className="q-howto"><summary><span>الدليل ودراسة المواقع والرصد الآلي</span><b>عن البيانات</b></summary><p className="q-count-line dir-monitor-line">من الدليل {countLabel(s.funders,'جهة')}، كلها «ملائمة» · الرصد الآلي يتابع {countLabel(s.monitoredSites,'موقع',true)} ({formatNumber(s.monitoredByTier.health)} كل دورة، {formatNumber(s.monitoredByTier.weekly)} أسبوعيًا، بحد {countLabel(dir.batch,'موقع',true)} في الجولة) · بلا موقع {formatNumber(s.noSite+s.socialOnly)}{s.needsFix?` · روابط تحتاج تصحيحًا ${formatNumber(s.needsFix)}`:''}{s.study?.funders?` · دراسة الموقع الرسمي لـ${countLabel(s.study.funders,'جهة',true)} (يدعم الصحة ${formatNumber(s.study.health)}، بوابة تقديم ${formatNumber(s.study.portal)}، نافذة مفتوحة ${formatNumber(s.study.openNow)})`:''} · الرصد الآلي لـ${countLabel(monitoredCount,'جهة',true)}</p></details>}
     <section className="opp-list-section" aria-label="البحث والتصفية">
@@ -2011,7 +2016,7 @@ function OrganizationDetail({data,workspace,mutate,reloadWorkspace,reloadDonors}
   const windows=['نعم','موسمي','لا','غير محدد'];
   return <><PageTitle title={d['الجهة']} description={`${d['المدينة']} · أولوية ${d['الأولوية']}`} action={<div className="action-group">{started?<LinkButton href="/applications.html" variant="primary">الطلب في المسار</LinkButton>:<Button variant="primary" onClick={startApplication}>ابدأ طلبًا</Button>}<Button onClick={()=>{setEditError('');setEditOpen(true);}}>تحديث بيانات الجهة</Button><LinkButton href="/organizations.html">كل الجهات</LinkButton></div>}/>{standingInfo&&<p className={`standing-line standing-${standingInfo.key}`}><b>{standingInfo.label}</b><span>{standingInfo.reason} · {standingInfo.source}{standingInfo.checkedAt?` ${formatDate(standingInfo.checkedAt)}`:''} · {standingInfo.next}</span></p>}<Notice tone={hasFreshDonorVerification(d)?'green':'muted'}>مصدر الملف: {d['المصدر/التحقق']||'غير مسجل'}{d['آخر تحقق بواسطة الجمعية']?` · آخر تحقق للفريق: ${d['آخر تحقق بواسطة الجمعية']} في ${formatDate(d['آخر تحقق'])}.`:''}{d['آخر مراجعة مصدر']&&<> · {d['مراجعة المصدر بواسطة']||'مراجعة المصدر'} في {formatDate(d['آخر مراجعة مصدر'])}</>}</Notice>{d['ملاحظة التحقق']&&<Notice tone={hasFreshDonorVerification(d)?'green':'amber'}>ملاحظة المصدر: {d['ملاحظة التحقق']}{d['رابط مصدر التحقق']&&<> · <a href={d['رابط مصدر التحقق']} target="_blank" rel="noopener noreferrer">فتح المصدر <Icon name="external" size={13}/></a></>}</Notice>}
     <div className="org-layout"><div className="org-aside">
-    <Card title="روابط الجهة" description="آلية التقديم والرابط المسجل. تحقق من أن الرابط يفتح بوابة طلب فعلية قبل الإرسال."><div className="detail-link">{d['رابط التقديم']?<a className="button primary" href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer">فتح الرابط المسجل <Icon name="external" size={16}/></a>:<Tag tone="amber">رابط تقديم مباشر غير مسجل</Tag>}{d['رابط الموقع الرسمي']&&<a className="inline-link" href={d['رابط الموقع الرسمي']} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={14}/></a>}</div></Card>
+    <Card title="روابط الجهة" description="آلية التقديم والرابط المسجل. تحقق من أن الرابط يفتح بوابة طلب فعلية قبل الإرسال."><div className="detail-link">{d['رابط التقديم']?<a className="button" href={d['رابط التقديم']} target="_blank" rel="noopener noreferrer">فتح الرابط المسجل <Icon name="external" size={16}/></a>:<Tag tone="amber">رابط تقديم مباشر غير مسجل</Tag>}{d['رابط الموقع الرسمي']&&<a className="inline-link" href={d['رابط الموقع الرسمي']} target="_blank" rel="noopener noreferrer">الموقع الرسمي <Icon name="external" size={14}/></a>}</div></Card>
     <EligibilityCard donorId={id} refreshKey={JSON.stringify([d['حالة التسجيل لدى الجهة'],d.updatedAt])}/>
     <Card title="متطلبات الجهة" description="تحقق من الشروط مع الجهة قبل بدء الطلب." action={<Tag tone={hasFreshDonorVerification(d)?'green':'muted'}>{d['آخر تحقق بواسطة الجمعية']?`تحقق الفريق · ${formatDate(d['آخر تحقق'])}`:d['آخر مراجعة مصدر']?`مراجعة المصدر الرسمي · ${formatDate(d['آخر مراجعة مصدر'])}`:'من ملف المتابعة'}</Tag>}><ul className="clean-list">{String(d['أبرز المتطلبات']||'غير محددة في الملف').split(/[؛;]/).filter(Boolean).map((x,i)=><li key={i}>{x.trim()}</li>)}</ul></Card>
     </div><div className="org-body">
@@ -2111,7 +2116,7 @@ function ConsistencyCard(){
 }
 function FitReviewQueue({review,reload}){
   if(!review?.total)return null;
-  return <Card title={`احسم ملاءمة خمس جهات · باقي ${formatNumber(review.total)}`} description="افتح موقع الجهة، ثم احسم بضغطة. كل قرار يحسّن «ابدأ بهذه الجهات» وترشيح الحالات." action={<LinkButton href="/organizations.html?fit=unknown">كل القائمة</LinkButton>}>
+  return <Card id="fit-queue" title={`احسم ملاءمة خمس جهات · باقي ${formatNumber(review.total)}`} description="افتح موقع الجهة، ثم احسم بضغطة. كل قرار يحسّن «ابدأ بهذه الجهات» وترشيح الحالات." action={<LinkButton href="/organizations.html?fit=unknown">كل القائمة</LinkButton>}>
     <ul className="fit-queue">{review.items.slice(0,5).map(f=><li key={f.id}>
       <div className="fit-queue-copy"><a href={`/organization.html?id=${f.id}`}><strong>{f.name}</strong></a>{f.fundsWhat&&f.fundsWhat!=='غير معلن'&&<small>{f.fundsWhat}</small>}{f.site&&<a className="fit-queue-site" href={f.site} target="_blank" rel="noopener noreferrer">الموقع <Icon name="external" size={12}/></a>}</div>
       <FitDecision id={f.id} onSaved={reload} compact/>
@@ -2149,10 +2154,13 @@ function TodayFocus(props){
       </div>
       <div className="focus-hero-art" aria-hidden="true"><HeartArt level={Math.min(1,(c.applications||0)/10)} size={128}/></div>
       <nav className="focus-figures" aria-label="أرقام اليوم">
-        <a href="/organizations.html?standing=apply"><b className={isZero(c.apply)?'is-zero':undefined}><CountUp value={c.apply}/></b><em>بابها مفتوح الآن (متحقق منها){c.unverifiedApply?` · ${formatNumber(c.unverifiedApply)} غير متحقق`:''}</em></a>
-        <a href="/organizations.html?fit=high"><b className={isZero(c.fitHigh)?'is-zero':undefined}><CountUp value={c.fitHigh}/></b><em>ملاءمتها عالية لقلبي</em></a>
-        <a href="/applications.html"><b className={isZero(c.applications)?'is-zero':undefined}><CountUp value={c.applications}/></b><em>طلبات في المسار</em></a>
-        <a href="/needs.html#qalbi-cases"><b className={isZero(c.cases)?'is-zero':undefined}><CountUp value={c.cases}/></b><em>حالات تنتظر دعمًا</em></a>
+        {/* A zero says what to do about it, so the first screen never reads as four empty boxes. */}
+        {[
+          [c.apply,'/organizations.html?standing=apply',`بابها مفتوح الآن (متحقق منها)${c.unverifiedApply?` · ${formatNumber(c.unverifiedApply)} غير متحقق`:''}`,c.unverifiedApply?'لا جهة متحقق منها مفتوحة · راجع غير المتحقق':'لا جهة مفتوحة الآن · يتابعها الرصد'],
+          [c.fitHigh,'/index.html#fit-queue','ملاءمتها عالية لقلبي','لم تُحسم ملاءمة بعد · احسم خمسًا اليوم'],
+          [c.applications,'/applications.html','طلبات في المسار','لا طلبات بعد · ابدأ أول طلب'],
+          [c.cases,'/needs.html#qalbi-cases','حالات تنتظر دعمًا','لا حالات مربوطة من قلبي'],
+        ].map(([n,href,label,zero])=><a key={href} href={href}><b className={isZero(n)?'is-zero':undefined}><CountUp value={n}/></b><em>{isZero(n)?zero:label}</em></a>)}
       </nav>
     </section>
     {focus.conflicts>0&&<Notice tone="amber"><strong>{formatNumber(focus.conflicts)} {focus.conflicts===1?'جهة يتعارض':'جهات يتعارض'} فيها الدليل مع الموقع الرسمي.</strong> لا تدخل الترشيح حتى يحسمها الفريق. <a href="/checks.html?view=conflicts">راجع التعارضات</a></Notice>}
@@ -2166,24 +2174,22 @@ function TodayFocus(props){
     </section>
     {focus.shortlist?.length>0&&<section className="focus-steps focus-shortlist" aria-labelledby="shortlist-title">
       <div className="q-sec-head"><div><h2 id="shortlist-title">ابدأ بهذه الجهات</h2><p>الأنسب لقلبي ممن لم نقدّم لها بعد، ولماذا.</p></div><LinkButton href="/organizations.html">كل الجهات</LinkButton></div>
-      <ol className="step-list">{focus.shortlist.map((f,i)=><li key={f.id} className={`step-card tone-${f.fit==='high'?'teal':'amber'} is-row`}>
+      <ol className="step-list">{focus.shortlist.map((f,i)=><li key={f.id} className="step-card tone-teal is-row">
         <span className="step-num" aria-hidden="true">{i+1}</span>
         <div className="step-copy"><span className="step-kind">{f.fitLabel}</span><strong>{f.name}</strong><small>{[f.why,f.standing].filter(Boolean).join(' · ')}</small></div>
         <div className="step-actions"><a className="button secondary step-go" href={`/organization.html?id=${f.id}`}>{f.next||'افتح الجهة'}</a></div>
       </li>)}</ol>
     </section>}
-    <div className="focus-grid">
+    <FitReviewQueue review={focus.review} reload={reload}/>
+    <details className="q-disclosure focus-more"><summary>المزيد: القادم خلال أسبوعين، مسار الطلبات، التصاريح، مصادر الرصد، استكمال البيانات</summary><div className="focus-more-body"><div className="focus-grid">
       <Card title="القادم خلال أسبوعين" action={<LinkButton href="/calendar.html">التقويم كاملًا</LinkButton>}>
         {soon.length?<div className="event-list">{soon.map(e=><EventRow key={`${e.date}-${e.kind}-${e.title}`} e={e}/>)}</div>:<Empty title="لا مواعيد خلال أسبوعين">تأتي المواعيد من الطلبات والمهام والوثائق المسجلة.</Empty>}
       </Card>
       <Card title="مسار الطلبات" action={<LinkButton href="/applications.html">فتح المسار</LinkButton>}>
-        {focus.pipeline.columns.some(c=>c.items.length)?<MiniPipeline pipeline={focus.pipeline}/>:<Empty title="لا توجد طلبات نشطة">افتح جهة واضغط «ابدأ طلبًا»، أو ابدأ من «ابدأ بهذه الجهات» أعلاه.</Empty>}
+        {focus.pipeline.columns.some(c=>c.items.length)?<MiniPipeline pipeline={focus.pipeline}/>:<Empty title="لا توجد طلبات نشطة" action={<LinkButton href="/index.html#shortlist-title">اختر جهة وابدأ</LinkButton>}>افتح جهة واضغط «ابدأ طلبًا».</Empty>}
         {focus.pipeline.totals.requested>0&&<p className="q-card-line money-line"><span>المطلوب <b>{riyal(focus.pipeline.totals.requested)}</b></span><span className="is-approved">المعتمد <b>{riyal(focus.pipeline.totals.approved)}</b></span><span className="is-received">المستلم <b>{riyal(focus.pipeline.totals.received)}</b></span></p>}
       </Card>
-    </div>
-    <FitReviewQueue review={focus.review} reload={reload}/>
-    <ConsistencyCard/>
-    <details className="q-disclosure focus-more"><summary>متابعات أخرى ليست عاجلة: {focus.review?.total?`جهات ملاءمتها غير محسومة (${formatNumber(focus.review.total)})، `:''}التصاريح، مصادر الرصد، المهام، استكمال البيانات</summary><div className="focus-more-body"><TodayDashboard {...props} embedded/></div></details>
+    </div><ConsistencyCard/><TodayDashboard {...props} embedded/></div></details>
   </>;
 }
 

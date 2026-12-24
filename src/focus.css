@@ -772,3 +772,34 @@
 
 /* First-visit welcome: one step at a time, the icon in the brand teal. */
 .welcome-step{display:grid;gap:10px;justify-items:start;padding:4px 0 12px}.welcome-step svg{color:var(--teal)}.welcome-step h3{margin:0;font-size:20px}.welcome-step p{margin:0;font-size:17px;line-height:1.7}
+
+/* Funder card: the next step sits on the standing line, after a dot, in the body colour. */
+.dir-next-inline{color:var(--ink);font-weight:500}.dir-next-inline::before{content:'·';margin:0 6px;color:var(--muted)}
+
+/* One colour per meaning across the radar: green = you can act now, amber = soon, red = late or blocked,
+   grey = information. Where a funder stands is not a warning unless it is open to us. */
+:root .standing-line.standing-apply b{background:var(--green-bg);color:var(--green)}
+:root .standing-line.standing-contact b,:root .standing-line.standing-nosite b,:root .standing-line.standing-closed b{background:#F1F4F3;color:#4F6361}
+:root .dir-card.is-closed,:root .dir-card.is-contact,:root .dir-card.is-nosite{border-inline-start-color:var(--line)}
+:root .dir-card.is-apply{border-inline-start-color:var(--green)}
+.fit-badge.fit-medium{background:var(--mint);color:var(--teal-dark)}
+
+/* «حُفظ ✓» after every save: bottom centre, above the phone tab bar, gone after two seconds. */
+.save-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:30;background:var(--ink);color:#fff;border-radius:999px;padding:10px 20px;font-size:16px;font-weight:700;transition:opacity .2s,transform .2s}
+.save-toast.is-on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:840px){.save-toast{bottom:calc(92px + env(safe-area-inset-bottom))}}
+@media (prefers-reduced-motion:reduce){.save-toast{transition:none}}
+
+/* Reading size: body text 16 with roomier lines; labels and chips stay 14. */
+body{font-size:16px;line-height:1.7}
+:root .page-title p,:root .card-header p,:root .dir-card .dir-head p,:root .step-card p,:root .empty-state{font-size:16px}
+:root .org-list,:root .focus-steps{gap:14px}
+/* Empty state: the heart, one sentence, one button, centred. */
+:root .empty-state{display:grid;justify-items:center;gap:10px;padding:32px 18px}
+:root .empty-state strong{display:block;font-size:17px;color:var(--ink);margin-bottom:2px}
+
+/* Phone: the one action of a card spans the card, so the thumb finds it. */
+@media (max-width:840px){
+  :root .dir-card .dir-primary,:root .step-card .button{width:100%;min-height:48px}
+  :root .welcome-step h3{font-size:19px}
+}

@@ -299,6 +299,7 @@ body{background-image:radial-gradient(circle at 1px 1px,rgba(8,122,115,.15) 1.7p
 .attention-item a{background:hsl(168,20%,10%)}
 .reference-hint{color:var(--amber-ink,hsl(39,60%,88%))}
 .tabs-more summary:hover{border-color:hsl(166,20%,26%)}
+:root .standing-line.standing-contact b,:root .standing-line.standing-nosite b,:root .standing-line.standing-closed b{background:hsl(168,20%,14%);color:hsl(168,11%,74%)}
 :root .dir-card.is-apply{border-inline-start-color:#3FB8AC}
 :root .dir-card.is-closed{border-inline-start-color:#8A9896}
 :root .dir-card.is-contact{border-inline-start-color:#D9B776}
