@@ -408,7 +408,8 @@ async function focusData(db) {
   const funders=donors.map(d=>({id:d.id,name:d['الجهة'],...view.funders[d.id]}));
   const apps=focus.collectApplications({donors,db,monitored});
   const cases=(db.needs||[]).filter(n=>n.qalbi?.code&&n.qalbi.state==='active'&&n.qalbi.missing!==true);
-  const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,today});
+  const permits=((await monitor.getStatus().catch(()=>null))?.sources||[]).filter(item=>/^qalbi-permit-/.test(item.id));
+  const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,permits,today});
   const matches=focus.caseMatches({cases,funders});
   const cal=focus.calendar({donors,db,monitored,funders,alerts,cases,today});
   const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,tasks:db.tasks||[],today});
@@ -1734,7 +1735,9 @@ async function closeStaleOpportunityTasks() {
 }
 async function ensurePermitTask() {
   const status=await monitor.getStatus().catch(()=>null);
-  const permits=(status?.sources||[]).filter(item=>/^qalbi-permit-/.test(item.id)&&(/منته/.test(item.permitStatus||'')||/متأخر/.test(item.permitReportsStatus||'')));
+  // Expired, late reports, or ending within two months: renewal starts before the permit lapses, not after.
+  const soon=item=>/^20\d{2}-\d{2}-\d{2}$/.test(String(item.permitExpiryDate||''))&&item.permitExpiryDate<=addDays(core.riyadhDate(),focus.RENEW_DAYS);
+  const permits=(status?.sources||[]).filter(item=>/^qalbi-permit-/.test(item.id)&&(/منته/.test(item.permitStatus||'')||/متأخر/.test(item.permitReportsStatus||'')||soon(item)));
   if(!permits.length)return null;
   return mutateDb(db=>{
     const now=new Date().toISOString(),day=core.riyadhDate(),recent=addDays(day,-30);
@@ -1796,7 +1799,7 @@ async function dispatchDeadlineReminders() {
     // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).
     const focusNow=await focusData(db);
     for(const doc of focusNow.alerts){
-      if(![30,14,7,0].includes(doc.daysLeft))continue;
+      if(![60,30,14,7,0].includes(doc.daysLeft))continue;
       const key=`doc|${doc.id}|${doc.expiresAt}|${doc.daysLeft}`;if(db.pushEvents?.[key])continue;
       const sent=await deliverPush(focus.documentReminder(doc));
       if(sent)events.push(key);

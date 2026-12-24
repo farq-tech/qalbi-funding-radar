@@ -532,7 +532,7 @@ function App() {
     {auth?.role==='viewer'&&<p className="viewer-banner" role="note">حساب متابعة: ترى كل شيء ولا تغيّر شيئًا. التعديل من حساب موظف الرصد.</p>}
     <React.Fragment key={here}>
     {page==='operations'&&<Operations/>}
-    {page==='home'&&<TodayFocus {...contentProps}/>}
+    {page==='home'&&<><Welcome/><TodayFocus {...contentProps}/></>}
     {page==='calendar'&&<CalendarPage/>}
     {page==='orgs'&&<Organizations {...contentProps}/>}
     {page==='opportunities'&&<Opportunities {...contentProps}/>}
@@ -2117,6 +2117,23 @@ function FitReviewQueue({review,reload}){
       <FitDecision id={f.id} onSaved={reload} compact/>
     </li>)}</ul>
   </Card>;
+}
+// First visit on this device: three steps on where the work is. Dismissed once, never shown again here.
+const WELCOME_KEY='radar-welcome-v1';
+const WELCOME_STEPS=[
+  {icon:'home',title:'ابدأ يومك من «اليوم»',text:'أول ما تراه هو المتأخر والعاجل، ثم «ابدأ بهذه الجهات»: أنسب الجهات لقلبي ولماذا.'},
+  {icon:'building',title:'«الجهات»: من نطلب منه',text:'لكل جهة أين تقف الآن وما ينقصنا لها. احسم ملاءمتها بضغطة، ثم اضغط «ابدأ طلبًا» واربطه بالحالة.'},
+  {icon:'send',title:'«التقديمات»: حتى يصل المبلغ',text:'تابع كل طلب من التجهيز إلى القرار، ومهامك في «مهامي». سجّل المبلغ المعتمد والمستلم ليظهر في التقارير.'},
+];
+function Welcome(){
+  const [step,setStep]=useState(()=>{try{return localStorage.getItem(WELCOME_KEY)?-1:0;}catch{return -1;}});
+  if(step<0)return null;
+  const close=()=>{try{localStorage.setItem(WELCOME_KEY,new Date().toISOString());}catch{}setStep(-1);};
+  const s=WELCOME_STEPS[step],last=step===WELCOME_STEPS.length-1;
+  return <Modal title={`أهلًا بك في مرصد قلبي · ${step+1} من ${WELCOME_STEPS.length}`} onClose={close}>
+    <div className="welcome-step"><Icon name={s.icon} size={28}/><h3>{s.title}</h3><p>{s.text}</p></div>
+    <div className="modal-actions"><Button variant="primary" onClick={()=>last?close():setStep(step+1)}>{last?'ابدأ':'التالي'}</Button>{!last&&<Button onClick={close}>تخطَّ</Button>}</div>
+  </Modal>;
 }
 function TodayFocus(props){
   const [focus,reload,error]=useFocus();

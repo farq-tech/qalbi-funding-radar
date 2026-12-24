@@ -769,3 +769,6 @@
 
 /* Phone: the funders list starts on the first screen; fit and standing chips open with «تصفية» like the rest. */
 @media (max-width: 640px) { :root .page-orgs .dir-filter-group.is-lead.is-folded { display: none; } }
+
+/* First-visit welcome: one step at a time, the icon in the brand teal. */
+.welcome-step{display:grid;gap:10px;justify-items:start;padding:4px 0 12px}.welcome-step svg{color:var(--teal)}.welcome-step h3{margin:0;font-size:20px}.welcome-step p{margin:0;font-size:17px;line-height:1.7}

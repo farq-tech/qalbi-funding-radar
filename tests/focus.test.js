@@ -162,3 +162,14 @@ test('shortlist: best fit first, without conflicts, out-of-region funders or one
   assert.deepEqual(list.map(x => x.id), [2, 1]);
   assert.equal(list[0].why, 'تدعم الصحة');
 });
+
+test('renewal alerts: 60 days ahead, the donation permits included, and each becomes a step today', () => {
+  const documents = [{ id: 'd1', category: 'licence', displayName: 'شهادة التسجيل', expiresAt: '2027-02-15' }, { id: 'd2', category: 'audit', expiresAt: '2027-06-01' }];
+  const permits = [{ id: 'qalbi-permit-main', name: 'المركز الوطني · تصريح التبرعات الإلكتروني qalbi.sa', permitExpiryDate: '2026-06-30' }];
+  const alerts = focus.documentAlerts({ documents, permits, today: '2026-12-24' });
+  assert.deepEqual(alerts.map(a => [a.name, a.daysLeft]), [['تصريح التبرعات الإلكتروني qalbi.sa', -177], ['شهادة التسجيل', 53]]);
+  const steps = focus.todaySteps({ alerts, today: '2026-12-24' });
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].action, 'ابدأ التجديد');
+  assert.match(focus.documentReminder(alerts[0]).body, /المركز الوطني/);
+});
