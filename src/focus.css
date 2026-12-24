@@ -803,3 +803,13 @@ body{font-size:16px;line-height:1.7}
   :root .dir-card .dir-primary,:root .step-card .button{width:100%;min-height:48px}
   :root .welcome-step h3{font-size:19px}
 }
+
+/* Funder file: one column, the application first, the facts folded. */
+.org-flow{display:grid;gap:16px}.org-info-body{display:grid;gap:14px;padding-top:12px}
+.detail-form[data-before="1"] .after-submit{display:none}
+
+/* Today's head is seen every day: date and title on one line, no picture, the four figures stay. */
+:root .focus-hero{padding-block:18px 16px;min-height:0}
+:root .focus-hero .focus-hero-art{display:none}
+:root .focus-hero h1{font-size:24px;margin:0}
+:root .focus-hero-copy{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
