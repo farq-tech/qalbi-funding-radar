@@ -32,10 +32,10 @@ const routes = [
 // Four places to go; every older page lives under one of them as a tab.
 // `pages` are the tabs used every week; `more` are reached from «المزيد» so the tabs stay few.
 const SECTIONS = [
-  {id:'today',label:'اليوم',icon:'home',pages:['home','calendar'],more:[]},
-  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities'],more:['review','partners','sources'],extra:['organization']},
-  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','needs','requirements','tasks'],more:[],extra:['application-file']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['operations','director','reports'],more:['board','gifts','checks']},
+  {id:'today',label:'اليوم',icon:'home',pages:['home'],more:[],extra:['calendar']},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs','opportunities'],more:['partners','review','sources'],extra:['organization']},
+  {id:'apply',label:'التقديمات',icon:'send',pages:['applications','tasks','needs'],more:['requirements'],extra:['application-file']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','director'],more:['gifts','board','operations','checks']},
 ];
 // Pages reached from a link, not from the tabs.
 const EXTRA_PAGES = {organization:'تفاصيل الجهة','application-file':'ملف التقديم'};
