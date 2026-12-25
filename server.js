@@ -50,7 +50,7 @@ const LOGIN_ATTEMPT_TTL_MS = 15 * 60 * 1000;
 const LOGIN_ATTEMPT_LIMIT = 8;
 const LOGIN_ATTEMPT_MAX_ENTRIES = 10_000;
 const COOKIE = 'qalbi_session';
-const sessions = new Map();
+const sessions = require('./lib/sessions').createSessions({ store, ttlMs: SESSION_TTL_MS });
 const loginAttempts = new Map();
 const taskStatusValues = new Set(['جديدة','قيد العمل','مكتملة','مؤجلة']);
 const appStatusValues = new Set(['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','قيد المراجعة','مرفوض','مقبول']);
@@ -82,10 +82,7 @@ function cookieOptions(req,maxAge) {
 function sessionFor(req) {
   const value = String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);
   if (!value) return null;
-  const item=sessions.get(value);
-  if (!item || item.expiresAt<Date.now()) { sessions.delete(value); return null; }
-  item.expiresAt=Date.now()+SESSION_TTL_MS;
-  return item;
+  return sessions.get(value);
 }
 function sameOrigin(req) {
   const origin=req.headers.origin;
@@ -102,23 +99,38 @@ async function bodyJson(req, limit=1_000_000) {
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Object.assign(new Error('صيغة JSON غير صحيحة'),{status:400});
   return parsed;
 }
+// The funder directory and the team's own funders are large and rarely edited: they live in their own document, so
+// saving a task or an application writes the small workspace only. A part is written only when it changed.
+const DIRECTORY_KEYS=['funderDirectory','customDonors'];
+const SAVED=Symbol('saved');
+const splitDb=db=>{const directory={},rest={};for(const [k,v] of Object.entries(db))(DIRECTORY_KEYS.includes(k)?directory:rest)[k]=v;return {directory,workspace:rest};};
 async function readDb() {
-  const raw=await store().readRaw('workspace');
-  if(raw===null)return ws.emptyWorkspace();
-  try { return ws.withDefaults(JSON.parse(raw)); }
+  const [raw,dirRaw]=await Promise.all([store().readRaw('workspace'),store().readRaw('directory')]);
+  if(raw===null&&dirRaw===null)return ws.emptyWorkspace();
+  try {
+    const db=ws.withDefaults({...(raw===null?{}:JSON.parse(raw)),...(dirRaw===null?{}:JSON.parse(dirRaw))});
+    const parts=splitDb(db);
+    // Before the first split write the directory is still inside the workspace: both parts count as unsaved.
+    Object.defineProperty(db,SAVED,{value:{workspace:dirRaw===null?null:JSON.stringify(parts.workspace),directory:dirRaw===null?null:JSON.stringify(parts.directory)}});
+    return db;
+  }
   catch {
     log.error('workspace_unreadable',{store:store().kind});
     throw Object.assign(new Error('ملف بيانات العمل غير قابل للقراءة. لم يُعدَّل شيء؛ استعد آخر نسخة احتياطية سليمة.'),{status:503});
   }
 }
-async function writeDb(db) { await store().writeRaw('workspace',JSON.stringify(db,null,2)); }
+async function writeDb(db) {
+  const parts=splitDb(db),saved=db[SAVED]||{};
+  // The directory first: if the process stops between the two writes, the read above still merges a complete set.
+  for(const key of ['directory','workspace']){const text=JSON.stringify(parts[key]);if(text!==saved[key])await store().writeRaw(key,store().kind==='file'?JSON.stringify(parts[key],null,2):text);}
+}
 /**
  * Upgrades the stored workspace to the current schema once at start-up.
  * A full backup is taken first; nothing is deleted (invalid values go to _invalid).
  */
 async function migrateStoredWorkspace() {
   let raw;
-  try { const text=await store().readRaw('workspace'); if(text===null)return {migrated:false,reason:'no-workspace'}; raw=JSON.parse(text); }
+  try { const [text,dirText]=await Promise.all([store().readRaw('workspace'),store().readRaw('directory')]); if(text===null)return {migrated:false,reason:'no-workspace'}; raw={...JSON.parse(text),...(dirText===null?{}:JSON.parse(dirText))}; }
   catch(error) { log.error('workspace_migration_skipped',{reason:'unreadable',error}); return {migrated:false,reason:'unreadable'}; }
   const {db,changed,notes}=ws.migrateWorkspace(raw);
   if(!changed)return {migrated:false,reason:'up-to-date'};
@@ -670,7 +682,7 @@ async function api(req,res,pathName) {
     if(!passwordMatches(body.password))return json(res,401,{error:'كلمة المرور غير صحيحة.'});
     loginAttempts.delete(ip);
     const token=crypto.randomBytes(32).toString('base64url');
-    sessions.set(token,{role:'admin',name:'حساب الفريق',via:'password',expiresAt:Date.now()+SESSION_TTL_MS});
+    await sessions.set(token,{role:'admin',name:'حساب الفريق',via:'password'});
     const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
     return json(res,200,{authenticated:true},{'Set-Cookie':`${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS/1000}${secure?'; Secure':''}`});
   }
@@ -1612,7 +1624,7 @@ function ssoPage(res,status,title,message,link) {
   res.end(body);
 }
 /** /sso?t=<token>[&next=/path]: the Qalbi admin panel's signed hand-off (HMAC, expiry, single-use nonce). */
-function ssoLogin(req,res,link) {
+async function ssoLogin(req,res,link) {
   if(req.method!=='GET'&&req.method!=='HEAD')return send(res,405,'Method not allowed',{'Allow':'GET','Content-Type':'text/plain; charset=utf-8'});
   const url=new URL(req.url,'http://radar.invalid');
   const result=qalbiLink.verifySsoToken(url.searchParams.get('t'),link.secret,ssoNonces);
@@ -1624,7 +1636,7 @@ function ssoLogin(req,res,link) {
   const role=radarRoleOf(result.claims.role);
   if(!role){log.warn('sso_rejected',{reason:'unknown_role'});return ssoPage(res,403,'تعذّر الدخول إلى المرصد','دورك في لوحة قلبي لا يمنح دخول المرصد. راجع مدير المنصة.',`${link.url}/admin`);}
   const token=crypto.randomBytes(32).toString('base64url');
-  sessions.set(token,{role,name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi',expiresAt:Date.now()+SESSION_TTL_MS});
+  await sessions.set(token,{role,name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi'});
   log.info('sso_login',{via:'qalbi'});
   const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
   // Lax (not Strict): the hand-off arrives as a top-level navigation from the Qalbi admin panel.
@@ -1844,6 +1856,7 @@ async function main() {
   setInterval(()=>closeStaleOpportunityTasks().catch(error=>log.error('auto_task_close_failed',{error})),6*3600_000).unref();
   startConsistencyChecks();
   if(qalbiSync.start())log.info('qalbi_link',{on:true});
+  await sessions.load();
   const server=createAppServer();
   server.listen(PORT,'0.0.0.0',()=>log.info('listening',{port:PORT,storage:store().kind}));
   // A deploy sends SIGTERM: stop taking new connections, let requests in flight finish (at most 8 s), then exit 0.
