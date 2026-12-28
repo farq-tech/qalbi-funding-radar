@@ -9,6 +9,7 @@ const { store } = require('./lib/store');
 const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const newsWatch = require('./lib/news-watch');
+const cycles = require('./lib/cycles');
 const { plainError } = require('./lib/plain-error');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
@@ -216,6 +217,7 @@ function isOfficialAsfGrant(item) {
 }
 function isUsefulOpportunity(item) {
   const title=plain(item.title||'');
+  if(item.sourceId===ANNOUNCEMENTS_ID)return true;
   if(isOfficialAsfGrant(item))return true;
   if(String(item.confidence||'').includes('تقويم صندوق دعم الجمعيات'))return true;
   if(String(item.confidence||'').includes('دليل خدمات ممكني القطاع'))return true;
@@ -437,8 +439,11 @@ function buildSources(donors, workspace={}) {
   const news=makeSource('news-watch','الجهات المانحة في الأخبار والمنصات الاجتماعية','https://www.bing.com/news','news-watch');
   news.watch=newsWatch.watchList(healthNames);
   fixed.push(news);
+  // Grant announcements typed daily on a public page (many first appear only on X): a lead, confirmed at the funder.
+  fixed.push(makeSource(ANNOUNCEMENTS_ID,'إعلانات المنح المنشورة (المناسب)',cycles.SITEMAP,'grant-announcements'));
   return fixed;
 }
+const ANNOUNCEMENTS_ID='grant-announcements';
 function emptyState() { return { opportunities: {}, sources: {}, aliases: {}, status: { lastRunAt:null, nextRunAt:null, running:false, scanned:0, succeeded:0, failed:0, error:null } }; }
 async function readState() {
   let raw;
@@ -832,7 +837,7 @@ async function scheduleRetries(now = Date.now()) {
 async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
   const selectedOnly=Array.isArray(sourceIds)&&sourceIds.length>0;
   const scope=selectedOnly?'selected':directoryOnly?'directory':'all';
-  const state = await readState();
+  const state = await readState(), lastRunBefore = state.status?.lastRunAt || null;
   // A directory-only run reports under status.directoryRun, so the last full scan's figures stay visible.
   const put=(patch,replace=false)=>{
     if(directoryOnly)state.status={...state.status,directoryRun:{...(replace?{}:state.status?.directoryRun||{}),...patch}};
@@ -969,6 +974,29 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           log.info('news_watch_checked',{searched,kept,dropped,nearMisses:nearMisses.length,watching:(source.watch||[]).length,x:Boolean(process.env.X_BEARER_TOKEN)});
           recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
+        if(source.kind==='grant-announcements'){
+          const pages=cycles.parseSitemap((await fetchPage(source.url,{})).html);
+          if(!pages.length)throw new Error('لم تظهر صفحات إعلانات في خريطة الموقع؛ قد يكون عنوانها تغيّر.');
+          state.cycles=state.cycles||{};
+          const today=riyadhDate();let read=0,unreadable=0,lastError=null;
+          for(const page of cycles.due(pages,state.cycles,today)){
+            let round;
+            // One page that fails stays due and is read on the next run; it does not hide the others.
+            try{round=cycles.parseAnnouncement((await fetchPage(page.url,{})).html,page);}catch(error){lastError=error;continue;}
+            read++;
+            const checkedAt=new Date().toISOString();
+            if(!round){unreadable++;state.cycles[page.id]={...(state.cycles[page.id]||{id:page.id,unreadable:true}),checkedAt};continue;}
+            state.cycles[page.id]={...round,checkedAt};
+            if(round.to<today)continue;
+            const excerpt=`${round.tracks?`المسارات: ${round.tracks}. `:''}${round.text}`.slice(0,500);
+            // The closing date is part of the title, so next year's round of the same funder is a new opportunity.
+            if(recordOpportunity(state,{...source,name:round.funder},{title:`${round.title} · تغلق ${round.to}`,url:page.url,excerpt},{currentOpen:true,opportunityUrl:page.url,sourceUrl:page.url,applicationUrl:round.url||null,deadline:round.to,windowStatus:'يحتاج تحقق',excerpt,publishedOn:round.from,applicationMethod:round.url?'التقديم عبر رابط الجهة في الإعلان؛ تحقق من الموعد في موقعها أو بوابتها.':'لا رابط تقديم في الإعلان؛ راجع موقع الجهة.',confidence:'إعلان منشور في موقع المناسب',evidence:`يفتح في ${round.from} ويغلق في ${round.to} بحسب الإعلان؛ لم تؤكده الجهة بعد.`}))discovered++;
+          }
+          if(lastError&&!read)throw lastError;
+          prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;
+          log.info('grant_announcements_checked',{pages:pages.length,read,unreadable,failed:Boolean(lastError)});
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+        }
         if(source.kind==='store-catalog'){
           prior.catalogSnapshot=await scanQalbiStoreCatalog();
           prior.lastCheckedAt=prior.catalogSnapshot.checkedAt;
@@ -1043,10 +1071,12 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
     await Promise.all(workers);
     const now = new Date();
     if(directoryOnly)put({running:false,lastRunAt:now.toISOString(),scanned:allSources.length,succeeded,failed,discovered,error:null});
-    else put({running:false,lastRunAt:now.toISOString(),nextRunAt:selectedOnly&&state.status.nextRunAt?state.status.nextRunAt:new Date(now.getTime()+INTERVAL_MS).toISOString(),scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:scope,error:null},true);
+    else put({running:false,lastRunAt:now.toISOString(),nextRunAt:selectedOnly&&state.status.nextRunAt?state.status.nextRunAt:new Date(now.getTime()+INTERVAL_MS).toISOString(),scanned:allSources.length,totalSources,succeeded,failed,discovered,scanScope:scope,error:null,
+      // Checking a few chosen sources must not count as the night's full scan.
+      lastFullRunAt:selectedOnly?(state.status.lastFullRunAt===undefined?lastRunBefore:state.status.lastFullRunAt):now.toISOString()},true);
     await writeState(state);
   } catch (error) {
-    put(directoryOnly?{running:false,lastRunAt:new Date().toISOString(),error:errorMessage(error)}:{running:false,lastRunAt:new Date().toISOString(),nextRunAt:new Date(Date.now()+INTERVAL_MS).toISOString(),error:errorMessage(error)});
+    put(directoryOnly?{running:false,lastRunAt:new Date().toISOString(),error:errorMessage(error)}:{running:false,lastRunAt:new Date().toISOString(),nextRunAt:new Date(Date.now()+INTERVAL_MS).toISOString(),...(selectedOnly?{}:{lastFullRunAt:new Date().toISOString()}),error:errorMessage(error)});
     await writeState(state);
   } finally { running=false; }
 }
@@ -1064,14 +1094,18 @@ const isNight = (now = Date.now()) => { const h = riyadhHour(now); return h >= N
 // Full scan once a night (when the last one is older than 20 hours); the directory batch every night hour after it.
 async function nightTick(now = Date.now(), run = runMonitor) {
   if (!isNight(now)) return 'day';
-  const last = Date.parse((await readState()).status?.lastRunAt || '') || 0;
+  const { lastFullRunAt, lastRunAt } = (await readState()).status || {}, last = Date.parse((lastFullRunAt === undefined ? lastRunAt : lastFullRunAt) || '') || 0;
   if (now - last > 20 * 3600_000) { await run(); return 'full'; }
   await run(null, { directoryOnly: true }); return 'directory';
 }
 function start() {
   resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
+  // The first start with this source reads the open announcements at once instead of waiting for the night.
+  setTimeout(() => { readState().then(state => state.cycles ? null : runMonitor([ANNOUNCEMENTS_ID])).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
   setInterval(() => { nightTick().catch(error=>log.error('monitor_run_failed',{error})); }, TICK_MS).unref();
 }
+/** Rounds read from the announcements page since the bundled log. */
+async function getCycles() { return (await readState()).cycles || {}; }
 async function getOpportunities() {
   const state = await readState();
   return (await publishedOpportunities(state)).map(enrichQalbiFit)
@@ -1182,5 +1216,5 @@ async function getStatus() {
     directory:directoryHealth,
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={nightTick,isNight,pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
+module.exports={nightTick,isNight,pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getCycles,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
   _test:{pageLooksBlocked,pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

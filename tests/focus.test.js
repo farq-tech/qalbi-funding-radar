@@ -67,7 +67,7 @@ test('document alerts, calendar and the monthly line come only from recorded dat
   const alerts = focus.documentAlerts({ documents: [{ id: 'd1', category: 'الحوكمة', displayName: 'شهادة الحوكمة', status: 'جاهز', expiresAt: '2026-12-29' }, { id: 'd2', category: 'لائحة', status: 'جاهز', expiresAt: '2027-09-01' }], kitKinds: [{ category: 'الحوكمة', count: 12 }], today: TODAY });
   assert.deepEqual(alerts.map(a => [a.name, a.daysLeft, a.askedBy]), [['شهادة الحوكمة', 20, 12]]);
   const cal = focus.calendar({ donors: [{ id: 1, 'الجهة': 'ألفا', 'الموعد النهائي': '2027-01-05' }, { id: 2, 'الجهة': 'قديمة', 'الموعد النهائي': '2026-01-05' }], db: { tasks: [{ id: 't', title: 'طلب تصريح حملة رمضان', dueDate: '2027-01-10', status: 'مفتوحة' }] }, funders: [{ id: 1, name: 'ألفا', study: study(), fit: { level: 'high' } }, { id: 2, name: 'بلا دورة', study: study({ cycle: 'غير معلن' }), fit: { level: 'high' } }], alerts, today: TODAY });
-  assert.deepEqual(cal.events.map(e => e.kind), ['انتهاء وثيقة', 'إغلاق التقديم', 'مهمة']);
+  assert.deepEqual(cal.events.filter(e => e.kind !== 'نافذة متوقعة، لم تُعلن').map(e => e.kind), ['انتهاء وثيقة', 'إغلاق التقديم', 'مهمة']);
   assert.deepEqual(cal.cycles.map(c => c.name), ['ألفا']);
   const apps = [{ status: 'تم التقديم', date: '2026-12-02' }, { status: 'مقبول', date: '2026-11-10', decisionDate: '2026-12-03', received: 20000 }, { status: 'تم التقديم', date: '2026-11-01' }].map(a => ({ decisionDate: '', ...a }));
   const line = focus.monthlyLine({ apps, gifts: [{ status: 'مستلم', amount: 5000, receivedAt: '2026-12-04', needId: 'n1' }], needs: [{ id: 'n1', qalbi: { code: 'C' } }], today: TODAY });

@@ -61,3 +61,15 @@ test('eligibility does not pass on stale audited statements or an old NCNP updat
   const fresh = funders.evaluateEligibility(['audited', 'ncnp-updated'], { facts: { auditedYear: '2025', ncnpUpdatedAt: '2026-06-01' } }, { today: '2026-12-07' });
   assert.deepEqual(fresh.map(item => item.status), ['جاهز', 'جاهز']);
 });
+
+test('announced funders are added once, and portals fill only what the team left empty', () => {
+  const db = emptyWorkspace();
+  db.customDonors.push({ id: 75, 'الجهة': 'مؤسسة الملوان والوقفية', 'رابط التقديم': '' }, { id: 292, 'الجهة': 'مؤسسة علي بن حسين بن حمران الأهلية' }, { id: 300, 'الجهة': 'ديم', 'رابط الموقع الرسمي': 'https://deem-ngos.org' });
+  db.donorUpdates = { 292: { 'رابط التقديم': 'https://team.example/' } };
+  const first = funders.applyAnnouncedFunders(db);
+  assert.deepEqual(first.added, { funders: 8, portals: 1 });
+  assert.equal(db.donorUpdates['75']['رابط التقديم'], 'https://gate.almalwan.org/register');
+  assert.equal(db.donorUpdates['292']['رابط التقديم'], 'https://team.example/');
+  assert.equal(new Set(db.customDonors.map(d => d.id)).size, db.customDonors.length);
+  assert.equal(funders.applyAnnouncedFunders(db).applied, false);
+});
