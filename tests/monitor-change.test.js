@@ -84,3 +84,26 @@ test('named HTML entities in announcement text are decoded', () => {
   assert.match(a.title, /«أثر»/);
   assert.doesNotMatch(a.excerpt, /&ndash;|&laquo;/);
 });
+
+test('the first call that appears on a page is a change, even when no sentence of the page changed', () => {
+  const state = {}, prior = { monitorLinks: [] }, html = page('<p>تستقبل المؤسسة طلبات المنح عبر البوابة.</p>');
+  t.noteChange(state, source, prior, html, []);
+  const links = [{ title: 'بدء استقبال طلبات المنح', url: 'https://example.org/?p=1' }];
+  const change = t.noteChange(state, source, prior, html, links);
+  assert.deepEqual(change.newLinks.map(l => l.url), ['https://example.org/?p=1']);
+  prior.monitorLinks = links;
+  assert.equal(t.noteChange(state, source, prior, html, links), null, 'the same link is not reported again');
+});
+
+test('a later study without a page to watch keeps the news page an earlier one named', () => {
+  const db = { funderDirectory: { records: { k1: { key: 'k1', serial: '1', donorId: 1, fields: { 'م': '1', 'اسم الجهة': 'مؤسسة ألفا الخيرية' } } } } };
+  const base = { no: '1', name: 'مؤسسة ألفا الخيرية', official_site: 'https://example.org/' };
+  const first = { ...base, monitor_url: 'https://example.org/news', checked_at: '2026-12-09' };
+  const later = { ...base, check_status: 'ok', basis_url: 'https://example.org/faq', checked_at: '2026-12-13' };
+  const load = (...raws) => { const plan = siteStudy.planStudyImport(db, { entries: raws.map((raw, i) => ({ file: 'x', line: i, raw })), errors: [] }); siteStudy.applyStudyImport(db, plan); return db.funderDirectory.studies.k1.study; };
+  load(later); // how it was stored: the basis page had replaced the news page
+  assert.equal(db.funderDirectory.studies.k1.study.monitorUrl, 'https://example.org/faq');
+  assert.equal(load(first, later).monitorUrl, 'https://example.org/news', 'reading both files again repairs it');
+  assert.equal(load(later).monitorUrl, 'https://example.org/news', 'a later upload alone does not lose it');
+  assert.equal(load({ ...later, monitor_url: 'https://example.org/media', checked_at: '2026-12-20' }).monitorUrl, 'https://example.org/media');
+});

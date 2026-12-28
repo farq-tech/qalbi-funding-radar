@@ -586,16 +586,17 @@ function noteChange(state, source, prior, html, links, now = new Date()) {
   const hash = digest(sentences.join('\n'));
   const before = Array.isArray(prior.relevantText) ? prior.relevantText : null;
   const previousHash = prior.relevantHash || null;
-  const previousLinks = new Set((prior.monitorLinks || []).map(link => link.url));
+  // null until a check has stored its links: an empty stored list still makes the first call that appears a new one.
+  const previousLinks = Array.isArray(prior.monitorLinks) ? new Set(prior.monitorLinks.map(link => link.url)) : null;
   prior.relevantHash = hash;
   prior.relevantText = sentences.slice(0, 120);
-  if (!previousHash || previousHash === hash) return null;
+  if (!previousHash) return null;
   const old = new Set(before || []);
   const added = sentences.filter(x => !old.has(x)).slice(0, 6);
-  const newLinks = (previousLinks.size ? links.filter(link => !previousLinks.has(link.url) && CHANGE_CUE.test(`${link.title} ${link.excerpt || ''}`)) : []).slice(0, 6).map(({ title, url }) => ({ title: String(title || '').slice(0, 200), url }));
+  const newLinks = (previousLinks ? links.filter(link => !previousLinks.has(link.url) && CHANGE_CUE.test(`${link.title} ${link.excerpt || ''}`)) : []).slice(0, 6).map(({ title, url }) => ({ title: String(title || '').slice(0, 200), url }));
   if (!added.length && !newLinks.length) return null;
   state.changes = state.changes && typeof state.changes === 'object' ? state.changes : {};
-  const id = digest(`${source.id}|${hash}`);
+  const id = digest(`${source.id}|${hash}${added.length ? '' : `|${newLinks.map(link => link.url).join('|')}`}`);
   if (state.changes[id]) return null;
   state.changes[id] = { id, sourceId: source.id, sourceName: source.name, url: source.url, donorId: source.donorId ?? null, priority: Boolean(source.priority), detectedAt: now.toISOString(), added: added.map(x => x.slice(0, 400)), newLinks, status: 'تحتاج تحقق' };
   pruneChanges(state);
@@ -797,7 +798,7 @@ async function runMonitor(sourceIds=null, options={}) {
     try { const state = await readState(); state.status = {...state.status, running:false, lastRunAt:new Date().toISOString(), error:errorMessage(error)}; await writeState(state); } catch {}
   } finally { running = false; }
   try { await scheduleRetries(); } catch (error) { log.error('monitor_retry_schedule_failed', {error}); }
-  try { const {status} = await readState(); log.info('monitor_run_finished', {scope:status.scanScope, scanned:status.scanned, succeeded:status.succeeded, failed:status.failed, discovered:status.discovered, durationMs:Date.now()-startedAt}); } catch {}
+  try { const state = await readState(), status = options.directoryOnly ? {...state.status?.directoryRun, scanScope:'directory'} : state.status; log.info('monitor_run_finished', {scope:status.scanScope, scanned:status.scanned, succeeded:status.succeeded, failed:status.failed, discovered:status.discovered, durationMs:Date.now()-startedAt}); } catch {}
   return {started:true};
 }
 /**
@@ -885,6 +886,8 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
       if (prior.url && prior.url !== source.url) {
         prior.known=[]; prior.monitorLinks=[]; prior.grantLinks=[];
         prior.etag=''; prior.lastModified=''; prior.contentHash='';
+        // Another page: its first check is a baseline, not a change against the old page's text.
+        delete prior.relevantHash; delete prior.relevantText;
       }
       try {
         if(source.id==='asf-calendar'){

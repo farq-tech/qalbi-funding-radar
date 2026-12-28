@@ -2040,7 +2040,7 @@ function OrganizationDetail({data,workspace,mutate,reloadWorkspace,reloadDonors}
 // ---- «اليوم»: three to five steps, the closest to money first, and the month in one sentence.
 const MONTH_NAMES=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const monthTitle=ym=>`${MONTH_NAMES[Number(ym.slice(5,7))-1]} ${ym.slice(0,4)}`;
-const STEP_KIND={money:'الأقرب للمال',task:'مهمة متأخرة',deadline:'موعد يقترب',follow:'متابعة طلب',prepare:'طلب قيد التجهيز',apply:'باب مفتوح',case:'حالة تنتظر دعمًا',document:'وثيقة'};
+const STEP_KIND={money:'الأقرب للمال',task:'مهمة متأخرة',deadline:'موعد يقترب',follow:'متابعة طلب',prepare:'طلب قيد التجهيز',apply:'باب مفتوح',case:'حالة تنتظر دعمًا',document:'وثيقة',expected:'نافذة متوقعة'};
 const EVENT_TONE={deadline:'red',follow:'teal',task:'sand',document:'amber',case:'rose',season:'teal'};
 const inDaysText=n=>n===0?'اليوم':n===1?'غدًا':n===2?'بعد يومين':n<=10?`بعد ${n} أيام`:`بعد ${n} يومًا`;
 function useFocus(){

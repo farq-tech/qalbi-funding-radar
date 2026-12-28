@@ -26,6 +26,7 @@ const standing = require('./lib/standing');
 const funderCheck = require('./lib/funder-check');
 const documentKit = require('./lib/document-kit');
 const focus = require('./lib/focus');
+const expectedWindows = require('./lib/expected-windows');
 const { checkConsistency } = require('./lib/consistency');
 const mergeLib = require('./lib/merge');
 const profileLib = require('./lib/profile');
@@ -424,7 +425,7 @@ async function focusData(db) {
   const alerts=focus.documentAlerts({documents:db.documents||[],kitKinds:view.kit.kinds,permits,today});
   const matches=focus.caseMatches({cases,funders});
   const cal=focus.calendar({donors,db,monitored,funders,alerts,cases,today});
-  const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,tasks:db.tasks||[],today});
+  const steps=focus.todaySteps({apps,funders,alerts,matches,events:cal.events,expected:cal.expected,tasks:db.tasks||[],today});
   const pipe=focus.pipeline(apps);
   const [sourceHealth,changes]=await Promise.all([monitor.getSourceHealth().catch(()=>({sources:[]})),monitor.getChanges().catch(()=>[])]);
   const PREPARING=new Set(['قيد التجهيز','تم التحقق']);
@@ -1816,6 +1817,13 @@ async function dispatchDeadlineReminders() {
       const sent=await deliverPush(focus.documentReminder(doc));
       if(sent)events.push(key);
     }
+    // Windows expected from past years: always sent as «متوقعة», and not tied to the team's approval of the funder.
+    if(localHour>=8)for(const w of focusNow.calendar.expected){
+      const stage=expectedWindows.reminderStage(w.opensIn);if(!stage)continue;
+      const key=`expected|${w.key}|${w.from}|${stage}`;if(db.pushEvents?.[key])continue;
+      const sent=await deliverPush({title:`نافذة متوقعة: ${String(w.name).slice(0,60)}`,body:`يُتوقع أن تفتح نحو ${w.from}، ولم تُعلن بعد. ${w.basis}.`,url:w.href});
+      if(sent)events.push(key);
+    }
     for(const cycle of focusNow.calendar.cycles){
       if(!cycle.opens||![30,7].includes(cycle.opensIn)||!cycle.verified)continue;
       const key=`season|${cycle.id}|${cycle.opens}|${cycle.opensIn}`;if(db.pushEvents?.[key])continue;
@@ -1823,7 +1831,7 @@ async function dispatchDeadlineReminders() {
       if(sent)events.push(key);
     }
     if(events.length)log.info('reminders_sent',{count:events.length});
-    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>45*86400000)delete current.pushEvents[key];});
+    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>90*86400000)delete current.pushEvents[key];});
   } catch(error) { log.error('deadline_reminder_failed',{error}); }
   finally { deadlineDispatchRunning=false; }
 }
