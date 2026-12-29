@@ -15,6 +15,7 @@ const routes = [
   ['calendar','/calendar.html','التقويم','calendar'],
   ['orgs','/organizations.html','الجهات','building'],
   ['opportunities','/opportunities.html','الفرص المرصودة','radar'],
+  ['archive','/archive.html','أرشيف الإعلانات','calendar'],
   ['partners','/partners.html','الشركات والمتبرعون','people'],
   ['applications','/applications.html','مسار الطلبات','send'],
   ['needs','/needs.html','الحالات والمشاريع','plus'],
@@ -33,7 +34,7 @@ const routes = [
 // `pages` are the tabs used every week; `more` are reached from «المزيد» so the tabs stay few.
 const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home'],more:[],extra:['calendar']},
-  {id:'funders',label:'الجهات',icon:'building',pages:['orgs'],more:['opportunities','partners','review','sources'],extra:['organization']},
+  {id:'funders',label:'الجهات',icon:'building',pages:['orgs'],more:['opportunities','archive','partners','review','sources'],extra:['organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','tasks'],more:['needs','requirements'],extra:['application-file']},
   {id:'reports',label:'التقارير',icon:'chart',pages:['reports','director'],more:['gifts','board','operations','checks']},
 ];
@@ -544,6 +545,7 @@ function App() {
     {page==='operations'&&<Operations/>}
     {page==='home'&&<><Welcome/><TodayFocus {...contentProps}/></>}
     {page==='calendar'&&<CalendarPage/>}
+    {page==='archive'&&<ArchivePage/>}
     {page==='orgs'&&<Organizations {...contentProps}/>}
     {page==='opportunities'&&<Opportunities {...contentProps}/>}
     {page==='applications'&&<Applications {...contentProps} mutate={mutate}/>}
@@ -2253,6 +2255,24 @@ function ExpectedRounds({items}){
     <ShowMore key={view} className="cycle-list" items={shown} limit={10}>{w=><a key={`${w.key}-${w.from}`} className="cycle-row round-row" href={w.href}><span className={`fit-badge fit-${w.times>=2||!w.times?'high':'unknown'}`}>{w.strength}</span><span><strong>{w.name}</strong><small>{formatDate(w.from)} إلى {formatDate(w.to)}</small>{w.past.length>0&&<small>سبق أن فتحت: {w.past.map(p=>formatDate(p.from)).join('، ')}</small>}{(w.health||w.region||w.tracks)&&<small>{[w.health&&'تذكر الصحة',w.region&&`المناطق: ${w.region}`,w.tracks].filter(Boolean).join(' · ')}</small>}</span><Icon name="arrow" size={14}/></a>}</ShowMore>
   </Card>;
 }
+// ---- «أرشيف الإعلانات»: every announcement in the log, open and past. Nothing is hidden by sector or region.
+function ArchivePage(){
+  const [items,setItems]=useState(null),[error,setError]=useState(''),[query,setQuery]=useState(''),[view,setView]=useState('');
+  useEffect(()=>{api('/api/announcements').then(setItems).catch(e=>setError(e.message));},[]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!items)return <Skeleton kind="calendar"/>;
+  const years=[...new Set(items.map(r=>r.from.slice(0,4)))],VIEWS={open:r=>r.status!=='مغلقة',health:r=>r.health,...Object.fromEntries(years.map(y=>[y,r=>r.from.startsWith(y)]))};
+  const shown=items.filter(r=>(!view||VIEWS[view](r))&&(!query||textSearch([r.funder,r.title,r.tracks,r.region],query)));
+  return <>
+    <PageTitle title="أرشيف الإعلانات" description="إعلانات المنح المفتوحة والسابقة، كما نُشرت للعامة أو سجّلها الفريق."/>
+    <section className="opp-list-section" aria-label="الإعلانات">
+      <div className="opp-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="ابحث عن جهة أو مجال أو منطقة"/></div>
+      <FilterChips label="تصفية الإعلانات" value={view} onChange={v=>setView(v===view?'':v)} options={[['','الكل',items.length],['open','مفتوحة وقادمة',items.filter(VIEWS.open).length],['health','تذكر الصحة',items.filter(VIEWS.health).length],...years.map(y=>[y,y,items.filter(VIEWS[y]).length])]}/>
+      <p className="q-count-line">{formatNumber(shown.length)} من {formatNumber(items.length)} إعلانًا</p>
+    </section>
+    {shown.length?<Card><ShowMore key={`${view}|${query}`} className="cycle-list" items={shown} limit={20}>{r=><div key={r.id} className="cycle-row round-row"><span className={`fit-badge fit-${r.status==='مغلقة'?'unknown':'high'}`}>{r.status}</span><span><strong>{r.funder}</strong>{r.title&&<small>{r.title}</small>}<small>{formatDate(r.from)} إلى {formatDate(r.to)}</small>{(r.health||r.region||r.tracks)&&<small>{[r.health&&'تذكر الصحة',r.region&&`المناطق: ${r.region}`,r.tracks].filter(Boolean).join(' · ')}</small>}<span className="round-links">{r.url&&<a className="inline-link" href={r.url} target="_blank" rel="noopener noreferrer">رابط التقديم <Icon name="external" size={14}/></a>}{r.page&&r.page!==r.url&&<a className="inline-link" href={r.page} target="_blank" rel="noopener noreferrer">الإعلان <Icon name="external" size={14}/></a>}</span></span></div>}</ShowMore></Card>:<Empty title="لا توجد إعلانات تطابق البحث">جرّب كلمة أخرى أو خفّف التصفية.</Empty>}
+  </>;
+}
 // ---- «التقويم»: every recorded date of the next 90 days, and the yearly windows funders announce on their own sites.
 function CalendarPage(){
   const [focus,,error]=useFocus();
@@ -2263,7 +2283,7 @@ function CalendarPage(){
   const order=[...seasons.slice(thisMonth-1),...seasons.slice(0,thisMonth-1)].filter(m=>m.funders.length);
   const undated=cycles.filter(c=>!c.months.length);
   return <>
-    <PageTitle title="التقويم" description="مواعيد الأشهر الثلاثة القادمة."/>
+    <PageTitle title="التقويم" description="مواعيد الأشهر الثلاثة القادمة." action={<LinkButton href="/archive.html">أرشيف الإعلانات</LinkButton>}/>
     <Card title="الأشهر الثلاثة القادمة" description="مواعيد الإغلاق، والمتابعات، والمهام، وانتهاء الوثائق، ومواعيد الحالات، وبدء دورات الجهات.">
       {events.length?Object.entries(byMonth).map(([ym,list])=><section key={ym} className="cal-month"><h3>{monthTitle(ym)} <span className="q-count">{formatNumber(list.length)}</span></h3><div className="event-list">{list.map(e=><EventRow key={`${e.date}-${e.kind}-${e.title}`} e={e}/>)}</div></section>):<Empty title="لا مواعيد في الأشهر الثلاثة القادمة">تأتي المواعيد من الطلبات والمهام والوثائق المسجلة.</Empty>}
     </Card>

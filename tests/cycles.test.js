@@ -52,3 +52,12 @@ test('a team entry with two dates joins the log, and what was read again replace
   assert.ok(rounds.some(r => r.id === 'manual-m'));
   assert.ok(!rounds.some(r => ['manual-n', '900', '134'].includes(r.id)));
 });
+test('the archive lists every announcement newest first with its state, and leaves out only the empty post', () => {
+  const list = cycles.archive({}, [{ id: 'm', title: 'إعلان الفريق', sourceName: 'جهة اليد', openingDate: '2027-02-01', deadline: '2027-02-05', opportunityUrl: 'https://x.com/a' }], '2026-12-29');
+  assert.equal(list.length, cycles.SEED.length); // one empty post out, one team entry in
+  assert.deepEqual([list[0].title, list[0].status, list[0].page], ['إعلان الفريق', 'لم تفتح بعد', 'https://x.com/a']);
+  assert.equal(list.find(r => r.id === '162').status, 'مفتوحة');
+  assert.equal(list.find(r => r.id === '162').page, `${BASE}162`);
+  assert.equal(list.find(r => r.id === '12').status, 'مغلقة');
+  assert.ok(list.every(r => r.title && r.funder));
+});

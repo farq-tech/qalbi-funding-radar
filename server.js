@@ -781,6 +781,7 @@ async function api(req,res,pathName) {
     const log35=await store().readEvents({limit:5000});
     return json(res,200,operations.operationsView({db,donors,monitored,today:core.riyadhDate(),events:log35.events,eventsTotal:log35.total}));
   }
+  if(pathName==='/api/announcements'&&req.method==='GET')return json(res,200,cycles.archive(await monitor.getCycles(),(await readDb()).manualOpportunities||[],core.riyadhDate()));
   if(pathName==='/api/focus'&&req.method==='GET'){
     const data=await focusData(await readDb());
     log.info('focus_built',{steps:data.steps.length,events:data.calendar.events.length,cases:data.matches.length,alerts:data.alerts.length});

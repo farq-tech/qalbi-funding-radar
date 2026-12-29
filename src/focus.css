@@ -151,6 +151,7 @@
 .fit-dot:hover{color:var(--teal)}
 .cycle-list{display:grid;gap:6px;padding:4px 16px 16px}
 .cycle-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px;border-radius:14px}
+.round-links{display:flex;flex-wrap:wrap;gap:0 18px}.round-links a{display:inline-flex;align-items:center;gap:5px;min-height:44px}
 .cycle-filter{padding:0 16px 8px}
 @media(max-width:640px){.cycle-row.round-row{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}.round-row>.fit-badge{grid-column:1/-1;justify-self:start}}
 .cycle-row:hover{background:var(--sand)}
