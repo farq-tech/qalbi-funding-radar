@@ -54,11 +54,15 @@ function plain(value) {
  * renders with JavaScript returns almost no text; such a check is a failure the team must see, not a quiet success.
  * Returns a short Arabic reason, or '' when the page has readable content.
  */
-const BLOCK_MARKERS = /(?:cf-browser-verification|challenge-platform|cf-chl-|Just a moment\.\.\.|Attention Required!|captcha|Access Denied|Request Rejected|Incapsula incident|_Incapsula_Resource|Please enable JavaScript|You need to enable JavaScript|يرجى تفعيل (?:الجافا ?سكربت|JavaScript))/i;
+// Interstitial pages of the protection services themselves: their title or their own challenge script.
+const CHALLENGE_PAGE = /<title[^>]*>\s*(?:Just a moment|Attention Required!|Access Denied|Request Rejected)|cf-browser-verification|cf-chl-|_cf_chl_opt|Incapsula incident/i;
+// Words that ordinary pages also carry in scripts and contact forms (reCAPTCHA, Cloudflare's passive check, noscript
+// notices). They mean a block only when the page offers almost nothing else.
+const CHALLENGE_WORDS = /(?:challenge-platform|captcha|Access Denied|Request Rejected|_Incapsula_Resource|Please enable JavaScript|You need to enable JavaScript|يرجى تفعيل (?:الجافا ?سكربت|JavaScript))/i;
 function pageLooksBlocked(html) {
   const raw = String(html || ''), text = plain(raw);
-  if (BLOCK_MARKERS.test(raw) && text.length < 2000) return 'الصفحة تعرض حجبًا أو تحققًا آليًا بدل المحتوى';
   const links = (raw.match(/<a\s[^>]*href=/gi) || []).length;
+  if (text.length < 2000 && (CHALLENGE_PAGE.test(raw) || (links < 5 && CHALLENGE_WORDS.test(raw)))) return 'الصفحة تعرض حجبًا أو تحققًا آليًا بدل المحتوى';
   if (text.length < 150 && links < 3) return 'الصفحة شبه فارغة (قد تعمل بالجافاسكربت فقط)';
   return '';
 }
@@ -372,13 +376,43 @@ async function sources() { return buildSources(await readDonors(), await readWor
 /** The monitor's source list for the given donors file and workspace (no I/O). */
 // Funder sites the radar cannot check for reasons on the site's side (seen in the December 2026 logs). They go to
 // manual review with the reason instead of failing on every run; the team contacts the funder directly.
+const DEAD_DOMAIN = 'نطاق موقع الجهة لم يعد يعمل (ديسمبر 2026) ولم نجد موقعًا رسميًا بديلًا مؤكدًا. تواصل مع الجهة أو راجع سجل المركز الوطني لمعرفة موقعها.';
+const BOT_BLOCK = 'موقع الجهة يمنع الفحص الآلي (ديسمبر 2026). راجعه من المتصفح يدويًا.';
+const NO_CONNECTION = 'موقع الجهة لا يستجيب لخادم الراصد الموجود خارج المملكة (ديسمبر 2026)، وقد يكون الوصول مقصورًا على داخل المملكة. راجعه من المتصفح يدويًا.';
 const MANUAL_SITES = {
   's-alsadlan.com': 'نطاق موقع الجهة لم يعد موجودًا (ENOTFOUND، ديسمبر 2026). تواصل مع الجهة هاتفيًا أو عبر سجل المركز الوطني لمعرفة موقعها الجديد.',
   'mhf.org.sa': 'نطاق موقع الجهة لا يعمل (ENOTFOUND، ديسمبر 2026). تواصل مع الجهة عبر بياناتها في سجل المركز الوطني.',
   'sssf.org.sa': 'شهادة الأمان في موقع الجهة لا تطابق اسم الموقع (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا أو تواصل مع الجهة.',
   'aldabbagh-foundation.com': 'شهادة الأمان في موقع الجهة لا تعمل (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا أو تواصل مع الجهة.',
   'abh.org.sa': 'موقع الجهة يمنع الفحص الآلي (robots.txt) ويحجب الطلبات الآلية. راجعه من المتصفح يدويًا.',
+  // Checked again on 29 Dec 2026 against the production night run.
+  'donations.sa': 'نطاق منصة «تبرع» مسجل لكن بلا عنوان خادم (ديسمبر 2026)، مع أن موقع الوزارة ما زال يشير إليه. راجع صفحة منصات الوزارة hrsd.gov.sa/ministry-platforms.',
+  'csr.sdp.gov.sa': 'المنصة الوطنية للمسؤولية الاجتماعية لا تعرض محتواها إلا بتشغيل الصفحة في المتصفح. راجعها يدويًا.',
+  'alrebdi.sa': 'بوابة منح الوقف لا تعرض محتواها إلا بتشغيل الصفحة في المتصفح. راجعها يدويًا.',
+  'alsudaischarity.com': DEAD_DOMAIN,
+  'albasaer.net': DEAD_DOMAIN,
+  'zahwahco.com': DEAD_DOMAIN,
+  'alhamdancharity.org.sa': DEAD_DOMAIN,
+  'alibrahimfoundation.com': `${DEAD_DOMAIN} تنبيه: alibrahimfoundation.org مؤسسة أخرى في أوغندا.`,
+  'aaafnd.com': 'موقع الجهة يعيد صفحة فارغة، وصفحته المسجلة غير موجودة (404، ديسمبر 2026). تواصل مع الجهة لمعرفة موقعها الحالي.',
+  'mabarah.com': 'موقع الجهة لم يعرض محتوى يمكن قراءته آليًا (ديسمبر 2026). راجعه من المتصفح يدويًا.',
+  'advancedpetrochem.com': 'شهادة الأمان في موقع الجهة ناقصة السلسلة (ديسمبر 2026)، فلا يُفحص آليًا. راجعه يدويًا.',
+  'sabic.com': 'موقع الجهة يعيد توجيه الفحص الآلي بلا نهاية فلا تُفتح الصفحة (ديسمبر 2026). راجعه من المتصفح يدويًا.',
+  'hailah.sa': BOT_BLOCK,
+  'kaec.net': BOT_BLOCK,
+  'jch.org.sa': BOT_BLOCK,
+  'tawuniya.com.sa': BOT_BLOCK,
+  'tawuniya.com': BOT_BLOCK,
+  // The connection never opens from the radar's server (US region), night after night. Remove these lines after
+  // moving the service to a region that reaches them.
+  ...Object.fromEntries(['ehsan.sa', 'hmg.com', 'alkhodari.com', 'new.asqgrp.com', 'bupa.com.sa', 'aljazirabank.com.sa', 'bankalbilad.com.sa', 'sib.com.sa', 'anb.com.sa', 'bsf.sa', 'sab.com'].map(host => [host, NO_CONNECTION])),
 };
+// Official addresses that moved: the stored one no longer resolves, and the new one was opened on 29 Dec 2026.
+// csr.sdp.gov.sa is the address on the ministry's page hrsd.gov.sa/ar/ministry-services/electronic-portals.
+const MOVED_HOSTS = { 'csr.gov.sa': 'csr.sdp.gov.sa', 'www.csr.gov.sa': 'csr.sdp.gov.sa', 'sasref.com.sa': 'www.sasref.com.sa' };
+function currentAddress(value) {
+  try { const url = new URL(value), host = MOVED_HOSTS[url.hostname]; if (!host) return value; url.hostname = host; url.protocol = 'https:'; return url.href; } catch { return value; }
+}
 // Funding sources the team relies on: the national funds and platforms and the grant pages of the major foundations.
 // Their daily success rate is the monitor's health figure (target 90%).
 const PRIORITY_FIXED = new Set(['asf-calendar','asf-regular','asf-targeted','spsc-patient-safety-award','ncnp-products','saom-updates','health-endowment','health-endowment-news','sulaiman-rajhi-news','abdullah-rajhi-grants','subaie-asf-apply','ghoroos-grants','thumairi-grants','tabarru-national','ehsan-news','ehsan-partners','awqaf-news','waqfy-entity']);
@@ -405,8 +439,8 @@ function buildSources(donors, workspace={}) {
     makeSource('thumairi-grants','مؤسسة عبدالله الثميري الأهلية · رحلة المنح','https://aat.sa/pages/%D8%B1%D8%AD%D9%84%D8%A9-%D8%A7%D9%84%D9%85%D9%86%D8%AD/','website'),
     makeSource('health-endowment-news','صندوق الوقف الصحي · أخبار برامج المنح','https://saudihef.org.sa/news','website'),
     // National platforms (addresses opened and confirmed on 13 Dec 2026). «تبرع» is MHRSD's national donations
-    // platform; its address donations.sa is the one in the ministry's user guide. It did not answer from the
-    // development network; if it fails in production too, the source status page shows the failure.
+    // platform; its address donations.sa is the one in the ministry's user guide, but it stopped resolving. It and
+    // ehsan.sa are in MANUAL_SITES until the radar's server can reach them.
     makeSource('tabarru-national','المنصة الوطنية للتبرعات «تبرع» · وزارة الموارد البشرية','https://donations.sa/','website'),
     makeSource('ehsan-news','منصة إحسان · المركز الإعلامي','https://ehsan.sa/mediacenter','website'),
     makeSource('ehsan-partners','منصة إحسان · شركاء الإحسان','https://ehsan.sa/partner','website'),
@@ -414,6 +448,10 @@ function buildSources(donors, workspace={}) {
     makeSource('waqfy-entity','منصة وقفي · تسجيل جهة','https://waqfy.sa/entity','website'),
     (()=>{const source=makeSource('othaim-support','مؤسسة عبدالله العثيم الخيرية · مجالات الدعم','https://othaimcharity.sa/types/','website');source.manualOnly=true;source.manualReason='الصحة من مجالات دعم المؤسسة، ولا توجد بوابة تقديم عامة؛ التواصل عبر صفحة التواصل بملف مشروع. راجع يدويًا.';return source;})()
   ];
+  for (const source of fixed) {
+    const reason = manualSiteReason(source.url);
+    if (reason && !source.manualOnly) { source.manualOnly = true; source.manualReason = reason; }
+  }
   for (const source of fixed) source.priority = !source.manualOnly && PRIORITY_FIXED.has(source.id);
   const qalbiStore=makeSource('qalbi-store-projects','متجر قلبي · المنتجات المتاحة للطلب','https://qalbi-store.sa/','store-catalog');
   fixed.push(qalbiStore);
@@ -432,8 +470,9 @@ function buildSources(donors, workspace={}) {
     if (siteStudy.isHealth(linked, study) && donor['الجهة']) healthNames.push(donor['الجهة']);
     // A URL the team entered wins; a funder the team already had keeps its own page and the normal cycle. The study's
     // monitor_url replaces the directory home page; the directory site is used only when there is nothing better.
-    const { url, from } = siteStudy.monitoringUrl({ donor, records: linked, entry: study, teamUpdate: workspace.donorUpdates?.[String(donor.id)] || {} });
-    if (!url) continue;
+    const { url: storedUrl, from } = siteStudy.monitoringUrl({ donor, records: linked, entry: study, teamUpdate: workspace.donorUpdates?.[String(donor.id)] || {} });
+    if (!storedUrl) continue;
+    const url = currentAddress(storedUrl);
     const tiered = Boolean(donor.directoryKey || from === 'study' || from === 'directory');
     let key; try { key = sourceKey(url); } catch { continue; }
     if (known.has(key)) continue;
