@@ -1859,7 +1859,8 @@ async function dispatchDeadlineReminders() {
       if(sent)events.push(key);
     }
     if(events.length)log.info('reminders_sent',{count:events.length});
-    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>90*86400000)delete current.pushEvents[key];});
+    // A first alert is remembered for 300 days: no repeat while a window stays open, and next year's round is news again.
+    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>(key.startsWith('open|')?300:90)*86400000)delete current.pushEvents[key];});
   } catch(error) { log.error('deadline_reminder_failed',{error}); }
   finally { deadlineDispatchRunning=false; }
 }
