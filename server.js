@@ -1744,7 +1744,8 @@ async function createOpportunityTask(opportunity) {
   if((fit.fitPriority??9)>2)return null;
   const day=core.riyadhDate();
   // Judge the opportunity as the page shows it (official calendars close grants the raw page still lists).
-  const shown=(await monitor.getOpportunities().catch(()=>[])).find(item=>String(item.id)===String(opportunity.id));
+  const found=(await monitor.getOpportunities().catch(()=>[])).filter(item=>String(item.id)===String(opportunity.id));
+  const [shown]=await withFunderScope(await readDb(),found);
   if(shown?.windowStatus==='مغلق'||shown?.regionFit?.out)return null;
   if(opportunity.summary||opportunity.windowStatus==='مغلق'||(/^\d{4}-\d{2}-\d{2}$/.test(String(opportunity.deadline||''))&&opportunity.deadline<day))return null;
   return mutateDb(db=>{
