@@ -163,15 +163,15 @@ function datesIn(text) {
   const named=new RegExp(`(?<!\\d)(\\d{1,2})(?:\\s*(?:إلى|الى|حتى|[-–])\\s*(\\d{1,2}))?\\s*(${monthPattern})\\s*[,،]?\\s*(20\\d{2})(?!\\d)`,'g');
   for (const m of value.matchAll(named)) add(m.index,m.index+m[0].length,m[4],GREGORIAN_MONTHS[m[3]],m[2]||m[1]);
   for (const m of value.matchAll(/(?<!\d)(20\d{2})([-\/.])(\d{1,2})\2(\d{1,2})(?!\d)/g)) add(m.index,m.index+m[0].length,m[1],m[3],m[4]);
-  for (const m of value.matchAll(/(?<!\d)(\d{1,2})([\/.-])(\d{1,2})\2(20\d{2})(?!\d)/g)) {
-    const a=Number(m[1]),b=Number(m[3]); add(m.index,m.index+m[0].length,m[4],a>12?b:b>12?a:b,a>12?a:b>12?b:a);
+  for (const m of value.matchAll(/(?<!\d)(\d{1,2})(?:\s*\/\s*(\d{1,2})\s*\/\s*|([.-])(\d{1,2})\3)(20\d{2})(?!\d)/g)) {
+    const a=Number(m[1]),b=Number(m[2]||m[4]); add(m.index,m.index+m[0].length,m[5],a>12?b:b>12?a:b,a>12?a:b>12?b:a);
   }
   return found.sort((a,b)=>a.index-b.index);
 }
 function extractDeadline(text) {
   return datesIn(text).map(item=>item.date).sort().at(-1)||'';
 }
-const DEADLINE_CUE=/(?:آخر\s*(?:موعد|يوم)|موعد\s*(?:الإغلاق|الإقفال|انتهاء\s+التقديم|التقديم\s+النهائي)|(?:إغلاق|انتهاء)\s+(?:باب\s+)?(?:التقديم|التسجيل|استقبال\s+الطلبات)|يستمر\s+(?:التقديم|استقبال\s+الطلبات)\s+(?:حتى|إلى)|تاريخ\s*(?:الإغلاق|انتهاء\s+العرض)|ينتهي\s+(?:العرض|التقديم)|يغلق\s+(?:باب\s+)?التقديم|صالح\s+حتى|ساري\s+حتى|العرض\s+ينتهي)(?:[^،؛.]|(?<=\d)\.(?=\d)){0,100}/;
+const DEADLINE_CUE=/(?:آخر\s*(?:موعد|يوم)|موعد\s*(?:الإغلاق|الإقفال|انتهاء\s+التقديم|التقديم\s+النهائي)|(?:إغلاق|انتهاء|نهاية)\s+(?:فترة\s+)?(?:باب\s+)?(?:التقديم|التسجيل|استقبال\s+الطلبات)|يستمر\s+(?:التقديم|استقبال\s+الطلبات)\s+(?:حتى|إلى)|تاريخ\s*(?:الإغلاق|انتهاء\s+العرض)|ينتهي\s+(?:العرض|التقديم|التسجيل|استقبال\s+(?:الطلبات|طلبات))|يغلق\s+(?:باب\s+)?التقديم|صالح\s+حتى|ساري\s+حتى|العرض\s+ينتهي)(?:[^،؛.]|(?<=\d)\.(?=\d)){0,100}/;
 /**
  * The closing date that follows an explicit deadline cue. The first date after the
  * cue is the deadline; a later date in the same sentence (results, start of work)
@@ -182,6 +182,8 @@ const DEADLINE_CUE=/(?:آخر\s*(?:موعد|يوم)|موعد\s*(?:الإغلاق
 function periodEnd(text) {
   const value=normalizedDigits(text);
   const ends=[...value.matchAll(/(?:الفترة|خلال)\s+(?:من\s+)?[^.؛]{0,200}/g)].flatMap(m=>datesIn(m[0]).map(d=>d.date));
+  // «استقبال الطلبات من 27 ديسمبر إلى 7 يناير 2027»: only the date after the connector closes the period; a start alone never does.
+  for(const m of value.matchAll(/(?:استقبال\s+(?:الطلبات|طلبات\s+المنح)|التقديم)\s+من\s+[^.؛]{3,60}?\s(?:إلى|الى|حتى)\s+([^.؛]{0,60})/g)){const end=datesIn(m[1])[0];if(end)ends.push(end.date);}
   return ends.sort().at(-1)||null;
 }
 function extractExplicitDeadline(text) {
@@ -204,6 +206,13 @@ function hasHijriOnlyDeadline(text) {
   const cue=normalizedDigits(text).match(DEADLINE_CUE);
   return Boolean(cue)&&HIJRI_DATE.test(cue[0])&&!datesIn(cue[0]).length;
 }
+/** A deadline cue whose date names no year («آخر موعد للتقديم 7 يناير»): quoted for the team, never completed by a guess. */
+const YEARLESS_DATE=new RegExp(`(?<!\\d)\\d{1,2}\\s*(?:${Object.keys(GREGORIAN_MONTHS).join('|')})(?![\\p{L}])(?!\\s*[,،]?\\s*20\\d{2})`,'u');
+function yearlessDeadline(text) {
+  const cue=normalizedDigits(text).match(DEADLINE_CUE);
+  if(!cue||datesIn(cue[0]).length)return '';
+  return cue[0].match(YEARLESS_DATE)?.[0].replace(/\s+/g,' ')||'';
+}
 function isExpired(deadline) { return isPastDeadline(deadline); }
 function isOpportunity(text) { return SUPPORT.test(text) && ACTION.test(text); }
 // Site chrome (menus, footer, account links) whose surrounding text happens to mention a grant.
@@ -217,7 +226,7 @@ function isOfficialAsfGrant(item) {
 }
 function isUsefulOpportunity(item) {
   const title=plain(item.title||'');
-  if(item.sourceId===ANNOUNCEMENTS_ID)return true;
+  if(item.sourceId===ANNOUNCEMENTS_ID)return !cycles.isSkipped(item.opportunityUrl);
   if(isOfficialAsfGrant(item))return true;
   if(String(item.confidence||'').includes('تقويم صندوق دعم الجمعيات'))return true;
   if(String(item.confidence||'').includes('دليل خدمات ممكني القطاع'))return true;
@@ -268,7 +277,7 @@ function collapseClosedAsfGrants(items,trackedIds) {
   return [...items.filter(item=>!hidden.includes(item)),summary];
 }
 async function publishedOpportunities(state) {
-  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(withOfficialCalendar).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
+  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(item=>withOfficialCalendar(item,{newestCalendar:Number(state.sources?.['asf-calendar']?.calendarYear)||0})).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
   let workspace={};
   workspace=await readWorkspace();
   const trackedIds=new Set([
@@ -293,7 +302,9 @@ async function publishedOpportunities(state) {
   }
   return result;
 }
-function asfCalendarWindow(item) {
+const ASF_CALENDAR_YEAR=2026; // the year the months below were read for
+/** newestCalendar: the latest calendar year seen on the fund's page. Until one after ASF_CALENDAR_YEAR appears, its grants stay closed. */
+function asfCalendarWindow(item,{now=new Date(),newestCalendar=0}={}) {
   if(!isOfficialAsfGrant(item))return null;
   const title=plain(item.title||'');
   const source=String(item.sourceName||'');
@@ -305,9 +316,10 @@ function asfCalendarWindow(item) {
   else if(/تنمية الموارد المالية/.test(title))months=[7,11];
   else if(/المصروفات التأسيسية|المصروفات التشغيلية|الطارئ التشغيلي|الطارئ الإغاثي/.test(title))months=[5,11];
   if(!months)return null;
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'numeric'}).formatToParts(new Date());
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'numeric'}).formatToParts(now);
   const year=Number(parts.find(part=>part.type==='year')?.value),month=Number(parts.find(part=>part.type==='month')?.value);
-  const status=year<2026?'مغلق':year>2026?'يحتاج تحقق':month<months[0]?'موسمي':month>months[1]?'مغلق':'مفتوح';
+  const waiting=year>ASF_CALENDAR_YEAR&&newestCalendar<year&&item.windowStatus!=='مفتوح';
+  const status=year<2026?'مغلق':waiting?'مغلق':year>2026?'يحتاج تحقق':month<months[0]?'موسمي':month>months[1]?'مغلق':'مفتوح';
   const names=['','يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
   const range=months[0]===months[1]?names[months[0]]:`${names[months[0]]}–${names[months[1]]}`;
   const emergency=/الطارئ\s+(?:التشغيلي|الإغاثي)/.test(title);
@@ -318,11 +330,11 @@ function asfCalendarWindow(item) {
   // Keep that current status ahead of the generic calendar/FAQ wording.
   const currentEmergencyClosed=emergency&&year===2026&&month>months[1];
   const effectiveStatus=currentEmergencyClosed?'مغلق':outsideEmergencyWindow?'يحتاج تحقق':status;
-  const note=year>2026?'الجدول المنشور المتاح يخص عام 2026 فقط؛ تحقق من تقويم العام الحالي وصفحة المنتج قبل اعتماد حالة التقديم.':currentEmergencyClosed?'صفحة المنتج الرسمية تعرض الخدمة حاليًا «مغلق». انتهت فترة تقويم 2026 المنشورة (مايو–نوفمبر)؛ لا تعتمد فتحها إلا بعد تحديث رسمي جديد.':outsideEmergencyWindow&&emergencyOperating?'تقويم 2026 يحدد فترة مايو–نوفمبر، بينما تذكر الأسئلة الشائعة إتاحة الطارئ التشغيلي طوال العام؛ صفحة المنتج تعرض «مغلق» حاليًا، لذا لا يُعتمد التقديم إلا بعد تأكيد الحالة من البوابة.':outsideEmergencyWindow&&emergencyAid?'تقويم 2026 يحدد فترة مايو–نوفمبر؛ صفحة المنتج تعرض «مغلق» حاليًا. تحقق من البوابة عند ظهور حالة طارئة أو إعلان رسمي جديد.':`تقويم صندوق دعم الجمعيات الرسمي لعام 2026 يحدد فترة هذه المنحة في ${range} 2026، وتستمر خلال الفترة أو حتى نفاد المخصص. لا يحدد التقويم يوم إغلاق بعينه.`;
-  return {status:effectiveStatus,note,year:2026,months,range,emergencyAid,emergencyOperating,currentEmergencyClosed};
+  const note=waiting?`انتهت فترات تقويم ${ASF_CALENDAR_YEAR}، ولم يُنشر تقويم ${year} بعد.`:year>2026?'الجدول المنشور المتاح يخص عام 2026 فقط؛ تحقق من تقويم العام الحالي وصفحة المنتج قبل اعتماد حالة التقديم.':currentEmergencyClosed?'صفحة المنتج الرسمية تعرض الخدمة حاليًا «مغلق». انتهت فترة تقويم 2026 المنشورة (مايو–نوفمبر)؛ لا تعتمد فتحها إلا بعد تحديث رسمي جديد.':outsideEmergencyWindow&&emergencyOperating?'تقويم 2026 يحدد فترة مايو–نوفمبر، بينما تذكر الأسئلة الشائعة إتاحة الطارئ التشغيلي طوال العام؛ صفحة المنتج تعرض «مغلق» حاليًا، لذا لا يُعتمد التقديم إلا بعد تأكيد الحالة من البوابة.':outsideEmergencyWindow&&emergencyAid?'تقويم 2026 يحدد فترة مايو–نوفمبر؛ صفحة المنتج تعرض «مغلق» حاليًا. تحقق من البوابة عند ظهور حالة طارئة أو إعلان رسمي جديد.':`تقويم صندوق دعم الجمعيات الرسمي لعام 2026 يحدد فترة هذه المنحة في ${range} 2026، وتستمر خلال الفترة أو حتى نفاد المخصص. لا يحدد التقويم يوم إغلاق بعينه.`;
+  return {status:effectiveStatus,note,year:ASF_CALENDAR_YEAR,months,range,emergencyAid,emergencyOperating,currentEmergencyClosed};
 }
-function withOfficialCalendar(item) {
-  const calendar=asfCalendarWindow(item);
+function withOfficialCalendar(item,options) {
+  const calendar=asfCalendarWindow(item,options);
   if(!calendar)return item;
   const faqUrl=calendar.emergencyOperating?'https://www.asf.gov.sa/ar/knowledge-center/faq?section=7':calendar.emergencyAid?'https://www.asf.gov.sa/ar/knowledge-center/faq?section=8':null;
   const productUrl=calendar.emergencyOperating?'https://asf.gov.sa/ar/services/regular-grant-products/6':calendar.emergencyAid?'https://asf.gov.sa/ar/services/regular-grant-products/7':item.opportunityUrl||item.sourceUrl;
@@ -626,6 +638,7 @@ function recordOpportunity(state, source, link, extra={}) {
   const previousUrl = old && canonicalUrl(old.opportunityUrl) !== canonicalUrl(extra.opportunityUrl||link.url) ? old.opportunityUrl : null;
   const finalDeadline=extra.noDeadline?(extra.deadline||null):(extra.deadline||deadline||null);
   const hijriOnly=!extra.noDeadline&&!finalDeadline&&hasHijriOnlyDeadline(`${signalText} ${extra.excerpt||''}`);
+  const yearless=!extra.noDeadline&&!finalDeadline?yearlessDeadline(`${signalText} ${extra.excerpt||''}`):'';
   const windowStatus=hijriOnly?'يحتاج تحقق':extra.windowStatus||(isExpired(finalDeadline)?'مغلق':windowStatusFromText(signalText));
   const unchanged=old&&!previousTitle&&!previousUrl&&old.windowStatus===windowStatus&&(old.deadline||null)===finalDeadline;
   state.opportunities[id] = {
@@ -640,6 +653,8 @@ function recordOpportunity(state, source, link, extra={}) {
     publishedOn:extra.publishedOn||old?.publishedOn||null,
     serviceCategory:extra.serviceCategory||old?.serviceCategory||null,
     sourceId:source.id,
+    openingDate:extra.openingDate||null,
+    deadlineNote:yearless?`${yearless}، دون ذكر السنة في المصدر`:hijriOnly?'مذكور بالتاريخ الهجري فقط':null,
     deadlineBasis:finalDeadline?'مذكور صراحة في المصدر':'غير معلن في المصدر',
     lastChangedAt:unchanged?(old.lastChangedAt||old.firstSeen):new Date().toISOString(),
     previousVersions:[...(previousTitle||previousUrl?[{title:old.title,opportunityUrl:old.opportunityUrl,until:new Date().toISOString()}]:[]),...(old?.previousVersions||[])].slice(0,10)
@@ -987,10 +1002,10 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
             const checkedAt=new Date().toISOString();
             if(!round){unreadable++;state.cycles[page.id]={...(state.cycles[page.id]||{id:page.id,unreadable:true}),checkedAt};continue;}
             state.cycles[page.id]={...round,checkedAt};
-            if(round.to<today)continue;
+            if(round.to<today||cycles.isSkipped(page.url))continue;
             const excerpt=`${round.tracks?`المسارات: ${round.tracks}. `:''}${round.text}`.slice(0,500);
             // The closing date is part of the title, so next year's round of the same funder is a new opportunity.
-            if(recordOpportunity(state,{...source,name:round.funder},{title:`${round.title} · تغلق ${round.to}`,url:page.url,excerpt},{currentOpen:true,opportunityUrl:page.url,sourceUrl:page.url,applicationUrl:round.url||null,deadline:round.to,windowStatus:'يحتاج تحقق',excerpt,publishedOn:round.from,applicationMethod:round.url?'التقديم عبر رابط الجهة في الإعلان؛ تحقق من الموعد في موقعها أو بوابتها.':'لا رابط تقديم في الإعلان؛ راجع موقع الجهة.',confidence:'إعلان منشور في موقع المناسب',evidence:`يفتح في ${round.from} ويغلق في ${round.to} بحسب الإعلان؛ لم تؤكده الجهة بعد.`}))discovered++;
+            if(recordOpportunity(state,{...source,name:round.funder},{title:`${round.title} · تغلق ${round.to}`,url:page.url,excerpt},{currentOpen:true,opportunityUrl:page.url,sourceUrl:page.url,applicationUrl:round.url||null,deadline:round.to,windowStatus:'يحتاج تحقق',excerpt,openingDate:round.from,publishedOn:round.from,applicationMethod:round.url?'التقديم عبر رابط الجهة في الإعلان؛ تحقق من الموعد في موقعها أو بوابتها.':'لا رابط تقديم في الإعلان؛ راجع موقع الجهة.',confidence:'إعلان منشور في موقع المناسب',evidence:`يفتح في ${round.from} ويغلق في ${round.to} بحسب الإعلان؛ لم تؤكده الجهة بعد.`}))discovered++;
           }
           if(lastError&&!read)throw lastError;
           prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;
@@ -1107,16 +1122,21 @@ function start() {
 /** Rounds read from the announcements page since the bundled log. */
 async function getCycles() { return (await readState()).cycles || {}; }
 async function getOpportunities() {
-  const state = await readState();
-  return (await publishedOpportunities(state)).map(enrichQalbiFit)
+  const state = await readState(),rounds=cycles.allRounds(state.cycles||{});
+  return (await publishedOpportunities(state)).map(enrichQalbiFit).map(item=>String(item.confidence||'').includes('دليل خدمات')||item.summary?item:{...item,regionFit:cycles.regionOf({funder:item.sourceName,page:item.opportunityUrl},rounds)})
     .sort((a,b)=>(['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(a.windowStatus||'يحتاج تحقق')-['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(b.windowStatus||'يحتاج تحقق'))||(a.fitPriority??9)-(b.fitPriority??9)||String(b.lastSeen||'').localeCompare(String(a.lastSeen||'')));
 }
+const OTHER_ILLNESS=/غسيل\s+(?:ال)?كل|الفشل\s+الكلوي|زراعة\s+الكلى|السرطان|الأورام|التوحد|السكري|الزهايمر|التصلب|طب\s+العيون|زراعة\s+القوقعة/;
+const HEALTH_TRACK=/المسارات:[^.]*(?<![\p{L}])(?:الصحة|الصحية|الصحي)(?![\p{L}])/u;
 function enrichQalbiFit(item) {
   if(item.fitOverride) return {...item,fitCategory:item.fitOverride,fitPriority:10,fitReason:item.fitReasonOverride||'الأهلية مشروطة؛ تحقق من انطباق شروط الجهة على جمعية قلبي قبل تخصيص وقت للتقديم.'};
   const title=String(item.title||'');
   const text=`${title} ${item.excerpt||''} ${item.evidence||''}`;
   const officialCategory=item.serviceCategory||['الدعم التشغيلي والمالي','الحوكمة والامتثال','بناء القدرات','المنصات والبرامج الرقمية','مناسبات وجوائز','اخرى'].find(category=>text.includes(category))||null;
   if(/(?:مرضى القلب|أمراض القلب|جراحة القلب|عمليات القلب|مرض القلب|القسطرة القلبية|عيادة قلبية|صحة القلب)/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'صحة القلب',fitPriority:1,fitReason:'يتناول صحة القلب أو علاج مرضاه؛ طابق نطاق الخدمة وأهلية الجمعية من المصدر.'};
+  // A programme for one other illness («دعم غسيل الكلى») is health, but not heart patients' treatment.
+  if(OTHER_ILLNESS.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'علاج تخصص آخر',fitPriority:9,fitReason:'برنامج مخصص لمرض آخر غير القلب حسب عنوانه؛ لا يُقترح ضمن خطوات اليوم.'};
+  if(HEALTH_TRACK.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'الصحة من المسارات المعلنة لهذه الدورة؛ تحقق من المصدر أن علاج مرضى القلب ضمنها.'};
   if(/(?:العمليات\s+الجراحية|علاج\s+المرضى|تكاليف\s+العلاج|الخدمات\s+الصحية|الجمعيات\s+الصحية|الجهات\s+الصحية|الرعاية\s+الصحية|غير\s+القادرين\s+على\s+(?:العلاج|تحمل))/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'يموّل العلاج أو الخدمات الصحية عبر الجمعيات؛ مجال قريب من عمل قلبي. طابق المنتج والأهلية من المصدر.'};
   if(/(?:(?:استقبال|تقديم)\s+طلبات\s+المنح|المنح\s+(?:لشركائها|للجهات\s+الخيرية)|فترة\s+(?:المنح|التقديم)|برنامج\s+المنح|دورة\s+المنح)/.test(text)&&!/(?:جائزة|مسابقة)/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'تمويل المشاريع',fitPriority:2,fitReason:'إعلان فترة منح لجهات خيرية؛ تحقق من المسارات المفتوحة ومن شرط التسجيل المسبق شريكًا لدى الجهة.'};
   if(/تقويم منح صندوق دعم الجمعيات/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'متابعة تقويم المنح',fitPriority:2,fitReason:'إشعار لتحديث فترات منح الصندوق من التقويم الرسمي؛ ليس منحة مستقلة ولا يعني أن باب التقديم مفتوح.'};
@@ -1217,4 +1237,4 @@ async function getStatus() {
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
 module.exports={nightTick,isNight,pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getCycles,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
-  _test:{pageLooksBlocked,pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};
+  _test:{pageLooksBlocked,pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,yearlessDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,asfCalendarWindow,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

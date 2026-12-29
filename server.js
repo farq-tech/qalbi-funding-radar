@@ -424,9 +424,20 @@ function funderMonitorInfo(donor,records,sourceStates,bySourceUrl,{entry=null,te
   if(!source)return {status:'not-scheduled',url};
   return {status:source.manualOnly?'manual':'monitored',failures:Number(source.consecutiveFailures)||0,lastError:source.lastError?String(source.lastError).slice(0,160):'',url,urlFrom:from,sourceId:source.id,tier:source.tier||'normal',sharedWith,lastAttemptAt:source.lastAttemptAt,lastSuccessAt:source.lastSuccessAt,lastResult:source.lastResult||(source.lastAttemptAt?(source.lastError?'error':'success'):'never-checked'),nextDueAt:source.nextDueAt};
 }
+/** A funder whose recorded scope leaves Riyadh out does so for its opportunities too, unless the announcement names the regions itself. */
+async function withFunderScope(db,items) {
+  const donors=await allDonorsWithUpdates(db),byDonor=directory.recordsByDonor(db),scopes=new Map();
+  const scopeOf=donor=>{const id=String(donor.id);if(!scopes.has(id)){const records=byDonor.get(id)||[];scopes.set(id,funderCheck.geoScope(records,siteStudy.studyForRecords(db,records)?.study||null));}return scopes.get(id);};
+  return items.map(item=>{
+    if(!item.regionFit||item.regionFit.region||item.windowStatus==='مغلق')return item;
+    const donor=donors.find(d=>item.sourceId===`donor-${d.id}`)||donors.find(d=>cycles.nameMatch(d['الجهة'],item.sourceName)===10),scope=donor&&scopeOf(donor);
+    return scope?.excludesRiyadh?{...item,regionFit:{...item.regionFit,out:true,region:scope.label,funderScope:scope.text||scope.label}}:item;
+  });
+}
 /** Directory records, each funder's tags and monitoring, and figures for the funders page. */
 async function focusData(db) {
-  const today=core.riyadhDate(),[view,donors,monitored]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+  const today=core.riyadhDate(),[view,donors,detected]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),monitor.getOpportunities().catch(()=>[])]);
+  const monitored=await withFunderScope(db,detected);
   const funders=donors.map(d=>({id:d.id,name:d['الجهة'],site:d['رابط الموقع الرسمي']||'',...view.funders[d.id]}));
   const apps=focus.collectApplications({donors,db,monitored});
   const cases=(db.needs||[]).filter(n=>n.qalbi?.code&&n.qalbi.state==='active'&&n.qalbi.missing!==true);
@@ -736,8 +747,9 @@ async function api(req,res,pathName) {
     if(!q.ok&&q.reason!=='off')log.warn('board_report_qalbi_unavailable',{reason:q.reason});
     // Available now: funders whose door is open, plus monitored and recorded opportunities still open and not yet applied for.
     const appliedAuto=new Set(Object.entries(db.opportunityApplications||{}).filter(([,r])=>r.status&&!['لم يقدم','غير موثق في ملف المتابعة'].includes(r.status)).map(([id])=>id));
-    // Only opportunities a named team member approved as open from the official source are counted; detected ones wait in «تحتاج تحقق».
-    const openOpportunities={funders:funders.filter(funderCheck.countsAsOpen).length,unverifiedFunders:funders.filter(f=>f.standing?.key==='apply'&&!funderCheck.countsAsOpen(f)).length,monitored:monitored.filter(o=>{const r=db.opportunityApplications?.[o.id]||{};return isApprovedOpen(r.windowStatus,r.windowVerifiedBy,r.windowVerifiedAt)&&!appliedAuto.has(o.id)&&!(o.deadline&&o.deadline<today);}).length,manual:(db.manualOpportunities||[]).filter(o=>isApprovedOpen(o.windowStatus,o.windowVerifiedBy,o.windowVerifiedAt)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')&&!(o.deadline&&o.deadline<today)).length};
+    // Opportunities open by their source count at once when they suit Qalbi; no approval is waited for. Funders still need theirs.
+    const scoped=await withFunderScope(db,monitored);
+    const openOpportunities={funders:funders.filter(funderCheck.countsAsOpen).length,unverifiedFunders:funders.filter(f=>f.standing?.key==='apply'&&!funderCheck.countsAsOpen(f)).length,monitored:scoped.filter(o=>{const r=db.opportunityApplications?.[o.id]||{};return !String(o.confidence||'').includes('دليل خدمات')&&!o.summary&&focus.isOpenWindow(o,r,today)&&focus.suitsQalbi(o,r)&&!appliedAuto.has(o.id);}).length,manual:(db.manualOpportunities||[]).filter(o=>focus.isOpenWindow(o,{},today)&&['مرصودة','قيد التجهيز','تم التحقق',''].includes(o.status||'')).length};
     openOpportunities.total=openOpportunities.funders+openOpportunities.monitored+openOpportunities.manual;
     return json(res,200,{...focus.boardReport({apps,gifts:db.gifts||[],needs:db.needs||[],funders,month,today,qalbi:q.ok?q.data:null,openOpportunities}),qalbiStatus:q.ok?'ok':q.reason==='off'?'off':'unavailable',generatedOn:today});
   }
@@ -1156,7 +1168,7 @@ async function api(req,res,pathName) {
       return record;
     });
     kickQalbiFlush();
-    if(result&&result._approvedNow){delete result._approvedNow;const item=(await monitor.getOpportunities().catch(()=>[])).find(o=>o.id===monitoredMatch[1]);approvedOpportunityAlert({title:item?.title,url:`/opportunities.html#auto-${encodeURIComponent(monitoredMatch[1])}`,by:result.windowVerifiedBy});}
+    if(result&&result._approvedNow){delete result._approvedNow;const alerted=(await readDb()).pushEvents?.[`open|${monitoredMatch[1]}|${sourceItem?.deadline||''}`],item=(await monitor.getOpportunities().catch(()=>[])).find(o=>o.id===monitoredMatch[1]);if(!alerted)approvedOpportunityAlert({title:item?.title,url:`/opportunities.html#auto-${encodeURIComponent(monitoredMatch[1])}`,by:result.windowVerifiedBy});}
     if(result==='verification-required')return json(res,400,{error:'تحقق نافذة التقديم صالح لمدة ٧ أيام. افتح المصدر الرسمي وأكد المراجعة وسجّل اسم المراجع قبل اعتماد الفرصة.'});
     if(!result)return json(res,400,{error:'المشروع المرتبط غير موجود؛ حدّث قائمة مشاريع قلبي ثم أعد المحاولة.'});
     return json(res,200,result);
@@ -1459,9 +1471,9 @@ async function api(req,res,pathName) {
   if(pathName==='/api/opportunities'&&req.method==='GET') {
     const [opportunities,db,sourceStates]=await Promise.all([monitor.getOpportunities(),readDb(),monitor.getSourceStates()]);
     // previousVersions (title/URL history) and summaryOf are kept in the monitor state and backups; the page does not use them.
-    return json(res,200,opportunities.map(({previousVersions,summaryOf,...item})=>{
+    return json(res,200,(await withFunderScope(db,opportunities)).map(({previousVersions,summaryOf,...item})=>{
       const record=db.opportunityApplications?.[item.id];
-      const view=record?.windowStatus?{...item,windowStatus:record.windowStatus,windowVerifiedBy:record.windowVerifiedBy,windowVerifiedAt:record.windowVerifiedAt}:item;
+      const view=record?.windowStatus&&record.windowStatus!=='يحتاج تحقق'?{...item,windowStatus:record.windowStatus,windowVerifiedBy:record.windowVerifiedBy,windowVerifiedAt:record.windowVerifiedAt}:item;
       return {...view,detectedWindowStatus:item.windowStatus||'يحتاج تحقق',verification:monitoredVerification(item,record,sourceStates)};
     }));
   }
@@ -1733,7 +1745,7 @@ async function createOpportunityTask(opportunity) {
   const day=core.riyadhDate();
   // Judge the opportunity as the page shows it (official calendars close grants the raw page still lists).
   const shown=(await monitor.getOpportunities().catch(()=>[])).find(item=>String(item.id)===String(opportunity.id));
-  if(shown?.windowStatus==='مغلق')return null;
+  if(shown?.windowStatus==='مغلق'||shown?.regionFit?.out)return null;
   if(opportunity.summary||opportunity.windowStatus==='مغلق'||(/^\d{4}-\d{2}-\d{2}$/.test(String(opportunity.deadline||''))&&opportunity.deadline<day))return null;
   return mutateDb(db=>{
     if(db.tasks.some(task=>task.relatedType==='فرصة مرصودة'&&String(task.relatedId)===String(opportunity.id)))return null;
@@ -1770,7 +1782,7 @@ async function ensurePermitTask() {
     db.tasks.unshift(task);ws.addActivity(db,{type:'task',id:task.id,action:'create',summary:task.title});return task;
   });
 }
-/** The only alert for a new opportunity: sent once a named team member has approved it as open. */
+/** For what the team approves itself (a page change, or one the automatic alert left out): sent once a named team member has approved it as open. */
 function approvedOpportunityAlert({title,url,by}) {
   log.info('opportunity_approved',{hasUrl:Boolean(url)});
   if(pushConfigured)deliverPush({title:'فرصة دعم معتمدة',body:`${String(title||'فرصة دعم').slice(0,110)} — اعتمدها ${String(by||'').slice(0,40)} من المصدر الرسمي.`,url}).catch(error=>log.error('push_dispatch_failed',{error}));
@@ -1778,8 +1790,8 @@ function approvedOpportunityAlert({title,url,by}) {
 const isApprovedOpen=(windowStatus,by,at)=>windowStatus==='مفتوح'&&Boolean(String(by||'').trim())&&isRecentManualVerification(at);
 function registerMonitorHandlers() {
   monitor.setNewOpportunityHandler(opportunity=>{
-    // A detected opportunity only opens a review task (the «تحتاج تحقق» list). No alert is sent until a named
-    // team member approves it from its official source (see approvedOpportunityAlert).
+    // A detected opportunity only opens a review task (the «تحتاج تحقق» list). The alert for a suitable open one
+    // goes out from dispatchDeadlineReminders within the hour, without waiting for anyone's approval.
     createOpportunityTask(opportunity).catch(error=>log.error('auto_task_failed',{error}));
   });
   monitor.setSourceFailureHandler(({id,name,failures})=>{
@@ -1795,11 +1807,12 @@ async function dispatchDeadlineReminders() {
   deadlineDispatchRunning=true;
   try {
     const db=await readDb();if(!(db.pushSubscriptions||[]).length)return;
-    const opportunities=await monitor.getOpportunities(),donors=await allDonorsWithUpdates(db);
+    const opportunities=await withFunderScope(db,await monitor.getOpportunities()),donors=await allDonorsWithUpdates(db),day=core.riyadhDate(),openKey=item=>`open|${item.id}|${item.deadline||''}`,alertedBefore=key=>{const at=db.pushEvents?.[key];return Boolean(at)&&core.riyadhDate(new Date(at))<day;}; // a reminder never follows its first alert on the same day
+   
     const candidates=[
-      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},windowStatus=record.windowStatus||item.windowStatus||'يحتاج تحقق';return {id:`auto-${item.id}`,title:item.title,deadline:record.teamDeadline||item.deadline,status:record.status||item.status,windowStatus,verified:windowStatus==='مفتوح'&&Boolean(String(record.windowVerifiedBy||'').trim()),stale:!isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
-      ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,windowStatus:item.windowStatus,verified:item.windowStatus==='مفتوح'&&Boolean(String(item.windowVerifiedBy||'').trim()),stale:!isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
-      ...donors.map(item=>{const listedWindow=item['نافذة مفتوحة الآن؟'],verified=listedWindow==='نعم'&&Boolean(String(item['آخر تحقق بواسطة الجمعية']||'').trim())&&isRecentManualVerification(item['آخر تحقق']);return {id:`donor-${item.id}`,title:item['الجهة'],deadline:item['الموعد النهائي'],status:db.applications?.[String(item.id)]?.status||item['حالة التقديم'],windowStatus:listedWindow==='لا'?'مغلق':listedWindow==='موسمي'?'موسمي':verified?'مفتوح':'يحتاج تحقق',verified,url:`/organization.html?id=${encodeURIComponent(item.id)}`};})
+      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},by=String(record.windowVerifiedBy||'').trim(),deadline=record.teamDeadline||item.deadline;return {id:`auto-${item.id}`,title:item.title,deadline,status:record.status||item.status,due:focus.isOpenWindow(item,record,day)&&focus.suitsQalbi(item,record)&&record.status!=='لا يناسبنا'&&(Boolean(by)||alertedBefore(openKey({id:item.id,deadline}))),by,stale:!isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
+      ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,due:focus.isOpenWindow(item,{},day),by:String(item.windowVerifiedBy||'').trim(),stale:!isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
+      ...donors.map(item=>{const listedWindow=item['نافذة مفتوحة الآن؟'],verified=listedWindow==='نعم'&&Boolean(String(item['آخر تحقق بواسطة الجمعية']||'').trim())&&isRecentManualVerification(item['آخر تحقق']);return {id:`donor-${item.id}`,title:item['الجهة'],deadline:item['الموعد النهائي'],status:db.applications?.[String(item.id)]?.status||item['حالة التقديم'],due:verified,by:'team',url:`/organization.html?id=${encodeURIComponent(item.id)}`};})
     ];
     const now=new Date(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(now),todayMs=Date.parse(`${today}T12:00:00Z`),events=[];
     const localHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',hourCycle:'h23'}).format(now));
@@ -1809,16 +1822,20 @@ async function dispatchDeadlineReminders() {
       if(delivered)events.push(digestKey);
     }
     for(const item of candidates) {
-      if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||item.windowStatus==='مغلق'||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
+      if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
       const days=Math.round((Date.parse(`${item.deadline}T12:00:00Z`)-todayMs)/86400000);
       if(![7,1,0].includes(days))continue;
-      // No alert about anything a team member has not approved; it stays visible, tagged «غير متحقق». An approval
-      // older than 7 days still gets its reminder, asking to verify again (review item 11), so work in progress is not dropped.
-      if(!item.verified)continue;
-      const key=`${item.id}|${item.deadline}|${days}|${item.verified?'verified':'check'}`;if(db.pushEvents?.[key])continue;
+      // An opportunity needs no approval (its first message comes before its reminders); a funder's own window still does.
+      if(!item.due)continue;
+      const key=`${item.id}|${item.deadline}|${days}|verified`;if(db.pushEvents?.[key])continue;
       const dayLabel=days===0?'اليوم':days===1?'غدًا':'بعد ٧ أيام';
-      const sent=await deliverPush(item.verified?{title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · ${item.stale?'آخر تحقق من النافذة أقدم من ٧ أيام؛ افتح المصدر وأعد التحقق قبل التقديم.':'النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.'}`,url:item.url}:{title:`تحقق من الموعد قبل الإغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,100)} · لم يوثق الفريق نافذة تقديم مفتوحة حديثًا؛ افتح المصدر الرسمي للتحقق قبل التقديم.`,url:item.url});
+      const sent=await deliverPush({title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · ${!item.by?'مفتوحة بحسب الإعلان؛ راجع الشروط ورابط التقديم.':item.stale?'آخر تحقق من النافذة أقدم من ٧ أيام؛ افتح المصدر وأعد التحقق قبل التقديم.':'النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.'}`,url:item.url});
       if(sent)events.push(key);
+    }
+    // Newly open and suitable: one message for all of them, once per opportunity, without waiting for an approval.
+    if(localHour>=8){
+      const fresh=focus.openToAlert({monitored:opportunities,db,today}).map(item=>({item,key:openKey(item)})).filter(({key})=>!db.pushEvents?.[key]);
+      if(fresh.length&&await deliverPush(focus.openMessage(fresh.map(({item})=>item))))events.push(...fresh.map(({key})=>key));
     }
     // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).
     const focusNow=await focusData(db);
