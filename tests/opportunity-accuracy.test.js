@@ -53,6 +53,8 @@ test('alert: every open suitable opportunity in one message, with no approval',(
   const db={opportunityApplications:{approved:{windowStatus:'مفتوح',windowVerifiedBy:'سارة'},dismissed:{status:'لا يناسبنا'}}};
   const due=focus.openToAlert({monitored:list,db,today});
   assert.deepEqual(due.map(x=>x.id),['b','a']);
+  const edited=focus.openToAlert({monitored:[item('a')],db:{opportunityApplications:{a:{teamDeadline:'2027-01-05'}}},today})[0];
+  assert.equal(edited.deadline,'2027-01-05');assert.equal(edited.key,due[1].key); // an edited deadline is not a new alert
   const two=focus.openMessage(due),one=focus.openMessage(due.slice(0,1));
   assert.equal(two.title,'فرصتان مفتوحتان تناسبان قلبي');assert.equal(two.url,'/opportunities.html');
   assert.match(one.body,/b تغلق غدًا/);assert.match(one.url,/#auto-b$/);

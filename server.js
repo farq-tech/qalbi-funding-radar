@@ -1168,7 +1168,7 @@ async function api(req,res,pathName) {
       return record;
     });
     kickQalbiFlush();
-    if(result&&result._approvedNow){delete result._approvedNow;const alerted=(await readDb()).pushEvents?.[`open|${monitoredMatch[1]}|${sourceItem?.deadline||''}`],item=(await monitor.getOpportunities().catch(()=>[])).find(o=>o.id===monitoredMatch[1]);if(!alerted)approvedOpportunityAlert({title:item?.title,url:`/opportunities.html#auto-${encodeURIComponent(monitoredMatch[1])}`,by:result.windowVerifiedBy});}
+    if(result&&result._approvedNow){delete result._approvedNow;const alerted=(await readDb()).pushEvents?.[focus.openAlertKey({id:monitoredMatch[1],deadline:sourceItem?.deadline})],item=(await monitor.getOpportunities().catch(()=>[])).find(o=>o.id===monitoredMatch[1]);if(!alerted)approvedOpportunityAlert({title:item?.title,url:`/opportunities.html#auto-${encodeURIComponent(monitoredMatch[1])}`,by:result.windowVerifiedBy});}
     if(result==='verification-required')return json(res,400,{error:'تحقق نافذة التقديم صالح لمدة ٧ أيام. افتح المصدر الرسمي وأكد المراجعة وسجّل اسم المراجع قبل اعتماد الفرصة.'});
     if(!result)return json(res,400,{error:'المشروع المرتبط غير موجود؛ حدّث قائمة مشاريع قلبي ثم أعد المحاولة.'});
     return json(res,200,result);
@@ -1808,10 +1808,10 @@ async function dispatchDeadlineReminders() {
   deadlineDispatchRunning=true;
   try {
     const db=await readDb();if(!(db.pushSubscriptions||[]).length)return;
-    const opportunities=await withFunderScope(db,await monitor.getOpportunities()),donors=await allDonorsWithUpdates(db),day=core.riyadhDate(),openKey=item=>`open|${item.id}|${item.deadline||''}`,alertedBefore=key=>{const at=db.pushEvents?.[key];return Boolean(at)&&core.riyadhDate(new Date(at))<day;}; // a reminder never follows its first alert on the same day
+    const opportunities=await withFunderScope(db,await monitor.getOpportunities()),donors=await allDonorsWithUpdates(db),day=core.riyadhDate(),alertedBefore=key=>{const at=db.pushEvents?.[key];return Boolean(at)&&core.riyadhDate(new Date(at))<day;}; // a reminder never follows its first alert on the same day
    
     const candidates=[
-      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},by=String(record.windowVerifiedBy||'').trim(),deadline=record.teamDeadline||item.deadline;return {id:`auto-${item.id}`,title:item.title,deadline,status:record.status||item.status,due:focus.isOpenWindow(item,record,day)&&focus.suitsQalbi(item,record)&&record.status!=='لا يناسبنا'&&(Boolean(by)||alertedBefore(openKey({id:item.id,deadline}))),by,stale:!isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
+      ...opportunities.filter(item=>!String(item.confidence||'').includes('دليل خدمات ممكني القطاع')).map(item=>{const record=db.opportunityApplications?.[item.id]||{},by=String(record.windowVerifiedBy||'').trim(),deadline=record.teamDeadline||item.deadline;return {id:`auto-${item.id}`,title:item.title,deadline,status:record.status||item.status,due:focus.isOpenWindow(item,record,day)&&focus.suitsQalbi(item,record)&&record.status!=='لا يناسبنا'&&(Boolean(by)||alertedBefore(focus.openAlertKey(item))),by,stale:!isRecentManualVerification(record.windowVerifiedAt),url:`/opportunities.html#auto-${encodeURIComponent(item.id)}`};}),
       ...(db.manualOpportunities||[]).map(item=>({id:`manual-${item.id}`,title:item.title,deadline:item.deadline,status:item.status,due:focus.isOpenWindow(item,{},day),by:String(item.windowVerifiedBy||'').trim(),stale:!isRecentManualVerification(item.windowVerifiedAt),url:`/opportunities.html#manual-${encodeURIComponent(item.id)}`})),
       ...donors.map(item=>{const listedWindow=item['نافذة مفتوحة الآن؟'],verified=listedWindow==='نعم'&&Boolean(String(item['آخر تحقق بواسطة الجمعية']||'').trim())&&isRecentManualVerification(item['آخر تحقق']);return {id:`donor-${item.id}`,title:item['الجهة'],deadline:item['الموعد النهائي'],status:db.applications?.[String(item.id)]?.status||item['حالة التقديم'],due:verified,by:'team',url:`/organization.html?id=${encodeURIComponent(item.id)}`};})
     ];
@@ -1835,7 +1835,7 @@ async function dispatchDeadlineReminders() {
     }
     // Newly open and suitable: one message for all of them, once per opportunity, without waiting for an approval.
     if(localHour>=8){
-      const fresh=focus.openToAlert({monitored:opportunities,db,today}).map(item=>({item,key:openKey(item)})).filter(({key})=>!db.pushEvents?.[key]);
+      const fresh=focus.openToAlert({monitored:opportunities,db,today}).map(item=>({item,key:item.key})).filter(({key})=>!db.pushEvents?.[key]);
       if(fresh.length&&await deliverPush(focus.openMessage(fresh.map(({item})=>item))))events.push(...fresh.map(({key})=>key));
     }
     // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).
