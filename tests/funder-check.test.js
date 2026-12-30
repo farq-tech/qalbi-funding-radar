@@ -133,5 +133,5 @@ test('funder verification: unverified until a named team member approves; reason
   assert.equal(fc.countsAsOpen({ standing: { key: 'apply' }, verification: { verified: true } }), true);
   const fit = fitOf({ study: { treatment: 'yes', health: 'yes', supportsCharities: 'yes', channel: 'portal', applicationStatus: 'open' }, standing: { key: 'apply' }, review: { level: 'high', by: 'x', at: '2026-12-14' }, gate: { met: true, unmet: [], conflicts: [], verified: false } });
   assert.equal(fit.level, 'medium');
-  assert.match(fit.label, /غير متحقق/);
+  assert.equal(fit.label, 'ملاءمة متوسطة', 'no warning label on the fit');
 });

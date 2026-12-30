@@ -63,6 +63,6 @@ test('an unverified funder is still listed, but not counted as open, and comes a
   const d = directorView({ today, profile: { facts }, funders: [unverified, funder(1)], activity: [{ at: '2026-12-10T08:00:00Z', type: 'task' }] });
   assert.equal(d.reality.apply, 1);
   assert.equal(d.reality.unverifiedApply, 1);
-  const i1 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 1'), i9 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 9 (غير متحقق)');
+  const i1 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 1'), i9 = d.week.findIndex(w => w.text === 'قدّم إلى جهة 9');
   assert.ok(i1 >= 0 && i9 > i1);
 });
