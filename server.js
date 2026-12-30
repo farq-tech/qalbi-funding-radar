@@ -814,12 +814,7 @@ async function api(req,res,pathName) {
     const params=new URL(req.url,'http://localhost').searchParams,db=await readDb(),[view,donors,permitStatus]=await Promise.all([directoryView(db),allDonorsWithUpdates(db),currentPermitStatus()]);
     const c=(db.needs||[]).find(n=>n.qalbi?.code&&String(n.id)===String(params.get('case'))),donor=donors.find(d=>String(d.id)===String(params.get('funder')));
     if(!c||!donor)return json(res,404,{error:'الحالة أو الجهة غير موجودة.'});
-    // An unverified funder: a clear warning comes first; the file is prepared only once the team acknowledges it.
     const verification=view.funders[donor.id]?.verification||{verified:false,reasons:[]};
-    if(!verification.verified&&params.get('acknowledgeUnverified')!=='1'){
-      log.info('application_file_unverified_warning',{funder:donor.id,reasons:verification.reasons.map(r=>r.key)});
-      return json(res,409,{unverified:true,funder:{id:donor.id,name:donor['الجهة']},reasons:verification.reasons,error:'هذه الجهة غير متحقق منها: لم يعتمدها أحد من الفريق. راجع الأسباب قبل تجهيز الملف.'});
-    }
     const study=view.funders[donor.id]?.study||null,profile=profileLib.withProfileDefaults(db.organizationProfile),documents=db.documents||[],today=core.riyadhDate();
     const verdict=eligibility.opportunityVerdict({opportunity:{requirements:[...(study?.requiredDocuments||[]),donor['أبرز المتطلبات']||''].join('\n'),windowStatus:donorWindow(donor)},funderCodes:String(donor['شروط الأهلية']||'').split(',').map(x=>x.trim()).filter(Boolean),profile,documents,context:{permitStatus,registrationStatus:donor['حالة التسجيل لدى الجهة']||'غير معروف'}});
     const file=applicationFileLib.applicationFile({c,donor,study,conflicts:view.funders[donor.id]?.check?.conflicts||[],profile,documents,verdict,today});

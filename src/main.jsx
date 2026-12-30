@@ -598,7 +598,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   useEffect(()=>setSearchOpen(false),[page]);
   useEffect(()=>{const desktop=document.getElementById('desktop-push-slot'),mobile=document.getElementById('mobile-push-slot'),query=window.matchMedia('(max-width: 840px)');const update=()=>setPushTarget(query.matches?mobile:desktop);update();query.addEventListener?.('change',update);return()=>query.removeEventListener?.('change',update);},[]);
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
-  // A page the role does not use is left out of the tabs; what no team member approved carries «غير متحقق».
+  // A page the role does not use is left out of the tabs.
   const shown=id=>!(auth?.role==='monitor'&&MANAGER_PAGES.has(id));
   useEffect(()=>{document.body.classList.toggle('is-viewer',auth?.role==='viewer');},[auth?.role]);
   const current=sectionOf(page),tabs=[...current.pages,...openNow(current,page)].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page&&shown(id)).map(routeOf).filter(Boolean);
@@ -872,12 +872,6 @@ function FunderTracking({d,info,workspace,onSaved}){
     {message&&<p className={message.tone==='red'?'form-error':'save-message'} role={message.tone==='red'?'alert':'status'}>{message.text}</p>}
   </div>;
 }
-/** «غير متحقق»: shown, never hidden, in its own colour; the reasons say what is missing for a team member to approve it. */
-function UnverifiedTag({reasons=[]}){return <span className="unverified-tag" title={reasons.map(r=>r.text||r).join(' · ')||'لم يعتمدها مراجع من الفريق بعد'}>غير متحقق</span>;}
-function UnverifiedWhy({reasons=[],what='الجهة'}){
-  if(!reasons.length)return null;
-  return <div className="unverified-why" role="note"><b>لماذا {what} غير متحقق منها:</b><ul>{reasons.map((r,i)=><li key={i}>{r.text||r}</li>)}</ul><small>لا تُحسب في «بابها مفتوح» ولا في لوحة المدير ولا في تقرير المجلس، ولا تأخذ «ملاءمة عالية»، ولا يُرسل عنها تنبيه حتى يعتمدها أحد الفريق باسمه.</small></div>;
-}
 function FunderCard({row,dir,workspace,onSaved}){
   const {d,info,records}=row,tags=info?.tags||{},m=info?.monitor,st=info?.study||null,first=records[0]?.fields||{},relevance=String(d['ملاءمة قلبي']||'');
   const place=[first['المدينة'],first['المنطقة']&&first['المنطقة']!==first['المدينة']?first['المنطقة']:''].filter(Boolean).join('، ')||(records.length?'':d['المدينة']||'');
@@ -913,14 +907,13 @@ function FunderCard({row,dir,workspace,onSaved}){
       <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${d.id}`}>{d['الجهة']}</a>{info?.fit&&<span className={`fit-badge fit-${info.fit.level}`} title={[...info.fit.reasons,...info.fit.cautions].join(' · ')||info.fit.label}>{info.fit.label}</span>}</div>
       {[d['التصنيف'],place].filter(Boolean).length>0&&<p>{[d['التصنيف'],place].filter(Boolean).join(' · ')}</p>}
       {/* One line: where it stands, then what to do. The why and the sources are under «التفاصيل». */}
-      {(info?.standing||info?.verification)&&<p className={`standing-line standing-${info.standing?.key}`}>{info.standing&&<b>{info.standing.label}</b>}{(next||info?.standing?.next)&&<span className="dir-next-inline">{next||info.standing.next}</span>}{info.verification&&!info.verification.verified&&info.standing?.key==='apply'&&<UnverifiedTag reasons={info.verification.reasons}/>}</p>}
+      {info?.standing&&<p className={`standing-line standing-${info.standing?.key}`}>{info.standing&&<b>{info.standing.label}</b>}{(next||info?.standing?.next)&&<span className="dir-next-inline">{next||info.standing.next}</span>}</p>}
       {info?.check?.conflicts?.length>0&&<p className="check-conflict" role="note"><Icon name="bell" size={14}/> تعارض بين الدليل والموقع الرسمي: {info.check.conflicts[0]}. خارج الترشيح حتى يحسمه الفريق.</p>}
     </header>
     {primary&&<a className="button dir-primary" href={primary.href} target="_blank" rel="noopener noreferrer">{primary.label} <Icon name="external" size={15}/></a>}
     <details className="q-disclosure org-more"><summary>التفاصيل</summary>
       <div className="dir-about">
         {info?.standing&&<p className="dir-note">{info.standing.reason} · {info.standing.source}{info.standing.checkedAt?` ${formatDate(info.standing.checkedAt)}`:''}</p>}
-        {info?.verification&&!info.verification.verified&&<UnverifiedWhy reasons={info.verification.reasons}/>}
         {scopeLine}
         {info?.fit?.reasons?.length>0&&<p className="fit-why">{info.fit.reasons.join(' · ')}</p>}
   {what&&<ClampText className="dir-what"><b>{what[0]}:</b> {what[1]}</ClampText>}
@@ -1357,7 +1350,7 @@ function Opportunities(props) {
   if(!health)return <Skeleton kind="list"/>;
   // The page is never hidden. When the automatic check has not succeeded recently, a notice says so above the list.
   if(health.working)return <OpportunitiesLive {...props}/>;
-  return <><Notice tone="amber"><strong>لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة</strong> ({formatNumber(health.succeeded)} من {formatNumber(health.total)} مصدرًا). الفرص أدناه من آخر فحص ناجح، وكل ما لم يعتمده مراجع يظهر بوسم «غير متحقق» ولا يُحسب. <a href="/sources.html">حالة المصادر</a></Notice><OpportunitiesLive {...props}/></>;
+  return <><Notice tone="amber"><strong>لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة</strong> ({formatNumber(health.succeeded)} من {formatNumber(health.total)} مصدرًا). الفرص أدناه من آخر فحص ناجح. <a href="/sources.html">حالة المصادر</a></Notice><OpportunitiesLive {...props}/></>;
 }
 function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const [items,setItems]=useState([]),[status,setStatus]=useState(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[sourceTaskBusy,setSourceTaskBusy]=useState(''),[sourceReviewModal,setSourceReviewModal]=useState(null),[sourceReviewDate,setSourceReviewDate]=useState(''),[sourceReviewError,setSourceReviewError]=useState(''),[sourceReviewBusy,setSourceReviewBusy]=useState(false),[error,setError]=useState(''),[manualModal,setManualModal]=useState(()=>{const params=new URLSearchParams(location.search);return params.get('add')==='manual'?{status:'مرصودة',sourceName:params.get('sourceName')||'',sourceUrl:params.get('sourceUrl')||'',opportunityUrl:''}:null;}),[manualError,setManualError]=useState(''),[query,setQuery]=useState(''),[segment,setSegment]=useState(()=>location.hash==='#manual-opportunities'?'manual':'all'),[filtersOpen,setFiltersOpen]=useState(false),[manualStatus,setManualStatus]=useState(''),[windowFilter,setWindowFilter]=useState(()=>new URLSearchParams(location.search).get('window')||''),[autoKind,setAutoKind]=useState(()=>new URLSearchParams(location.search).get('kind')||'grants'),[autoFit,setAutoFit]=useState(''),[page,setPage]=useState(0),[deepLinkId]=useState(()=>location.hash.startsWith('#auto-')||location.hash.startsWith('#manual-')?location.hash.slice(1):'');
@@ -2334,7 +2327,7 @@ function CaseFunders({match,onClose}){
       <div className="action-group"><CopyButton text={letter.text} label="نسخ الخطاب"/><Button onClick={download}>تنزيل ملف نصي</Button>{letter.funder.applicationUrl&&<a className="button primary" href={letter.funder.applicationUrl} target="_blank" rel="noopener noreferrer">قناة التقديم <Icon name="external" size={14}/></a>}</div>
     </div>:match.funders.length?<ol className="match-list">{match.funders.map(f=><li key={f.id} className="match-row">
       <div><a href={`/organization.html?id=${f.id}`} className="match-name">{f.name}</a>
-        <div className="q-chip-row">{!f.verified&&<UnverifiedTag reasons={f.unverifiedReasons||[]}/>}<span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
+        <div className="q-chip-row"><span className={`fit-badge fit-${f.fit.level}`}>{f.fit.label}</span><Chip tone="teal">{f.why}</Chip>{f.standing==='apply'&&<Chip tone="solid">بابها مفتوح</Chip>}{f.channel&&<Chip tone="sand">{f.channel}</Chip>}</div>
         {f.missing.length>0&&<small className="match-missing">ينقصك: {f.missing.slice(0,3).join('، ')}{f.missing.length>3?` و${f.missing.length-3} أخرى`:''}</small>}
       </div>
       <div className="action-group"><a className="button primary" href={`/application-file.html?case=${encodeURIComponent(match.caseId)}&funder=${encodeURIComponent(f.id)}`}>جهّز ملف التقديم كاملًا</a><Button onClick={()=>draft(f)} disabled={Boolean(busy)}>{busy===String(f.id)?'…':'الخطاب فقط'}</Button></div>
@@ -2398,17 +2391,9 @@ function BoardReport(){
 
 // ---- «ملف التقديم كاملًا»: one case to one funder, printable. Nothing is sent from here.
 function ApplicationFile(){
-  const params=new URLSearchParams(location.search),[f,setF]=useState(null),[error,setError]=useState(''),[warning,setWarning]=useState(null);
-  const load=(acknowledge=false)=>{setWarning(null);setF(null);api(`/api/application-file?case=${encodeURIComponent(params.get('case')||'')}&funder=${encodeURIComponent(params.get('funder')||'')}${acknowledge?'&acknowledgeUnverified=1':''}`).then(setF).catch(e=>e.payload?.unverified?setWarning(e.payload):setError(e.message));};
-  useEffect(()=>{load();},[]);
+  const params=new URLSearchParams(location.search),[f,setF]=useState(null),[error,setError]=useState('');
+  useEffect(()=>{api(`/api/application-file?case=${encodeURIComponent(params.get('case')||'')}&funder=${encodeURIComponent(params.get('funder')||'')}`).then(setF).catch(e=>setError(e.message));},[]);
   if(error)return <Notice tone="red">{error}</Notice>;
-  // Unverified funder: the warning comes before anything is prepared; the team decides whether to go on.
-  if(warning)return <article className="board-report app-file"><section className="board-sec unverified-warning" role="alert">
-    <h1><UnverifiedTag reasons={warning.reasons}/> {warning.funder.name}: جهة غير متحقق منها</h1>
-    <p>لم يعتمد أحد من الفريق بيانات هذه الجهة بعد. الملف سيُبنى على ما قرأه الفحص الآلي من موقعها، وقد يكون ناقصًا أو غير دقيق.</p>
-    <UnverifiedWhy reasons={warning.reasons}/>
-    <div className="q-action-row"><a className="button primary" href={`/organization.html?id=${encodeURIComponent(warning.funder.id)}`}>راجع الجهة واعتمدها أولًا</a><Button onClick={()=>load(true)}>جهّز الملف رغم ذلك</Button></div>
-  </section></article>;
   if(!f)return <Skeleton kind="report"/>;
   const b=f.budget;
   const download=()=>{const blob=new Blob([f.letter],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`خطاب-${f.case.code}-${f.funder.name}.txt`;a.click();URL.revokeObjectURL(a.href);};
@@ -2466,7 +2451,7 @@ function FunderChecks(){
     <section className="q-figures" aria-label="ملخص الفحص">
       <FigureTile value={s.checkedOk} label="فُحصت بنجاح"/><FigureTile value={s.failed} label="فشل فحصها"/><FigureTile value={s.notChecked} label="لم تُفحص بعد"/><FigureTile value={s.highReady} label="تحقق شروط الملاءمة العالية"/><FigureTile value={s.conflicts} label="تعارض مع الدليل"/>
     </section>
-    {!data.monitorHealth?.working&&<Notice tone="amber">لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة. الصفحات تبقى ظاهرة، وما لم يعتمده مراجع يحمل وسم «غير متحقق» ولا يُحسب.</Notice>}
+    {!data.monitorHealth?.working&&<Notice tone="amber">لم ينجح فحص أي مصدر آلي خلال آخر ٧٢ ساعة. الصفحات تبقى ظاهرة بآخر بياناتها.</Notice>}
     <div className="filter-panel"><SearchBox value={q} onChange={setQ} placeholder="ابحث باسم الجهة"/><FilterChips label="عرض" options={views} value={view} onChange={setView}/><span className="filter-count">{countLabel(rows.length,'جهة')}</span></div>
     <div className="check-list">{rows.slice(0,300).map(r=><article key={r.id} className={`card check-row${r.conflicts.length?' has-conflict':''}`}>
       <div className="dir-title-row"><a className="org-name" href={`/organization.html?id=${r.id}`}>{r.name}</a>{r.no&&<small className="q-muted">م {r.no}</small>}<Tag tone={r.checkStatus==='ok'?'green':r.checkStatus==='failed'?'red':'muted'}>{r.checkStatus==='ok'?'فُحص':r.checkStatus==='failed'?'فشل الفحص':'لم يُفحص'}</Tag>{r.highReady&&<Tag tone="green">تحقق الشروط الثلاثة</Tag>}</div>
