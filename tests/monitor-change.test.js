@@ -47,8 +47,13 @@ test('new grant text goes to «تحتاج تحقق» with the source, date and t
 test('national platforms and fund pages are priority sources; manual sources never are', () => {
   const list = monitor.buildSources([], {});
   const byId = Object.fromEntries(list.map(s => [s.id, s]));
-  for (const id of ['asf-calendar', 'ehsan-news', 'ehsan-partners', 'awqaf-news', 'waqfy-entity', 'health-endowment']) assert.equal(byId[id]?.priority, true, id);
-  assert.equal(byId['othaim-support'].priority, false);
+  for (const id of ['asf-calendar', 'awqaf-news', 'waqfy-entity', 'health-endowment']) assert.equal(byId[id]?.priority, true, id);
+  // Platforms the server cannot reach stay listed for the team, with the reason, instead of failing every night.
+  for (const id of ['tabarru-national', 'ehsan-news', 'ehsan-partners', 'othaim-support']) {
+    assert.equal(byId[id].priority, false, id);
+    assert.equal(byId[id].manualOnly, true, id);
+    assert.ok(byId[id].manualReason, id);
+  }
   assert.equal(byId['news-watch'].priority, undefined);
 });
 

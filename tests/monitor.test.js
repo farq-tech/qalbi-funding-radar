@@ -307,3 +307,32 @@ test('review item 16: a blocked or empty page is a failed check, a normal page i
   const real = `<html><body><h1>المنح</h1><p>${'تعلن المؤسسة عن فتح باب التقديم على منح البرامج الصحية للجمعيات المسجلة. '.repeat(4)}</p><a href="/a">أ</a><a href="/b">ب</a><a href="/c">ج</a></body></html>`;
   assert.equal(pageLooksBlocked(real), '');
 });
+
+test('a short ordinary page whose contact form or scripts mention a captcha is read, not reported as blocked', () => {
+  const { pageLooksBlocked } = monitor._test;
+  const menu = Array.from({ length: 12 }, (_, i) => `<a href="/p${i}">قسم ${i}</a>`).join(' ');
+  const body = `<h1>مسار الدعم الطبي</h1>${menu}<p>${'تدعم المؤسسة علاج المرضى المحتاجين. '.repeat(6)}</p>`;
+  for (const extra of [
+    '<script src="https://www.google.com/recaptcha/api.js"></script><div class="g-recaptcha"></div>',
+    '<canvas id="captcha">captcha text</canvas>',
+    '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>',
+    '<noscript>Please enable JavaScript in your browser to complete this form.</noscript>',
+  ]) assert.equal(pageLooksBlocked(`<html><title>مؤسسة</title><body>${body}${extra}</body></html>`), '', extra);
+  // Real interstitials are still caught, whatever they link to.
+  assert.match(pageLooksBlocked(`<html><title>Attention Required! | Cloudflare</title><body>${menu} Sorry, you have been blocked</body></html>`), /حجب/);
+  assert.match(pageLooksBlocked(`<html><title>تحقق</title><body><p>${'أكمل التحقق للمتابعة إلى الموقع. '.repeat(8)}</p><div class="g-recaptcha"></div></body></html>`), /حجب/);
+});
+
+test('an official address that moved is watched at its new host; a dead one is not replaced by a guess', () => {
+  const sources = monitor.buildSources([
+    { id: 911, 'الجهة': 'جهة أ', 'رابط مصدر الرصد': 'https://sasref.com.sa/care/social-responsibility.html' },
+    { id: 912, 'الجهة': 'جهة ب', 'رابط مصدر الرصد': 'https://csr.gov.sa/' },
+    { id: 913, 'الجهة': 'جهة ج', 'رابط مصدر الرصد': 'https://alibrahimfoundation.com/' },
+    { id: 914, 'الجهة': 'جهة د', 'رابط مصدر الرصد': 'https://partner.ehsan.sa/' },
+  ], {});
+  const by = id => sources.find(s => s.id === `donor-${id}`);
+  assert.equal(by(911).url, 'https://www.sasref.com.sa/care/social-responsibility.html'); assert.equal(by(911).manualOnly, false);
+  assert.equal(by(912).url, 'https://csr.sdp.gov.sa/'); assert.equal(by(912).manualOnly, true);
+  assert.equal(by(913).url, 'https://alibrahimfoundation.com/'); assert.equal(by(913).manualOnly, true);
+  assert.equal(by(914).manualOnly, false);
+});
