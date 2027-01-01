@@ -1812,6 +1812,7 @@ async function dispatchDeadlineReminders() {
     ];
     const now=new Date(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(now),todayMs=Date.parse(`${today}T12:00:00Z`),events=[];
     const localHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',hourCycle:'h23'}).format(now));
+    if(localHour<8)return; // what falls due overnight is told in the morning, not at half past midnight
     const activeTasks=(db.tasks||[]).filter(task=>task.status!=='مكتملة'),dueToday=activeTasks.filter(task=>task.dueDate===today).length,overdueTasks=activeTasks.filter(task=>task.dueDate&&task.dueDate<today).length,digestKey=`tasks|${today}`;
     if(localHour===8&&(dueToday||overdueTasks)&&!db.pushEvents?.[digestKey]) {
       const delivered=await deliverPush({title:'ملخص مهام قلبي لليوم',body:`مهام مستحقة اليوم: ${dueToday} · مهام متأخرة: ${overdueTasks}. افتح قائمة المهام لمراجعة المسؤول والموعد.`,url:'/tasks.html'});
@@ -1820,11 +1821,10 @@ async function dispatchDeadlineReminders() {
     for(const item of candidates) {
       if(!/^20\d{2}-\d{2}-\d{2}$/.test(String(item.deadline||''))||item.deadline<today||['تم التقديم','قيد المراجعة','مقبول','مرفوض','مغلقة'].includes(item.status))continue;
       const days=Math.round((Date.parse(`${item.deadline}T12:00:00Z`)-todayMs)/86400000);
-      if(![7,1,0].includes(days))continue;
+      const dayLabel=focus.CLOSING_REMINDERS[days];if(!dayLabel)continue;
       // An opportunity needs no approval (its first message comes before its reminders); a funder's own window still does.
       if(!item.due)continue;
       const key=`${item.id}|${item.deadline}|${days}|verified`;if(db.pushEvents?.[key])continue;
-      const dayLabel=days===0?'اليوم':days===1?'غدًا':'بعد ٧ أيام';
       const sent=await deliverPush({title:`تذكير: إغلاق ${dayLabel}`,body:`${String(item.title||'فرصة دعم').slice(0,110)} · ${!item.by?'مفتوحة بحسب الإعلان؛ راجع الشروط ورابط التقديم.':item.stale?'آخر تحقق من النافذة أقدم من ٧ أيام؛ افتح المصدر وأعد التحقق قبل التقديم.':'النافذة مؤكدة بتحقق حديث؛ راجع المتطلبات ورابط التقديم.'}`,url:item.url});
       if(sent)events.push(key);
     }
@@ -1832,6 +1832,8 @@ async function dispatchDeadlineReminders() {
     if(localHour>=8){
       const fresh=focus.openToAlert({monitored:opportunities,db,today}).map(item=>({item,key:item.key})).filter(({key})=>!db.pushEvents?.[key]);
       if(fresh.length&&await deliverPush(focus.openMessage(fresh.map(({item})=>item))))events.push(...fresh.map(({key})=>key));
+      const announced=focus.announcedToAlert({monitored:opportunities,db,today}).filter(({key})=>!db.pushEvents?.[key]);
+      if(announced.length&&await deliverPush(focus.announcedMessage(announced)))events.push(...announced.map(({key})=>key));
     }
     // Documents that end soon (30, 14, 7 days, the day itself) and yearly windows a funder's own site names (30 and 7 days before).
     const focusNow=await focusData(db);
@@ -1855,7 +1857,7 @@ async function dispatchDeadlineReminders() {
     }
     if(events.length)log.info('reminders_sent',{count:events.length});
     // A first alert is remembered for 300 days: no repeat while a window stays open, and next year's round is news again.
-    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>(key.startsWith('open|')?300:90)*86400000)delete current.pushEvents[key];});
+    if(events.length)await mutateDb(current=>{current.pushEvents=current.pushEvents||{};for(const key of events)current.pushEvents[key]=new Date().toISOString();for(const [key,date] of Object.entries(current.pushEvents))if(Date.now()-Date.parse(date)>(/^(?:open|new)\|/.test(key)?300:90)*86400000)delete current.pushEvents[key];});
   } catch(error) { log.error('deadline_reminder_failed',{error}); }
   finally { deadlineDispatchRunning=false; }
 }

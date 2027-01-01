@@ -87,3 +87,12 @@ test('an announcement of the calendar itself is not listed as an opportunity',()
   assert.equal(isUsefulOpportunity(at('122')),false);
   assert.equal(isUsefulOpportunity(at('99999')),true);
 });
+
+test('alert: a call is told when it appears, before it opens or without a closing date, and only once it is news',()=>{
+  const list=[item('soon',{openingDate:'2027-01-01'}),item('undated',{deadline:null,firstSeen:'2026-12-28T10:00:00Z'}),item('old',{deadline:null,firstSeen:'2026-11-01T10:00:00Z'}),item('open'),item('closed',{deadline:null,windowStatus:'مغلق',firstSeen:'2026-12-28T10:00:00Z'}),item('kidney',{openingDate:'2027-01-01',fitPriority:9}),item('dismissed',{openingDate:'2027-01-01'})];
+  const got=focus.announcedToAlert({monitored:list,db:{opportunityApplications:{dismissed:{status:'لا يناسبنا'}}},today});
+  assert.deepEqual(got.map(x=>x.key),['new|soon','new|undated']);
+  const message=focus.announcedMessage(got);
+  assert.match(message.body,/soon تفتح بعد 3 أيام · undated دون موعد إغلاق معلن/);assert.match(focus.announcedMessage(got.slice(0,1)).url,/#auto-soon$/);
+  assert.deepEqual(Object.keys(focus.CLOSING_REMINDERS).map(Number),[0,1,3,7]);
+});
