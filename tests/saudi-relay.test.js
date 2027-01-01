@@ -29,9 +29,12 @@ test('only a listed site goes to the relay, as CONNECT with the token; the rest 
     await withRelay(`http://127.0.0.1:${server.address().port}`, async () => {
       assert.equal(await relay.relayFetch('https://rf.org.sa/news/'), 'direct https://rf.org.sa/news/');
       assert.equal(seen.length, 0);
-      await assert.rejects(relay.relayFetch('https://ehsan.sa/mediacenter', { signal: AbortSignal.timeout(5000) }));
+      await assert.rejects(relay.relayFetch('https://ehsan.sa/mediacenter', { signal: AbortSignal.timeout(5000) }), error => error.message === 'fetch failed' && error.cause.code === 'RELAY_502');
       assert.match(seen[0], /^CONNECT ehsan\.sa:443 /); assert.match(seen[0], new RegExp(`proxy-authorization: Bearer ${TOKEN}`, 'i'));
     });
+    server.close(); await once(server, 'close');
+    await withRelay('http://127.0.0.1:1', () => assert.rejects(relay.relayFetch('https://ehsan.sa/'), error => error.cause.code === 'RELAY_DOWN'));
+    assert.match(require('../lib/plain-error').plainError('fetch failed (RELAY_DOWN)'), /الخادم الوسيط/);
   } finally { globalThis.fetch = real; server.close(); }
 });
 

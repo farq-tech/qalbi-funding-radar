@@ -38,7 +38,8 @@ async def serve(reader, writer):
         try:
             status, host = verdict(await asyncio.wait_for(reader.readuntil(b'\r\n\r\n'), 10))
             if status == 200:
-                try: up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(host, 443), 10)
+                # Some of these sites publish an IPv6 address that never answers: try IPv4 beside it.
+                try: up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(host, 443, happy_eyeballs_delay=0.25), 10)
                 except (OSError, asyncio.TimeoutError): status = 502
             writer.write(f'HTTP/1.1 {status} {"OK" if status == 200 else "Refused"}\r\n\r\n'.encode()); await writer.drain()
             if status == 200: await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer))
