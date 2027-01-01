@@ -11,6 +11,7 @@ const siteStudy = require('./lib/site-study');
 const newsWatch = require('./lib/news-watch');
 const cycles = require('./lib/cycles');
 const hubs = require('./lib/grant-hubs');
+const saudiRelay = require('./lib/saudi-relay');
 const { plainError } = require('./lib/plain-error');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
@@ -28,7 +29,7 @@ const INTERVAL_MS = Math.max(6, Number(process.env.MONITOR_INTERVAL_HOURS) || 24
 const DIRECTORY_BATCH = Math.min(100, Math.max(1, Number(process.env.MONITOR_DIRECTORY_BATCH) || directory.DEFAULT_BATCH));
 const DIRECTORY_TICK_MS = Math.max(1, Number(process.env.MONITOR_DIRECTORY_TICK_HOURS) || 3) * 60 * 60 * 1000;
 const HEADERS = { 'user-agent': 'QalbiOpportunityRadar/1.0 (+https://rased.farq.sa)', accept: 'text/html,application/xhtml+xml' };
-const fetcher = createFetcher({ headers: HEADERS });
+const fetcher = createFetcher({ headers: HEADERS, fetchImpl: saudiRelay.relayFetch });
 const SUPPORT = /منح|دعم|تمويل|رعاية|فرص|فرصة|جائزة|مبادرة|إغاث|صحي/;
 const ACTION = /(?:تطلق|إطلاق|اطلاق|فتح)\s+(?:باب\s+)?التسجيل\s+في\s+(?:بوابة|منصة)\s+(?:المنح|الدعم)|فتح\s*باب|(?:سيتم\s+)?فتح\s+(?:باب\s+)?(?:التقديم|الطلبات|الترشيح|استقبال)|استقبال\s+(?:طلبات|الطلبات)|بدء\s+التقديم|بدأ\s+التقديم|التقديم\s+(?:مفتوح|متاح)|آخر\s*موعد|دعوة.{0,35}(?:للتقديم|بطلبات|للجمعيات|للجهات)|سجل.{0,45}(?:جهتك|الجمعية|الجهات).{0,35}(?:فرص|دعم|منح)|فرص\s+(?:المنح|الدعم).{0,35}(?:متاحة|جديدة|لعام|للعام)|تعلن.{0,50}(?:استقبال|فتح|بدء).{0,30}(?:الطلبات|التقديم|المنح)|ابدأ\s+الخدمة|تقدم\s+(?:بطلبك|الآن)|اطلب\s+الخدمة/;
 const RULE_VERSION = 18;
@@ -419,7 +420,8 @@ function currentAddress(value) {
 // Funding sources the team relies on: the national funds and platforms and the grant pages of the major foundations.
 // Their daily success rate is the monitor's health figure (target 90%).
 const PRIORITY_FIXED = new Set(['asf-calendar','asf-regular','asf-targeted','spsc-patient-safety-award','ncnp-products','saom-updates','health-endowment','health-endowment-news','sulaiman-rajhi-news','abdullah-rajhi-grants','subaie-asf-apply','ghoroos-grants','thumairi-grants','tabarru-national','ehsan-news','ehsan-partners','awqaf-news','waqfy-entity']);
-const manualSiteReason = url => { try { return MANUAL_SITES[new URL(url).hostname.replace(/^www\./, '')] || ''; } catch { return ''; } };
+// A site the relay in Saudi Arabia reaches is read like any other while the relay is set.
+const manualSiteReason = url => { if (saudiRelay.relayed(url)) return ''; try { return MANUAL_SITES[new URL(url).hostname.replace(/^www\./, '')] || ''; } catch { return ''; } };
 function buildSources(donors, workspace={}) {
   const allDonors=[...donors,...(workspace.customDonors||[])].map(donor=>({...donor,...(workspace.donorUpdates?.[String(donor.id)]||{})})).filter(donor=>!donor.mergedInto);
   const fixed = [
@@ -499,7 +501,7 @@ function buildSources(donors, workspace={}) {
   const siteOf=url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}},read=new Set(fixed.map(source=>siteOf(source.url)));
   for(const page of hubs.PAGES)if(!read.has(siteOf(page.url)))fixed.push(makeSource(page.id,page.name,page.url,page.kind));
   // Pages that gather grant calls from many funders, read as Saleh Malik's radar reads them.
-  for(const hub of hubs.HUBS)fixed.push(makeSource(hub.id,hub.name,hub.url,hub.kind));
+  for(const hub of hubs.activeHubs())fixed.push(makeSource(hub.id,hub.name,hub.url,hub.kind));
   return fixed;
 }
 const ANNOUNCEMENTS_ID='grant-announcements';
@@ -1194,7 +1196,7 @@ const DAY_SCAN_MS = Math.max(1, Number(process.env.MONITOR_DAY_SCAN_HOURS) || 2)
 async function dayTick(now = Date.now(), run = runMonitor) {
   const hour = riyadhHour(now);
   if (isNight(now) || hour >= 23) return 'night';
-  const ids = [ANNOUNCEMENTS_ID, ...hubs.HUBS.map(h => h.id)], sources = (await readState()).sources;
+  const ids = [ANNOUNCEMENTS_ID, ...hubs.activeHubs().map(h => h.id)], sources = (await readState()).sources;
   const last = Math.max(0, ...ids.map(id => Date.parse(sources[id]?.lastAttemptAt || '') || 0));
   if (now - last < DAY_SCAN_MS - 10 * 60_000) return 'recent';
   await run(ids); return 'announcements';
@@ -1202,7 +1204,7 @@ async function dayTick(now = Date.now(), run = runMonitor) {
 function start() {
   resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
   // The first start with these sources reads the open announcements at once instead of waiting for the night.
-  setTimeout(() => { readState().then(state => { const first = [...(state.cycles ? [] : [ANNOUNCEMENTS_ID]), ...hubs.HUBS.map(h => h.id).filter(id => !state.sources[id])]; return first.length ? runMonitor(first) : null; }).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
+  setTimeout(() => { readState().then(state => { const first = [...(state.cycles ? [] : [ANNOUNCEMENTS_ID]), ...hubs.activeHubs().map(h => h.id).filter(id => !state.sources[id])]; return first.length ? runMonitor(first) : null; }).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
   setInterval(() => { nightTick().then(slot => slot === 'day' ? dayTick() : null).catch(error=>log.error('monitor_run_failed',{error})); }, TICK_MS).unref();
 }
 /** Rounds read from the announcements page since the bundled log. */
