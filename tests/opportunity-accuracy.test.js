@@ -96,3 +96,11 @@ test('alert: a call is told when it appears, before it opens or without a closin
   assert.match(message.body,/soon تفتح بعد 3 أيام · undated دون موعد إغلاق معلن/);assert.match(focus.announcedMessage(got.slice(0,1)).url,/#auto-soon$/);
   assert.deepEqual(Object.keys(focus.CLOSING_REMINDERS).map(Number),[0,1,3,7]);
 });
+
+test('a deadline converted from Hijri says so in the alert and in Today, unless the team set the date',()=>{
+  const list=[item('a',{deadlineHijri:'24 رجب 1448هـ'})];
+  const body=(db={})=>focus.openMessage(focus.openToAlert({monitored:list,db,today})).body;
+  assert.match(body(),/محوّل من الهجري/);
+  assert.doesNotMatch(body({opportunityApplications:{a:{teamDeadline:'2027-01-02'}}}),/الهجري/);
+  assert.match(steps(list)[0].why,/محوّل من 24 رجب 1448هـ/);
+});

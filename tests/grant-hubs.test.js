@@ -45,14 +45,15 @@ test('circulars: awards and support only, with the date and link written in the 
   const read = text => hubs.circularDetail(text, list[0]);
   const one = read('إعالن في 01/11/2026م (https://prize.example.edu.sa/nomination،)علمًا بأن املوعد النهائيللترشيحهو يوم األحد25/07/1448هـ، املوافق03/01/2027م، شاكرين');
   assert.deepEqual([one.to, one.applyUrl, one.publishedOn], ['2027-01-03', 'https://prize.example.edu.sa/nomination', '2026-11-19']);
-  assert.equal(read('صدر في 01/11/2026م. آخر موعد 25/07/1448هـ').to, '');
+  const hijri = read('صدر في 01/11/2026م. آخر موعد 25/07/1448هـ');
+  assert.deepEqual([hijri.to, hijri.hijri], ['2027-01-03', '25/07/1448هـ']);
 });
 
 test('running text: the application period only, and nothing when it is not clear', () => {
   assert.deepEqual(hubs.applyWindow('وُقّعت في 1 يناير 2027. يستمر التقديم حتى 20 يناير 2027'), { from: '', to: '2027-01-20' });
   assert.deepEqual(hubs.applyWindow('استقبال الطلبات من 5/1/2027 إلى 20/1/2027'), { from: '2027-01-05', to: '2027-01-20' });
   assert.deepEqual(hubs.applyWindow('تحديث بيانات التسجيل 1–10 يناير 2027. استقبال المشاريع 11–19 يناير 2027'), { from: '2027-01-11', to: '2027-01-19' });
-  assert.deepEqual(hubs.applyWindow('يبدأ التقديم قريبًا وينتهي في 20 رجب 1448. زار الوفد المؤسسة في 3 يناير 2027'), { from: '', to: '' });
+  assert.deepEqual(hubs.applyWindow('يبدأ التقديم قريبًا وينتهي في 20 رجب 1448. زار الوفد المؤسسة في 3 يناير 2027'), { from: '', to: '2026-12-29', hijri: '20 رجب 1448هـ' });
 });
 
 test('telegram: posts that open an application, with the funder and link; the rest of the channel is left out', () => {
@@ -146,4 +147,19 @@ test('scan: the four pages end as one list, a repeated round opens one task, and
     assert.equal((await monitor.getOpportunities()).find(o => o.sourceId === 'hub-jazeel').windowStatus, 'مغلق');
     assert.equal(told.length, 2);
   } finally { globalThis.fetch = original; monitor.setNewOpportunityHandler(null); }
+});
+
+test('a closing date converted from Hijri gives way to the same date stated in Gregorian', () => {
+  const card = (sourceId, deadline, extra) => ({ id: sourceId, sourceId, sourceName: 'مؤسسة المثال الخيرية', title: 'استقبال طلبات المنح', deadline, windowStatus: 'يحتاج تحقق', ...extra });
+  const merge = (...items) => hubs.mergeRounds(items, { today: '2027-01-01' });
+  const [one, ...rest] = merge(card('hub-jazeel', '2027-01-20', { deadlineHijri: '12 شعبان 1448هـ' }), card('hub-roznamah', '2027-01-21'));
+  assert.deepEqual([rest.length, one.deadline, one.deadlineHijri, one.sourceConflict], [0, '2027-01-21', null, null]);
+  assert.match(merge(card('hub-jazeel', '2027-01-20', { deadlineHijri: '12 شعبان 1448هـ' }), card('hub-roznamah', '2027-01-25'))[0].sourceConflict, /اختلفت/);
+});
+
+test('circulars read before Hijri dates were understood are read once more', async () => {
+  const source = hubs.HUBS.find(h => h.id === 'hub-circulars'), url = 'https://ncnp.gov.sa/ar/circulars/1';
+  const html = `<article class="dga-kc__card"><h3>تعميم - جائزة المثال</h3><a href="${url}">x</a><a href="https://ncnp.gov.sa/a.pdf">pdf</a></article>`;
+  const reads = async known => { let n = 0; await hubs.readHub(source, { fetchPage: async () => ({ html }), fetchBytes: async () => { n++; throw new Error('x'); }, known: { [url]: known }, today: '2027-01-01' }).catch(() => {}); return n; };
+  assert.deepEqual([await reads({ to: '', applyUrl: '' }), await reads({ to: '', hijri: '', applyUrl: '' }), await reads({ to: '2027-01-09', applyUrl: '' })], [1, 0, 0]);
 });
