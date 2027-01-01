@@ -10,6 +10,7 @@ const directory = require('./lib/directory');
 const siteStudy = require('./lib/site-study');
 const newsWatch = require('./lib/news-watch');
 const cycles = require('./lib/cycles');
+const hubs = require('./lib/grant-hubs');
 const { plainError } = require('./lib/plain-error');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '.monitor-data');
@@ -231,6 +232,7 @@ function isOfficialAsfGrant(item) {
 function isUsefulOpportunity(item) {
   const title=plain(item.title||'');
   if(item.sourceId===ANNOUNCEMENTS_ID)return !cycles.isSkipped(item.opportunityUrl);
+  if(hubs.isHub(item))return true; // the hub's reader already dropped what is not a call
   if(isOfficialAsfGrant(item))return true;
   if(String(item.confidence||'').includes('تقويم صندوق دعم الجمعيات'))return true;
   if(String(item.confidence||'').includes('دليل خدمات ممكني القطاع'))return true;
@@ -304,7 +306,7 @@ async function publishedOpportunities(state) {
     })[0];
     result.push({...winner,firstSeen:group.map(item=>item.firstSeen).filter(Boolean).sort()[0]||winner.firstSeen,lastSeen:group.map(item=>item.lastSeen).filter(Boolean).sort().at(-1)||winner.lastSeen,catalogListings:group.map(item=>({sourceUrl:item.sourceUrl,opportunityUrl:item.opportunityUrl})),duplicateListingCount:group.length});
   }
-  return result;
+  return hubs.mergeRounds(result,{tracked:trackedIds,today:riyadhDate()});
 }
 const ASF_CALENDAR_YEAR=2026; // the year the months below were read for
 /** newestCalendar: the latest calendar year seen on the fund's page. Until one after ASF_CALENDAR_YEAR appears, its grants stay closed. */
@@ -492,6 +494,8 @@ function buildSources(donors, workspace={}) {
   fixed.push(news);
   // Grant announcements typed daily on a public page (many first appear only on X): a lead, confirmed at the funder.
   fixed.push(makeSource(ANNOUNCEMENTS_ID,'إعلانات المنح المنشورة (المناسب)',cycles.SITEMAP,'grant-announcements'));
+  // Pages that gather grant calls from many funders, read as Saleh Malik's radar reads them.
+  for(const hub of hubs.HUBS)fixed.push(makeSource(hub.id,hub.name,hub.url,hub.kind));
   return fixed;
 }
 const ANNOUNCEMENTS_ID='grant-announcements';
@@ -564,6 +568,12 @@ async function fetchPage(url, prior={}, {sleep=ms=>new Promise(resolve=>setTimeo
       await sleep(Math.min(MAX_RETRY_AFTER_WAIT_MS,Math.max(1000+Math.floor(Math.random()*500),error.retryAfterMs||0)));
     }
   }
+}
+/** A file linked from a page (the PDF of a circular), as bytes. */
+async function fetchBytes(url) {
+  const response=await fetcher.politeFetch(url,{headers:{accept:'application/pdf'},redirect:'follow'},{timeoutMs:FETCH_TIMEOUT_MS});
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  return readBody(response,{maxBytes:MAX_PAGE_BYTES*2,binary:true});
 }
 async function scanQalbiStoreCatalog() {
   const endpoint='https://qalbi-store.sa/_app/ucp/mcp';
@@ -690,6 +700,7 @@ function recordOpportunity(state, source, link, extra={}) {
     eligibility:extra.eligibility||old?.eligibility||null, requirements:extra.requirements||old?.requirements||null, amount:extra.amount||old?.amount||null,
     benefitType:extra.benefitType||old?.benefitType||null,
     publishedOn:extra.publishedOn||old?.publishedOn||null,
+    region:extra.region||old?.region||null,
     serviceCategory:extra.serviceCategory||old?.serviceCategory||null,
     sourceId:source.id,
     openingDate:extra.openingDate||null,
@@ -699,7 +710,9 @@ function recordOpportunity(state, source, link, extra={}) {
     previousVersions:[...(previousTitle||previousUrl?[{title:old.title,opportunityUrl:old.opportunityUrl,until:new Date().toISOString()}]:[]),...(old?.previousVersions||[])].slice(0,10)
   };
   // Only items the team will actually see (isUsefulOpportunity) may trigger a task or push alert.
-  if (!old && !String(state.opportunities[id].confidence||'').includes('دليل خدمات ممكني القطاع') && state.opportunities[id].windowStatus !== 'مغلق' && isUsefulOpportunity(state.opportunities[id])) {
+  if (!old && !String(state.opportunities[id].confidence||'').includes('دليل خدمات ممكني القطاع') && state.opportunities[id].windowStatus !== 'مغلق' && isUsefulOpportunity(state.opportunities[id])
+    // The same round read from another page is already on the list, with its own task.
+    && !Object.values(state.opportunities).some(other=>other.id!==id&&hubs.sameRound(other,state.opportunities[id]))) {
     try { newOpportunityHandler?.(state.opportunities[id]); } catch (error) { log.error('new_opportunity_handler_failed', {error}); }
   }
   return !old;
@@ -1051,6 +1064,25 @@ async function scan(sourceIds=null, {directoryOnly=false, now=Date.now()}={}) {
           log.info('grant_announcements_checked',{pages:pages.length,read,unreadable,failed:Boolean(lastError)});
           recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
         }
+        if(source.kind.startsWith('hub-')){
+          const today=riyadhDate();
+          const hub=await hubs.readHub(source,{fetchPage:url=>fetchPage(url,{}),fetchBytes,known:prior.hubRead||{},today});
+          const current=new Set(hub.calls.map(call=>canonicalUrl(call.url))),closed=new Set(hub.closed.map(canonicalUrl));
+          for(const call of hub.calls){
+            const o=hubs.toOpportunity(call,source);
+            if(recordOpportunity(state,{...source,name:o.name},o.link,o.extra))discovered++;
+          }
+          // A call without a date is over when its page says so, and unknown again once the page stops listing it.
+          for(const item of Object.values(state.opportunities)){
+            const url=canonicalUrl(item.opportunityUrl);
+            if(item.sourceId!==source.id||item.deadline||current.has(url))continue;
+            if(closed.has(url))item.windowStatus='مغلق';else if(item.windowStatus==='مفتوح'&&!hub.failed)item.windowStatus='يحتاج تحقق';
+          }
+          if(source.kind==='hub-circulars')prior.hubRead=hub.known;
+          prior.lastCheckedAt=new Date().toISOString();prior.lastError=null;prior.kind=source.kind;prior.name=source.name;prior.url=source.url;
+          log.info('grant_hub_checked',{source:source.id,listed:hub.listed,current:hub.calls.length,failed:hub.failed});
+          recordCheck(prior,{ok:true,startedAt});state.sources[source.id]=prior;succeeded++;await saveProgress();continue;
+        }
         if(source.kind==='store-catalog'){
           prior.catalogSnapshot=await scanQalbiStoreCatalog();
           prior.lastCheckedAt=prior.catalogSnapshot.checkedAt;
@@ -1154,15 +1186,15 @@ async function nightTick(now = Date.now(), run = runMonitor) {
 }
 function start() {
   resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
-  // The first start with this source reads the open announcements at once instead of waiting for the night.
-  setTimeout(() => { readState().then(state => state.cycles ? null : runMonitor([ANNOUNCEMENTS_ID])).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
+  // The first start with these sources reads the open announcements at once instead of waiting for the night.
+  setTimeout(() => { readState().then(state => { const first = [...(state.cycles ? [] : [ANNOUNCEMENTS_ID]), ...hubs.HUBS.map(h => h.id).filter(id => !state.sources[id])]; return first.length ? runMonitor(first) : null; }).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
   setInterval(() => { nightTick().catch(error=>log.error('monitor_run_failed',{error})); }, TICK_MS).unref();
 }
 /** Rounds read from the announcements page since the bundled log. */
 async function getCycles() { return (await readState()).cycles || {}; }
 async function getOpportunities() {
   const state = await readState(),rounds=cycles.allRounds(state.cycles||{});
-  return (await publishedOpportunities(state)).map(enrichQalbiFit).map(item=>String(item.confidence||'').includes('دليل خدمات')||item.summary?item:{...item,regionFit:cycles.regionOf({funder:item.sourceName,page:item.opportunityUrl},rounds)})
+  return (await publishedOpportunities(state)).map(enrichQalbiFit).map(item=>String(item.confidence||'').includes('دليل خدمات')||item.summary?item:{...item,regionFit:cycles.regionOf({funder:item.sourceName,page:item.opportunityUrl,region:item.region},rounds)})
     .sort((a,b)=>(['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(a.windowStatus||'يحتاج تحقق')-['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(b.windowStatus||'يحتاج تحقق'))||(a.fitPriority??9)-(b.fitPriority??9)||String(b.lastSeen||'').localeCompare(String(a.lastSeen||'')));
 }
 const OTHER_ILLNESS=/غسيل\s+(?:ال)?كل|الفشل\s+الكلوي|زراعة\s+الكلى|السرطان|الأورام|التوحد|السكري|الزهايمر|التصلب|طب\s+العيون|زراعة\s+القوقعة/;
@@ -1176,7 +1208,7 @@ function enrichQalbiFit(item) {
   // A programme for one other illness («دعم غسيل الكلى») is health, but not heart patients' treatment.
   if(OTHER_ILLNESS.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'علاج تخصص آخر',fitPriority:9,fitReason:'برنامج مخصص لمرض آخر غير القلب حسب عنوانه؛ لا يُقترح ضمن خطوات اليوم.'};
   if(HEALTH_TRACK.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'الصحة من المسارات المعلنة لهذه الدورة؛ تحقق من المصدر أن علاج مرضى القلب ضمنها.'};
-  if(/(?:العمليات\s+الجراحية|علاج\s+المرضى|تكاليف\s+العلاج|الخدمات\s+الصحية|الجمعيات\s+الصحية|الجهات\s+الصحية|الرعاية\s+الصحية|غير\s+القادرين\s+على\s+(?:العلاج|تحمل))/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'يموّل العلاج أو الخدمات الصحية عبر الجمعيات؛ مجال قريب من عمل قلبي. طابق المنتج والأهلية من المصدر.'};
+  if(/(?:العمليات\s+الجراحية|علاج\s+المرضى|تكاليف\s+العلاج|الخدمات\s+الصحية|فواتير\s+علاج|الفواتير\s+(?:العلاجية|الطبية)|الأجهزة\s+الطبية|أجهزة\s+طبية|الجمعيات\s+الصحية|الجهات\s+الصحية|الرعاية\s+الصحية|غير\s+القادرين\s+على\s+(?:العلاج|تحمل))/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'العلاج والرعاية الصحية',fitPriority:1,fitReason:'يموّل العلاج أو الخدمات الصحية عبر الجمعيات؛ مجال قريب من عمل قلبي. طابق المنتج والأهلية من المصدر.'};
   if(/(?:(?:استقبال|تقديم)\s+طلبات\s+المنح|المنح\s+(?:لشركائها|للجهات\s+الخيرية)|فترة\s+(?:المنح|التقديم)|برنامج\s+المنح|دورة\s+المنح)/.test(text)&&!/(?:جائزة|مسابقة)/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'تمويل المشاريع',fitPriority:2,fitReason:'إعلان فترة منح لجهات خيرية؛ تحقق من المسارات المفتوحة ومن شرط التسجيل المسبق شريكًا لدى الجهة.'};
   if(/تقويم منح صندوق دعم الجمعيات/.test(title)) return {...item,serviceCategory:officialCategory,fitCategory:'متابعة تقويم المنح',fitPriority:2,fitReason:'إشعار لتحديث فترات منح الصندوق من التقويم الرسمي؛ ليس منحة مستقلة ولا يعني أن باب التقديم مفتوح.'};
   if(/سلامة المرضى/.test(text)) return {...item,serviceCategory:officialCategory,fitCategory:'سلامة المرضى',fitPriority:3,fitReason:'جائزة لمشروع منفذ يحسن سلامة الرعاية؛ قد تلائم مشروعًا لقلبي موثقًا في سلامة الإجراءات أو إشراك مرضى القلب، لكنها ليست منحة تشغيلية. يلزم تطابق مسار رسمي وأثر قابل للقياس.'};

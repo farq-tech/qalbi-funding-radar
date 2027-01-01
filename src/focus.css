@@ -810,3 +810,4 @@ body{font-size:16px;line-height:1.7}
 :root .focus-hero .focus-hero-art{display:none}
 :root .focus-hero h1{font-size:24px;margin:0}
 :root .focus-hero-copy{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.source-conflict{display:block;margin-top:4px;opacity:.85}
