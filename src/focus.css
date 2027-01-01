@@ -419,6 +419,9 @@
 .ops-row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
 .ops-row:first-child{border-top:0}.ops-row time{color:var(--muted);font-size:14px}
 .ops-who{font-weight:700;color:#0B5D57}
+.usage-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin:0 0 16px}
+.usage-row{align-items:start}.usage-row small{display:block;margin-top:4px;color:var(--muted);font-size:14px}
+.usage-row ul{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
 .ops-grants,.ops-missed{display:grid;gap:12px}
 .ops-grant{padding:16px 18px;border:1px solid var(--line);border-radius:18px;background:#fff}
 .ops-grant.is-missed{border-inline-start:5px solid #B5432B}
