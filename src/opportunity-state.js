@@ -16,3 +16,6 @@ export function compareOpportunities(a,b) {
   if(a.state==='مغلق'&&byDate)return byDate;
   return suitability(a.item)-suitability(b.item)||byDate||(a.item.fitPriority||99)-(b.item.fitPriority||99)||String(a.item.title||'').localeCompare(String(b.item.title||''),'ar');
 }
+
+/** What the card says beside a closing date the radar converted from Hijri. */
+export const hijriNote=words=>`محوّل من ${words} بتقويم أم القرى، وقد يختلف يومًا عن موعد الجهة.`;

@@ -191,20 +191,28 @@ test('explicit deadline is the first date after the cue (or a range end), not a 
   assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم 31.12.2026'), '2026-12-31', 'dotted dates are not cut at the dot');
   assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ۲۰۲۶/۱۲/۱۰'), '2026-12-10', 'Persian digits and YYYY/MM/DD');
   assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ٢٠/٠٦/١٤٤٨هـ الموافق ١١-١٢-٢٠٢٦م'), '2026-12-11', 'only the Gregorian date is used');
-  assert.deepEqual(t.datesIn('آخر موعد 20/06/1448هـ و1448-06-20'), [], 'Hijri dates are never parsed or converted');
+  assert.deepEqual(t.datesIn('آخر موعد 20/06/1448هـ و1448-06-20'), [], 'this reader is for Gregorian dates only');
 });
 
-test('a deadline stated only in Hijri is not converted and leaves the window for a human check', () => {
-  assert.equal(t.extractExplicitDeadline('آخر موعد للتقديم ٢٠ جمادى الآخرة ١٤٤٨هـ'), null);
-  assert.equal(t.hasHijriOnlyDeadline('آخر موعد للتقديم ٢٠ جمادى الآخرة ١٤٤٨هـ'), true);
-  assert.equal(t.hasHijriOnlyDeadline('آخر موعد للتقديم 20/06/1448هـ الموافق 2026-12-11'), false);
-  const state = t.emptyState();
-  const excerpt = 'فتح باب التقديم على منحة الدعم والتقديم مفتوح، آخر موعد للتقديم 20/06/1448هـ';
-  t.recordOpportunity(state, source(), { title: 'منحة دعم مبادرات صحة القلب', url: 'https://donor.example/h', excerpt }, { currentOpen: true });
+test('a deadline stated only in Hijri is converted, and the card keeps the words it came from', () => {
+  const now = text => t.readDeadline(text);
+  assert.deepEqual(now('آخر موعد للتقديم ٢٥ رجب ١٤٤٨هـ'), { deadline: '2027-01-03', hijri: '25 رجب 1448هـ' });
+  assert.deepEqual(now('تُستقبل المشاريع خلال الفترة من 1 إلى 9 جمادى الآخرة 1448هـ'), { deadline: '2026-11-19', hijri: '9 جمادى الآخرة 1448هـ' });
+  assert.deepEqual(now('آخر موعد للتقديم 25/07/1448هـ، الموافق 04/01/2027م'), { deadline: '2027-01-04', hijri: null }, 'a stated Gregorian date wins');
+  assert.equal(t.yearlessDeadline('آخر موعد للتقديم 25 رجب'), '25 رجب', 'a year is never guessed');
+  const record = date => { const state = t.emptyState(); t.recordOpportunity(state, source(), { title: 'منحة دعم مبادرات صحة القلب', url: 'https://donor.example/h', excerpt: `فتح باب التقديم على منحة الدعم والتقديم مفتوح، آخر موعد للتقديم ${date}` }, { currentOpen: true }); return Object.values(state.opportunities)[0]; };
+  const item = record('20/06/1470هـ');
+  assert.match(item.deadline, /^2048-/);
+  assert.deepEqual([item.deadlineHijri, item.windowStatus], ['20/06/1470هـ', 'مفتوح']);
+  assert.match(item.deadlineBasis, /محوّل/);
+});
+
+test('a Hijri deadline without an exact day leaves the window for a human check', () => {
+  const text = 'فتح باب التقديم على منحة الدعم والتقديم مفتوح، آخر موعد للتقديم نهاية رجب 1470هـ', state = t.emptyState();
+  assert.equal(t.hasHijriOnlyDeadline(text), true);
+  t.recordOpportunity(state, source(), { title: 'منحة دعم مبادرات صحة القلب', url: 'https://donor.example/h', excerpt: text }, { currentOpen: true });
   const item = Object.values(state.opportunities)[0];
-  assert.equal(item.deadline, null);
-  assert.equal(item.windowStatus, 'يحتاج تحقق', 'open wording is not trusted while the deadline is unverified');
-  assert.equal(item.excerpt, excerpt, 'the source wording is kept for the team');
+  assert.deepEqual([item.deadline, item.deadlineHijri, item.windowStatus], [null, null, 'يحتاج تحقق']);
   assert.match(item.evidence, /هجري/);
 });
 

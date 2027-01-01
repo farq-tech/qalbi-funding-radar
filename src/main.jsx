@@ -9,7 +9,7 @@ import './focus.css';
 import './dark.css';
 import './focus-dark.css';
 import { QALBI_GLYPHS } from './qalbi-icons.js';
-import {compareOpportunities,suitability} from './opportunity-state.js';
+import {compareOpportunities,hijriNote,suitability} from './opportunity-state.js';
 
 const routes = [
   ['home','/index.html','اليوم','home'],
@@ -1139,7 +1139,7 @@ function deadlineChipInfo(value) {
   if(days===2)return {text:'باقي يومان',tone:'urgent',title};
   return {text:`باقي ${n} ${days<=10?'أيام':'يومًا'}`,tone:days<=7?'urgent':days<=30?'warn':'teal',title};
 }
-function DeadlineChip({value,note}) { const info=!value&&note?{text:note.length>40?'الموعد يحتاج مراجعة':note,tone:'warn',title:`الموعد في المصدر: ${note}`}:deadlineChipInfo(value);return <Chip tone={info.tone} icon="calendar" title={info.title}>{info.text}</Chip>; }
+function DeadlineChip({value,note,hijri=''}) { const info=!value&&note?{text:note.length>40?'الموعد يحتاج مراجعة':note,tone:'warn',title:`الموعد في المصدر: ${note}`}:deadlineChipInfo(value);return <Chip tone={info.tone} icon="calendar" title={value&&hijri?`${info.title} · ${hijriNote(hijri)}`:info.title}>{info.text}{value&&hijri?' · من الهجري':''}</Chip>; }
 // One status for the card: a decision or submission first, then a closed or undated window, then open.
 function combinedStatus(windowState,stage) {
   if(stage==='مقبول')return {text:'مقبول',tone:'ok',icon:'funded'};
@@ -1224,7 +1224,7 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
     {item.faqUrl&&<a className="inline-link" href={item.faqUrl} target="_blank" rel="noopener noreferrer">الأسئلة الشائعة الرسمية <Icon name="external" size={14}/></a>}
     {catalogOffer&&item.catalogListings?.length>1?<details className="catalog-source-list"><summary>مصادر الدليل ({item.catalogListings.length})</summary>{item.catalogListings.map((listing,index)=><a className="inline-link" key={`${listing.sourceUrl}-${index}`} href={listing.sourceUrl} target="_blank" rel="noopener noreferrer">صفحة الدليل {index+1} <Icon name="external" size={14}/></a>)}</details>:item.sourceUrl&&item.sourceUrl!==item.opportunityUrl?<a className="inline-link" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{catalogOffer?'المصدر في دليل المركز الوطني':fromAnnouncements?`الإعلان في ${item.announcedOn}`:'مصدر الرصد الرسمي'} <Icon name="external" size={14}/></a>:null}
   </div>;
-  return <OppCard id={`auto-${item.id}`} kind={catalogOffer?'service':'auto'} source={catalogOffer?`${item.sourceName} · ${item.benefitType||'تحتاج تحققًا'}`:item.sourceName} title={item.title} status={statusChip} deadline={catalogOffer?null:<DeadlineChip value={item.deadline} note={item.deadlineNote}/>} regionFit={item.regionFit} amount={item.amount} next={nextAction} primary={primary} message={message} verdict={verdict}>
+  return <OppCard id={`auto-${item.id}`} kind={catalogOffer?'service':'auto'} source={catalogOffer?`${item.sourceName} · ${item.benefitType||'تحتاج تحققًا'}`:item.sourceName} title={item.title} status={statusChip} deadline={catalogOffer?null:<DeadlineChip value={item.deadline} note={item.deadlineNote} hijri={item.deadlineHijri}/>} regionFit={item.regionFit} amount={item.amount} next={nextAction} primary={primary} message={message} verdict={verdict}>
     <DetailSection title={catalogOffer?'حالة الاستفادة':'مسار الطلب'} icon="verified">
       {!catalogOffer&&<Journey label="مراحل طلب الجمعية" steps={applicationJourney({stage:savedStatus,windowNote:'',date:record?.date,closed:effectiveStatus==='مغلق'})}/>}
       <p className={`q-note${freshWindowVerification?' is-ok':''}`} role="status">{windowNote}</p>
@@ -1236,7 +1236,7 @@ function OpportunityCard({item,record,save,sourceState,documents=[],needs=[],onC
       {opportunitySummary&&<p className="q-text" title={opportunitySummary}>{opportunitySummary}</p>}
       {opportunityDescription.length>opportunitySummary.length&&<details className="q-disclosure"><summary>تفاصيل إضافية من المصدر</summary><p className="q-text">{opportunityDescription}</p></details>}
       <dl className="q-facts">
-        {!catalogOffer&&<div><dt>الموعد</dt><dd>{!item.deadline&&item.deadlineNote?item.deadlineNote:deadlineMessage(item.deadline)}{item.sourceConflict?<small className="source-conflict">{item.sourceConflict}</small>:null}</dd></div>}
+        {!catalogOffer&&<div><dt>الموعد</dt><dd>{!item.deadline&&item.deadlineNote?item.deadlineNote:deadlineMessage(item.deadline)}{item.deadline&&item.deadlineHijri?<small className="source-conflict">{hijriNote(item.deadlineHijri)}</small>:null}{item.sourceConflict?<small className="source-conflict">{item.sourceConflict}</small>:null}</dd></div>}
         <div><dt>{catalogOffer?'التكلفة أو قيمة العرض':'قيمة الدعم'}</dt><dd>{item.amount||'غير محددة في المصدر'}</dd></div>
         {item.publishedOn&&<div><dt>تاريخ النشر في المصدر</dt><dd>{formatDate(item.publishedOn)}</dd></div>}<div><dt>آخر تحديث للرصد</dt><dd>{formatDate(item.lastSeen||item.firstSeen)}</dd></div>
       </dl>
