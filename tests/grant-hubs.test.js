@@ -48,6 +48,44 @@ test('circulars: awards and support only, with the date and link written in the 
   assert.equal(read('صدر في 01/11/2026م. آخر موعد 25/07/1448هـ').to, '');
 });
 
+test('running text: the application period only, and nothing when it is not clear', () => {
+  assert.deepEqual(hubs.applyWindow('وُقّعت في 1 يناير 2027. يستمر التقديم حتى 20 يناير 2027'), { from: '', to: '2027-01-20' });
+  assert.deepEqual(hubs.applyWindow('استقبال الطلبات من 5/1/2027 إلى 20/1/2027'), { from: '2027-01-05', to: '2027-01-20' });
+  assert.deepEqual(hubs.applyWindow('تحديث بيانات التسجيل 1–10 يناير 2027. استقبال المشاريع 11–19 يناير 2027'), { from: '2027-01-11', to: '2027-01-19' });
+  assert.deepEqual(hubs.applyWindow('يبدأ التقديم قريبًا وينتهي في 20 رجب 1448. زار الوفد المؤسسة في 3 يناير 2027'), { from: '', to: '' });
+});
+
+test('telegram: posts that open an application, with the funder and link; the rest of the channel is left out', () => {
+  const post = (id, text) => `<div class="tgme_widget_message_wrap js"><div data-post="chan/${id}"><div class="tgme_widget_message_text js" dir="auto">${text}</div><time datetime="2026-12-31T22:30:00+00:00">1</time></div></div>`;
+  const list = hubs.parseTelegram(post(1, 'الروزنامة | يسرّ وقف المثال الجديد الإعلان عن استقبال طلبات الجمعيات حتى 20 يناير 2027 <a href="https://portal.example.sa/x">portal</a> #منح') + post(2, 'تختتم مؤسسة المثال استقبال طلبات المنح وتوقيع الاتفاقيات') + post(3, 'ورشة عمل عن كتابة المنح'), '');
+  assert.deepEqual(list.map(i => i.call), [true, false, false]);
+  assert.deepEqual([list[0].funder, list[0].to, list[0].applyUrl, list[0].publishedOn, list[0].url], ['وقف المثال الجديد', '2027-01-20', 'https://portal.example.sa/x', '2027-01-01', 'https://t.me/chan/1']);
+});
+
+test('feeds and newspapers: a call is taken, news about grants is not', () => {
+  const item = (title, text) => `<item><title><![CDATA[${title}]]></title><link>https://paper.sa/${title.length}</link><pubDate>Thu, 31 Dec 2026 10:00:00 +0000</pubDate><description><![CDATA[<p>${text}</p>]]></description></item>`;
+  const feed = hubs.parseFeed(`<rss>${item('بدء استقبال طلبات المنح', 'آخر موعد 20 يناير 2027')}${item('المؤسسة توقع اتفاقية دعم', '')}</rss>`, '', { funder: 'مؤسسة المثال', portal: 'https://p.sa/' });
+  assert.deepEqual(feed.map(i => [i.call, i.to, i.funder]), [[true, '2027-01-20', 'مؤسسة المثال'], [false, '', 'مؤسسة المثال']]);
+  const paper = hubs.parsePress(`<rss>${item('صندوق المثال يفتح باب التقديم لدعم الجمعيات', 'للقطاع غير الربحي')}${item('صندوق المثال يفتح فرعًا', '')}</rss>`, 'https://paper.sa/rss');
+  assert.deepEqual(paper.map(i => i.call), [true, false]);
+  assert.equal(hubs.pressDetail('<article>يستمر التقديم حتى 20 يناير 2027 عبر https://fund.example.sa/apply.</article>', paper[0]).applyUrl, 'https://fund.example.sa/apply');
+  assert.equal(hubs.pressDetail('<article>خبر بلا موعد</article>', paper[0]).dropped, true);
+});
+
+test('funder pages: dated calls among the headlines, and a closing date on the page itself', () => {
+  const base = 'https://f.org.sa/news', source = { funder: 'مؤسسة المثال' }, filler = 'نص تعريفي عن المؤسسة '.repeat(15);
+  const list = hubs.parsePage(`<p>${filler}</p><div><h3>بدء استقبال طلبات المنح للعام الجديد</h3><p>..</p><a href="/news/1">اقرأ المزيد</a></div><a href="/news/2"><h3>المؤسسة توقع اتفاقية مع جمعية الغيث</h3></a><p>التقديم متاح حتى 31 يناير 2027.</p>`, base, source);
+  assert.deepEqual(list.map(i => [i.url, i.call, i.to]), [['https://f.org.sa/news/1', true, undefined], ['https://f.org.sa/news/2', false, undefined], [base, true, '2027-01-31']]);
+  assert.equal(hubs.pageDetail('<article>بدء استقبال طلبات المنح للعام الجديد. آخر موعد 20 يناير 2027</article>', list[0]).to, '2027-01-20');
+  assert.equal(hubs.pageDetail('<article>نص بلا تاريخ</article>', list[0]).dropped, true);
+  assert.deepEqual(hubs.parsePage('<div id="app"></div>', base, source), []);
+});
+test('an undated post takes the dates of the round the log knows', () => {
+  const post = { sourceId: 'hub-tg-nukhba', sourceName: 'وقف المثال الجديد', publishedOn: '2026-12-23', windowStatus: 'يحتاج تحقق' }, known = [{ funder: 'وقف المثال الجديد', from: '2026-12-27', to: '2026-12-31' }];
+  assert.equal(hubs.withKnownRound(post, known).deadline, '2026-12-31');
+  assert.equal(hubs.withKnownRound({ ...post, publishedOn: '2026-11-01' }, known).deadline, undefined);
+});
+
 const card = (id, sourceId, extra) => ({ id, sourceId, title: 'مؤسسة المثال الجديد تعلن بدء استقبال طلبات المنح للفترة الأولى', sourceName: 'مؤسسة المثال الجديد', windowStatus: 'يحتاج تحقق', opportunityUrl: `https://${sourceId}.sa/${id}`, firstSeen: '2027-01-01', ...extra });
 const merge = (items, tracked = []) => hubs.mergeRounds(items, { tracked: new Set(tracked), today: '2027-01-01' });
 test('merge: one card per round, the nearest date still ahead, and a note when the pages disagree', () => {
@@ -61,6 +99,13 @@ test('merge: one card per round, the nearest date still ahead, and a note when t
   const own = merge([a, b, card('c', 'donor-5', { deadline: '2027-01-09' })])[0];
   assert.deepEqual([own.id, own.deadline, own.confirmedByFunder], ['a', '2027-01-09', true]);
   assert.equal(merge([a, { ...b, deadline: '2027-01-07' }])[0].sourceConflict, null);
+});
+test('merge: an undated post joins the round it speaks of, and a funder\'s own feed confirms the date', () => {
+  const a = card('a', 'hub-roznamah', { deadline: '2027-01-20', openingDate: '2027-01-10' }), post = d => card('p', 'hub-tg-nukhba', { publishedOn: d });
+  assert.equal(merge([a, post('2026-12-30')]).length, 1);
+  assert.equal(merge([a, post('2026-11-30')]).length, 2);
+  assert.equal(merge([a, card('f', 'hub-feed-talal', { deadline: '2027-01-22' })])[0].confirmedByFunder, true);
+  assert.equal(hubs.isStale(post('2026-11-01'), '2027-01-01'), true); assert.equal(hubs.isStale(post('2026-12-30'), '2027-01-01'), false);
 });
 test('merge: different rounds, programmes, funders and cards the team works on stay apart', () => {
   const a = card('a', 'grant-announcements', { deadline: '2027-01-07' });
@@ -88,7 +133,7 @@ test('scan: the four pages end as one list, a repeated round opens one task, and
   const original = globalThis.fetch, told = [];
   globalThis.fetch = async url => { const u = String(url), body = u.endsWith('/robots.txt') ? 'User-agent: *\nAllow: /' : pages[u]?.(); return { status: body ? 200 : 404, ok: Boolean(body), url: u, text: async () => body || '', headers: { get: k => k === 'content-type' ? 'text/html' : null } }; };
   monitor.setNewOpportunityHandler(o => told.push(o.title));
-  const ids = hubs.HUBS.map(h => h.id);
+  const ids = ['hub-roznamah', 'hub-jazeel', 'hub-marsad', 'hub-circulars'];
   try {
     await monitor.runMonitor(ids);
     const list = await monitor.getOpportunities(), health = list.find(o => o.sourceId === 'hub-jazeel'), joined = list.find(o => o.sourceId !== 'hub-jazeel');

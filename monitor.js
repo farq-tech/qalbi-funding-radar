@@ -283,7 +283,8 @@ function collapseClosedAsfGrants(items,trackedIds) {
   return [...items.filter(item=>!hidden.includes(item)),summary];
 }
 async function publishedOpportunities(state) {
-  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(item=>withOfficialCalendar(item,{newestCalendar:Number(state.sources?.['asf-calendar']?.calendarYear)||0})).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
+  const rounds=cycles.allRounds(state.cycles||{});
+  const items=Object.values(state.opportunities||{}).filter(isUsefulOpportunity).map(item=>hubs.withKnownRound(item,rounds)).map(item=>withOfficialCalendar(item,{newestCalendar:Number(state.sources?.['asf-calendar']?.calendarYear)||0})).map(item=>isExpired(item.deadline)?{...item,windowStatus:'مغلق'}:item).map(item=>({...item,excerpt:cleanExcerpt(item.excerpt)}));
   let workspace={};
   workspace=await readWorkspace();
   const trackedIds=new Set([
@@ -291,7 +292,7 @@ async function publishedOpportunities(state) {
     ...(workspace.tasks||[]).filter(task=>task.status!=='مكتملة'&&task.relatedType==='فرصة مرصودة').map(task=>String(task.relatedId))
   ]);
   const groups=new Map(),result=[];
-  for(const item of collapseClosedAsfGrants(items.filter(item=>!isRetiredSourceItem(item)||trackedIds.has(String(item.id))),trackedIds)){
+  for(const item of collapseClosedAsfGrants(items.filter(item=>!(isRetiredSourceItem(item)||hubs.isStale(item,riyadhDate()))||trackedIds.has(String(item.id))),trackedIds)){
     const key=catalogDuplicateKey(item);
     if(!key){result.push(item);continue;}
     groups.set(key,[...(groups.get(key)||[]),item]);
@@ -494,6 +495,9 @@ function buildSources(donors, workspace={}) {
   fixed.push(news);
   // Grant announcements typed daily on a public page (many first appear only on X): a lead, confirmed at the funder.
   fixed.push(makeSource(ANNOUNCEMENTS_ID,'إعلانات المنح المنشورة (المناسب)',cycles.SITEMAP,'grant-announcements'));
+  // Funders' own announcement pages from that radar's list, except where the directory already reads the same site.
+  const siteOf=url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}},read=new Set(fixed.map(source=>siteOf(source.url)));
+  for(const page of hubs.PAGES)if(!read.has(siteOf(page.url)))fixed.push(makeSource(page.id,page.name,page.url,page.kind));
   // Pages that gather grant calls from many funders, read as Saleh Malik's radar reads them.
   for(const hub of hubs.HUBS)fixed.push(makeSource(hub.id,hub.name,hub.url,hub.kind));
   return fixed;
@@ -1194,7 +1198,7 @@ function start() {
 async function getCycles() { return (await readState()).cycles || {}; }
 async function getOpportunities() {
   const state = await readState(),rounds=cycles.allRounds(state.cycles||{});
-  return (await publishedOpportunities(state)).map(enrichQalbiFit).map(item=>String(item.confidence||'').includes('دليل خدمات')||item.summary?item:{...item,regionFit:cycles.regionOf({funder:item.sourceName,page:item.opportunityUrl,region:item.region},rounds)})
+  return (await publishedOpportunities(state)).map(enrichQalbiFit).map(item=>String(item.confidence||'').includes('دليل خدمات')||item.summary?item:{...item,regionFit:cycles.regionOf({funder:item.sourceName,page:item.opportunityUrl,region:item.region},rounds),announcedOn:hubs.isAnnouncer(item)&&item.sourceId!=='news-watch'?hubs.siteName(item):''})
     .sort((a,b)=>(['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(a.windowStatus||'يحتاج تحقق')-['مفتوح','يحتاج تحقق','موسمي','مغلق'].indexOf(b.windowStatus||'يحتاج تحقق'))||(a.fitPriority??9)-(b.fitPriority??9)||String(b.lastSeen||'').localeCompare(String(a.lastSeen||'')));
 }
 const OTHER_ILLNESS=/غسيل\s+(?:ال)?كل|الفشل\s+الكلوي|زراعة\s+الكلى|السرطان|الأورام|التوحد|السكري|الزهايمر|التصلب|طب\s+العيون|زراعة\s+القوقعة/;
