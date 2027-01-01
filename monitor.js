@@ -1188,11 +1188,22 @@ async function nightTick(now = Date.now(), run = runMonitor) {
   if (now - last > 20 * 3600_000) { await run(); return 'full'; }
   await run(null, { directoryOnly: true }); return 'directory';
 }
+// Pages where calls appear first are also read by day, every few hours: one request or a few each, so the team's
+// work is not slowed. Funders' sites keep to the night.
+const DAY_SCAN_MS = Math.max(1, Number(process.env.MONITOR_DAY_SCAN_HOURS) || 2) * 60 * 60 * 1000;
+async function dayTick(now = Date.now(), run = runMonitor) {
+  const hour = riyadhHour(now);
+  if (isNight(now) || hour >= 23) return 'night';
+  const ids = [ANNOUNCEMENTS_ID, ...hubs.HUBS.map(h => h.id)], sources = (await readState()).sources;
+  const last = Math.max(0, ...ids.map(id => Date.parse(sources[id]?.lastAttemptAt || '') || 0));
+  if (now - last < DAY_SCAN_MS - 10 * 60_000) return 'recent';
+  await run(ids); return 'announcements';
+}
 function start() {
   resetStaleRunningFlag().catch(error => log.error('monitor_state_reset_failed', {error}));
   // The first start with these sources reads the open announcements at once instead of waiting for the night.
   setTimeout(() => { readState().then(state => { const first = [...(state.cycles ? [] : [ANNOUNCEMENTS_ID]), ...hubs.HUBS.map(h => h.id).filter(id => !state.sources[id])]; return first.length ? runMonitor(first) : null; }).catch(error => log.error('monitor_run_failed', {error})); }, 60_000).unref();
-  setInterval(() => { nightTick().catch(error=>log.error('monitor_run_failed',{error})); }, TICK_MS).unref();
+  setInterval(() => { nightTick().then(slot => slot === 'day' ? dayTick() : null).catch(error=>log.error('monitor_run_failed',{error})); }, TICK_MS).unref();
 }
 /** Rounds read from the announcements page since the bundled log. */
 async function getCycles() { return (await readState()).cycles || {}; }
@@ -1311,5 +1322,5 @@ async function getStatus() {
     directory:directoryHealth,
     sources:sourceList.filter(source=>!source.tier).map(source=>({id:source.id,name:source.name,url:source.url,lastCheckedAt:sourceState[source.id]?.lastCheckedAt||null,pagesChecked:sourceState[source.id]?.pagesChecked||null,catalogSnapshot:sourceState[source.id]?.catalogSnapshot||null,newsWatch:source.kind==='news-watch'?{watching:(source.watch||[]).length,national:(source.watch||[]).filter(w=>w.type!=='grant'||newsWatch.NATIONAL.some(([n])=>n===w.name)).length,searched:sourceState[source.id]?.newsSearched??null,kept:sourceState[source.id]?.newsKept??null,dropped:Object.entries(sourceState[source.id]?.newsDropped||{}).map(([key,count])=>({label:newsWatch.DROP_LABELS[key]||key,count})),nearMisses:sourceState[source.id]?.newsNearMisses||[],x:sourceState[source.id]?.xNote||(process.env.X_BEARER_TOKEN?'منصة إكس مفعّلة':'منصة إكس غير مفعّلة: تحتاج اشتراكًا مدفوعًا يضيفه مسؤول المنصة')}:null,permitStatus:sourceState[source.id]?.permitStatus||null,permitExpiryDate:sourceState[source.id]?.permitExpiryDate||null,permitReportsStatus:sourceState[source.id]?.permitReportsStatus||null,lastAttemptAt:sourceState[source.id]?.lastAttemptAt||sourceState[source.id]?.lastCheckedAt||null,lastSuccessAt:sourceState[source.id]?.lastSuccessAt||null,lastResult:source.manualOnly?'manual-only':sourceState[source.id]?.lastResult||(sourceState[source.id]?.lastError?'error':sourceState[source.id]?.lastCheckedAt?'success':'never-checked'),consecutiveFailures:Number(sourceState[source.id]?.consecutiveFailures)||0,nextRetryAt:sourceState[source.id]?.nextRetryAt||null,checkHistory:(sourceState[source.id]?.checkHistory||[]).slice(0,10),stale:!source.manualOnly&&isSourceStale(sourceState[source.id]),error:source.manualOnly?(source.manualReason||plainError(sourceState[source.id]?.lastError)||'تحقق يدوي مطلوب'):plainError(sourceState[source.id]?.lastError)||null,manualOnly:!!source.manualOnly,manualReason:source.manualOnly?(source.manualReason||sourceState[source.id]?.lastError||'تحقق يدوي مطلوب'):null,kind:source.kind})) };
 }
-module.exports={nightTick,isNight,pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getCycles,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
+module.exports={nightTick,dayTick,isNight,pruneChanges,CHANGE_LIMIT,DIRECTORY_BATCH,buildSources,enrichQalbiFit,isUsefulOpportunity,isRetiredSourceItem,start,runMonitor,getCycles,getOpportunities,getStatus,getBackupData,restoreBackupData,setNewOpportunityHandler,setSourceFailureHandler,getSourceStates,getSourceHealth,getChanges,decideChange,PRIORITY_FIXED,isRunning,scheduleRetries,
   _test:{pageLooksBlocked,pageAnnouncement,periodEnd,noteChange,relevantSentences,candidateLinks,datesIn,hasHijriOnlyDeadline,yearlessDeadline,windowStatusFromText,hasOldExplicitYear,inspectAnnouncement,asfCalendarWindow,cleanExcerpt,collapseClosedAsfGrants,enrichQalbiFit,extractDeadline,extractExplicitDeadline,recordOpportunity,resolveOpportunityId,publishedOpportunities,recordCheck,linksIn,isOpportunity,fetchPage,readState,writeState,emptyState,digest,STATE_FILE,sources,scan,fetcher}};

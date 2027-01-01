@@ -1414,7 +1414,7 @@ function OpportunitiesLive({workspace,reloadWorkspace,mutate}) {
   const suitableOpenCount=trackedFundingItems.filter(item=>windowOf(item)==='مفتوح'&&suitability(item)<2).length;
   const closingSoonCount=trackedFundingItems.filter(item=>windowOf(item)==='مفتوح'&&/^20\d{2}-\d{2}-\d{2}$/.test(item.deadline||'')&&item.deadline>=todayDate&&item.deadline<=deadlineHorizon).length;
   const sourceTotal=status?.totalSources||status?.scanned||status?.sources?.filter(source=>!source.manualOnly).length||0;
-  const scanNote=status?.lastRunAt?`${status?.scanScope==='selected'?'آخر فحص جزئي':'آخر فحص كامل'} · ${formatDate(status.lastRunAt)}${status?.failed?` · تعذر ${status.failed}`:' · كل ٢٤ ساعة'}`:'لم يكتمل الفحص الأول';
+  const scanNote=status?.lastRunAt?`${status?.scanScope==='selected'?'آخر فحص جزئي':'آخر فحص كامل'} · ${formatDate(status.lastRunAt)}${status?.failed?` · تعذر ${status.failed}`:' · الإعلانات كل ساعتين نهارًا، والفحص الكامل كل ليلة'}`:'لم يكتمل الفحص الأول';
   const activeFilterCount=[windowFilter,manualStatus,autoFit,autoKind!=='grants'?autoKind||'all':''].filter(Boolean).length;
   const resetPage=()=>setPage(0);
   const showWindow=value=>{setWindowFilter(current=>current===value?'':value);setAutoKind('grants');setManualStatus('');setAutoFit('');setSegment('all');setPage(0);setTimeout(()=>document.getElementById('opp-list')?.scrollIntoView({behavior:'smooth',block:'start'}),60);};
