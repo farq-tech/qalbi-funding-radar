@@ -53,6 +53,8 @@ const LOGIN_ATTEMPT_LIMIT = 8;
 const LOGIN_ATTEMPT_MAX_ENTRIES = 10_000;
 const COOKIE = 'qalbi_session';
 const sessions = require('./lib/sessions').createSessions({ store, ttlMs: SESSION_TTL_MS });
+const usageLib = require('./lib/usage');
+const usage = usageLib.createUsage({ store });
 const loginAttempts = new Map();
 const taskStatusValues = new Set(['جديدة','قيد العمل','مكتملة','مؤجلة']);
 const appStatusValues = new Set(['غير موثق في ملف المتابعة','لم يقدم','قيد التجهيز','تم التقديم','قيد المراجعة','مرفوض','مقبول']);
@@ -692,7 +694,7 @@ async function api(req,res,pathName) {
     if(mode==='open')return json(res,200,{authenticated:true,configured:true,open:true});
     if(mode==='password'){const session=sessionFor(req);return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',passwordLogin:true});}
     const session=sessionFor(req);
-    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false,caseAdminUrl:link.on&&link.url&&session?.role==='admin'?`${link.url}/admin/cases`:''});
+    return json(res,200,{authenticated:Boolean(session),configured:true,open:false,name:session?.name||'',via:session?.via||'',role:session?.role||'',roleLabel:RADAR_ROLES[session?.role]||'',usageLog:seesUsage(session,mode),loginUrl:qalbiLink.loginUrl(link,'/'),passwordLogin:false,caseAdminUrl:link.on&&link.url&&session?.role==='admin'?`${link.url}/admin/cases`:''});
   }
   if(pathName==='/api/auth/login'&&req.method==='POST') {
     const ip=loginClientIp(req);
@@ -1031,7 +1033,7 @@ async function api(req,res,pathName) {
   }
   const impactMatch=pathName.match(/^\/api\/profile\/impact\/([\da-f-]{36})$/i);
   if(impactMatch&&req.method==='DELETE'){
-    const ok=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const n=profile.impact.length;profile.impact=profile.impact.filter(item=>item.id!==impactMatch[1]);db.organizationProfile=profile;return n!==profile.impact.length;});
+    const ok=await mutateDb(db=>{const profile=profileLib.withProfileDefaults(db.organizationProfile);const removed=profile.impact.find(item=>item.id===impactMatch[1]);if(!removed)return false;profile.impact=profile.impact.filter(item=>item.id!==impactMatch[1]);db.organizationProfile=profile;ws.addActivity(db,{type:'profile',id:removed.id,action:'delete',summary:removed.label});return true;});
     return ok?json(res,200,{deleted:true}):json(res,404,{error:'المؤشر غير موجود.'});
   }
   // One readiness line per opportunity (auto, manual) and per funder, for the cards. Read-only.
@@ -1569,6 +1571,21 @@ async function api(req,res,pathName) {
     const counts=rows.reduce((acc,row)=>({...acc,[row.channel]:(acc[row.channel]||0)+1}),{});
     return json(res,200,{counts,rows});
   }
+  // A page opened by a person. The browser says which; nothing else about the visit is taken from it.
+  if(pathName==='/api/visit'&&req.method==='POST') {
+    const page=text((await bodyJson(req,2000)).page,40);
+    usage.touch(sessionFor(req),{page:/^[a-z][a-z-]*$/.test(page)?page:'',userAgent:req.headers['user-agent']});
+    return send(res,204,'');
+  }
+  if(pathName==='/api/usage'&&req.method==='GET') {
+    const session=sessionFor(req);
+    if(!seesUsage(session,accessMode(qalbiLink.config())))return json(res,403,{error:'سجل الاستخدام لمدير لوحة قلبي فقط.'});
+    const asked=Number(new URL(req.url,'http://localhost').searchParams.get('days')),days=[7,30,90,180].includes(asked)?asked:30;
+    await usage.settled();
+    const since=new Date(Date.now()-days*86400000).toISOString();
+    const [visits,log,recordingSince]=await Promise.all([store().readVisits({since}),store().readEvents({limit:10000}),store().firstVisitAt()]);
+    return json(res,200,{days,recordingSince,keepDays:usageLib.KEEP_DAYS,...usageLib.usageView({visits,events:log.events,me:session,since})});
+  }
   if(pathName==='/api/activity'&&req.method==='GET') {
     // The full history from the append-only log, filtered by who (by), the record (ref) or its type (review item 35).
     const url=new URL(req.url,'http://localhost'),limit=Math.min(500,Math.max(1,Number(url.searchParams.get('limit'))||100));
@@ -1625,9 +1642,12 @@ function accessMode(link,env=process.env){
   if(!production||env.RADAR_OPEN_ACCESS==='1')return 'open';
   return env.ADMIN_PASSWORD?'password':'closed';
 }
+// Sign-in times of named staff: the Qalbi administrator alone. The radar's own «admin» is wider (cases, medical,
+// finance and communications staff have it too), so the Qalbi role is what counts. Local open mode shows it for work on it.
+function seesUsage(session,mode){return session?.via==='qalbi'?session.qalbiRole==='admin':mode==='open'&&process.env.RADAR_OPEN_ACCESS!=='1';}
 // What a role may not do. The oversight account only reads (it may still sign out, report page timings and turn
 // notifications on for its own device); bulk imports, merges and backups stay with the admin.
-const VIEWER_WRITES=new Set(['/api/auth/logout','/api/timing','/api/push/subscriptions']);
+const VIEWER_WRITES=new Set(['/api/auth/logout','/api/timing','/api/visit','/api/push/subscriptions']);
 const ADMIN_ONLY=[/^\/api\/backup$/,/^\/api\/backups(?:\/|$)/,/^\/api\/directory\/(?:import|study\/import)$/,/^\/api\/donors\/(?:import|merge)$/];
 function roleRefusal(role,method,pathname){
   if(role==='viewer'&&method!=='GET'&&!VIEWER_WRITES.has(pathname))return 'حساب المتابعة للاطلاع فقط؛ التعديل من حساب موظف الرصد.';
@@ -1657,6 +1677,7 @@ async function ssoLogin(req,res,link) {
   const token=crypto.randomBytes(32).toString('base64url');
   await sessions.set(token,{role,name:result.claims.name,sub:result.claims.sub,qalbiRole:result.claims.role,via:'qalbi'});
   log.info('sso_login',{via:'qalbi'});
+  if(req.method==='GET')usage.touch({role,name:result.claims.name,sub:result.claims.sub},{signIn:true,userAgent:req.headers['user-agent']});
   const secure=req.headers['x-forwarded-proto']==='https'||process.env.NODE_ENV==='production';
   // Lax (not Strict): the hand-off arrives as a top-level navigation from the Qalbi admin panel.
   res.writeHead(302,{'Location':qalbiLink.safeNext(url.searchParams.get('next')),'Set-Cookie':`${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS/1000}${secure?'; Secure':''}`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
@@ -1687,9 +1708,11 @@ async function handler(req,res) {
     if(refused){log.warn('role_refused',{role,method:req.method,path:pathname});return json(res,403,{error:refused,role});}
     try { await ws.actorStore.run({name:session?.name||(mode==='open'?'حساب الفريق':''),role,signedIn:Boolean(session),via:session?.via||''},()=>api(req,res,pathname)); }
     catch(error) { if(!error.status||error.status>=500)log.error('request_failed',{method:req.method,path:pathname,error}); fail(res,error); }
+    // A saved change also shows the person is at work, even on a page opened long ago.
+    if(session&&req.method!=='GET'&&res.statusCode<300&&!['/api/timing','/api/visit'].includes(pathname)&&!pathname.startsWith('/api/auth/'))usage.touch(session,{userAgent:req.headers['user-agent']});
     // Operational log for writes only: method, path, status, duration. Never bodies, cookies or passwords.
     if(req.method==='GET')log.info('api_read',{path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
-    else if(pathname!=='/api/timing'&&!pathname.startsWith('/api/auth/'))log.info('api_write',{method:req.method,path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
+    else if(!['/api/timing','/api/visit'].includes(pathname)&&!pathname.startsWith('/api/auth/'))log.info('api_write',{method:req.method,path:pathname.replace(/[\da-f]{8}-[\da-f-]{27}/gi,':id'),status:res.statusCode,ms:Date.now()-started});
     else if(pathname==='/api/auth/login'&&req.method==='POST'&&res.statusCode!==200)log.warn('login_rejected',{status:res.statusCode});
     return;
   }

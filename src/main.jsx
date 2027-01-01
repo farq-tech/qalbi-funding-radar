@@ -24,6 +24,7 @@ const routes = [
   ['tasks','/tasks.html','المهام','check'],
   ['reports','/reports.html','التقارير','chart'],
   ['operations','/operations.html','متابعة العمليات','check'],
+  ['usage','/usage.html','سجل الاستخدام','people'],
   ['gifts','/gifts.html','التبرعات المقيدة','heart'],
   ['board','/board.html','تقرير المجلس الشهري','document'],
   ['director','/director.html','لوحة المدير التنفيذي','chart'],
@@ -37,7 +38,7 @@ const SECTIONS = [
   {id:'today',label:'اليوم',icon:'home',pages:['home'],more:[],extra:['calendar']},
   {id:'funders',label:'الجهات',icon:'building',pages:['orgs'],more:['opportunities','archive','partners','review','sources'],extra:['organization']},
   {id:'apply',label:'التقديمات',icon:'send',pages:['applications','tasks'],more:['needs','requirements'],extra:['application-file']},
-  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','director'],more:['gifts','board','operations','checks']},
+  {id:'reports',label:'التقارير',icon:'chart',pages:['reports','director'],more:['usage','gifts','board','operations','checks']},
 ];
 // The monitoring employee does the daily work; oversight pages stay with the manager (hidden, not locked).
 const MANAGER_PAGES = new Set(['director','board','operations','checks','sources']);
@@ -166,6 +167,14 @@ const API_TIMES=[];let lastApiEnd=0;
 function reportTiming(page){
   if(!window.performance||!navigator.onLine)return;
   setTimeout(()=>{try{const nav=performance.getEntriesByType('navigation')[0]||{};fetch('/api/timing',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({page,ttfb:nav.responseStart,dom:nav.domContentLoadedEventEnd,ready:Math.max(lastApiEnd,nav.domContentLoadedEventEnd||0),apis:API_TIMES.slice(0,20),mobile:matchMedia('(max-width: 840px)').matches})}).catch(()=>{});}catch{}},6000);
+}
+// The page a signed-in person is looking at, for the administrator's usage log. A page in a background tab counts
+// once it is shown, and coming back to an open page after ten minutes counts again. Returns what stops it.
+function reportVisit(page){
+  let sentAt=0;
+  const send=()=>{if(document.visibilityState!=='visible'||Date.now()-sentAt<600_000)return;sentAt=Date.now();fetch('/api/visit',{method:'POST',keepalive:true,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({page})}).catch(()=>{});};
+  send();document.addEventListener('visibilitychange',send);
+  return()=>document.removeEventListener('visibilitychange',send);
 }
 // Reads stay in memory for a short while, so moving between pages does not fetch the same data again.
 // Any change (a non-GET call) empties it; a poll that must see progress asks with {fresh:true}.
@@ -523,6 +532,8 @@ function App() {
     return()=>{observer.disconnect();root.removeEventListener('input',onInput,true);};
   },[]);
   useEffect(()=>{if(page!=='login')reportTiming(page);},[]);
+  const signedInNow=Boolean(auth?.authenticated&&!auth.open);
+  useEffect(()=>{if(page!=='login'&&signedInNow)return reportVisit(names[page]||EXTRA_PAGES[page]?page:'');},[page,signedInNow]);
   useEffect(()=>{document.title=`${page==='login'?'تسجيل الدخول':names[page]||EXTRA_PAGES[page]||'الصفحة غير موجودة'} | مرصد فرص قلبي`;},[page]);
   const reloadWorkspace=async()=>{const next=await api('/api/workspace');setWorkspace(next);return next;};
   const reloadDonors=async()=>{const next=await api('/api/donors');setData(next);return next;};
@@ -542,6 +553,7 @@ function App() {
     {auth?.role==='viewer'&&<p className="viewer-banner" role="note">حساب متابعة: ترى كل شيء ولا تغيّر شيئًا. التعديل من حساب موظف الرصد.</p>}
     <React.Fragment key={here}>
     {page==='operations'&&<Operations/>}
+    {page==='usage'&&<UsageLog/>}
     {page==='home'&&<><Welcome/><TodayFocus {...contentProps}/></>}
     {page==='calendar'&&<CalendarPage/>}
     {page==='archive'&&<ArchivePage/>}
@@ -599,7 +611,7 @@ function Shell({page,title,children,moreOpen,setMoreOpen,auth}) {
   useEffect(()=>{const desktop=document.getElementById('desktop-push-slot'),mobile=document.getElementById('mobile-push-slot'),query=window.matchMedia('(max-width: 840px)');const update=()=>setPushTarget(query.matches?mobile:desktop);update();query.addEventListener?.('change',update);return()=>query.removeEventListener?.('change',update);},[]);
   const submitSearch=()=>{if(search.trim())location.href=`/organizations.html?q=${encodeURIComponent(search.trim())}`;};
   // A page the role does not use is left out of the tabs.
-  const shown=id=>!(auth?.role==='monitor'&&MANAGER_PAGES.has(id));
+  const shown=id=>id==='usage'?Boolean(auth?.open||auth?.usageLog):!(auth?.role==='monitor'&&MANAGER_PAGES.has(id));
   useEffect(()=>{document.body.classList.toggle('is-viewer',auth?.role==='viewer');},[auth?.role]);
   const current=sectionOf(page),tabs=[...current.pages,...openNow(current,page)].filter(shown).map(routeOf).filter(Boolean),moreTabs=current.more.filter(id=>id!==page&&shown(id)).map(routeOf).filter(Boolean);
   // On a phone the tabs are wider than the screen: the open one is centred, and «المزيد» brings its links into view.
@@ -2205,7 +2217,7 @@ function TodayFocus(props){
 const dateTime=iso=>{try{return new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh',day:'numeric',month:'long',year:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(iso));}catch{return String(iso||'');}};
 const riyadhDay=iso=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(iso));}catch{return '';}};
 const riyadhTime=iso=>{try{return new Intl.DateTimeFormat('ar-SA-u-nu-latn',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit'}).format(new Date(iso));}catch{return '';}};
-const ACTION_WORD={create:'إضافة',update:'تعديل',delete:'حذف',allocate:'تخصيص',import:'استيراد',restore:'استعادة',merge:'دمج'};
+const ACTION_WORD={create:'إضافة',update:'تعديل',delete:'حذف',allocate:'تخصيص',unallocate:'إلغاء تخصيص',import:'استيراد','import-study':'استيراد دراسة',restore:'استعادة',merge:'دمج',verify:'تحقق',review:'مراجعة',upload:'رفع ملف',dismiss:'استبعاد','approve-change':'اعتماد','email-sent':'إرسال بالبريد',fit:'تحديد الملاءمة','fit-cleared':'إلغاء تحديد الملاءمة'};
 const KIND_WORD={donor:'جهة من الدليل',auto:'فرصة مرصودة',manual:'فرصة مسجلة'};
 function Operations(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState(()=>['grants','missed'].includes(location.hash.slice(1))?location.hash.slice(1):'activity'),[who,setWho]=useState(''),[type,setType]=useState(''),[query,setQuery]=useState('');
@@ -2236,6 +2248,36 @@ function Operations(){
     </article>}</ShowMore>:<Empty title={query?'لا نتائج مطابقة':'لا طلبات مسجلة'} action={query?<Button onClick={()=>setQuery('')}>مسح البحث</Button>:<LinkButton href="/opportunities.html">الفرص المرصودة</LinkButton>}>{query?'جرّب اسمًا آخر.':'ابدأ من فرصة وحدّث مرحلتها إلى «قيد التجهيز».'}</Empty>)}
     {tab==='missed'&&<>{missed.length?<ShowMore className="ops-missed" items={missed} limit={20}>{m=><article className="ops-grant is-missed" key={`${m.kind}-${m.href}`}><header><div><a href={m.href}><strong>{m.title}</strong></a><small>{KIND_WORD[m.kind]}{m.funder&&m.funder!==m.title?` · ${m.funder}`:''}</small></div><Tag tone="red">انتهى {formatDate(m.deadline)}</Tag></header><p className="ops-grant-line">حالتنا عند الإغلاق: <b>{stageText(m.status)}</b>{m.firstSeen&&<> · رُصدت {formatDate(m.firstSeen)}{m.daysAvailable!==null&&` (كان أمامنا ${countLabel(m.daysAvailable,'يوم')})`}</>} · قبل {countLabel(m.daysAgo,'يوم',true)}{m.url&&<> · <a href={m.url} target="_blank" rel="noopener noreferrer">المصدر <Icon name="external" size={12}/></a></>}</p></article>}</ShowMore>:<Empty title="لا فرص فائتة">لم ينتهِ موعد مسجل لفرصة قبل أن نقدّم عليها.</Empty>}
       {(data.missed.undated.auto+data.missed.undated.manual)>0&&<p className="form-hint">لا تُحسب هنا {countLabel(data.missed.undated.auto+data.missed.undated.manual,'فرصة')} بلا موعد إغلاق مسجل؛ لا يُحكم على فرصة بأنها فاتت دون موعد معلن.</p>}</>}
+  </>;
+}
+
+// Who used the radar, when, and what they changed. The server sends it to the Qalbi administrator only.
+const ROLE_WORD={admin:'مدير',monitor:'موظف رصد',viewer:'متابعة'};
+function UsageLog(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[days,setDays]=useState('30'),[who,setWho]=useState('others');
+  useEffect(()=>{let on=true;api(`/api/usage?days=${days}`,{fresh:true}).then(d=>{if(on){setData(d);setError('');}}).catch(e=>{if(on)setError(e.message);});return()=>{on=false;};},[days]);
+  if(error)return <Notice tone="red">{error}</Notice>;
+  if(!data)return <Skeleton kind="list"/>;
+  const others=data.people.filter(p=>!p.me),mine=data.people.find(p=>p.me),single=data.people.find(p=>p.key===who);
+  const people=single?[single]:who==='all'?data.people:others,keys=new Set(people.map(p=>p.key)),entries=data.entries.filter(e=>keys.has(e.key));
+  const sum=key=>people.reduce((n,p)=>n+p[key],0);
+  const pageName=id=>names[id]||EXTRA_PAGES[id]||id;
+  return <>
+    <PageTitle title="سجل الاستخدام" description="من دخل المرصد، ومتى، وماذا عدّل."/>
+    <div className="filter-panel">
+      <select value={who} onChange={e=>setWho(e.target.value)} aria-label="الأشخاص"><option value="others">الجميع ما عداي</option><option value="all">الجميع</option>{data.people.map(p=><option key={p.key} value={p.key}>{p.name}{p.me?' (أنت)':''}</option>)}</select>
+      <select value={days} onChange={e=>setDays(e.target.value)} aria-label="المدة"><option value="7">آخر 7 أيام</option><option value="30">آخر 30 يومًا</option><option value="90">آخر 90 يومًا</option><option value="180">آخر 180 يومًا</option></select>
+    </div>
+    <section className="q-figures" aria-label="ملخص الاستخدام"><FigureTile value={people.length} label={who==='others'?'استخدموا المرصد غيرك':'استخدموا المرصد'}/><FigureTile value={sum('visits')} label="زيارات"/><FigureTile value={sum('changes')} label="تعديلات محفوظة"/></section>
+    {people.length>0&&<section className="usage-people" aria-label="الأشخاص">{people.map(p=><article className="ops-grant" key={p.key}><header><div><strong>{p.name}{p.me?' (أنت)':''}</strong>{ROLE_WORD[p.role]&&<small>{ROLE_WORD[p.role]}</small>}</div><Tag tone={p.changes?'green':'muted'}>{p.changes?`عدّل ${formatNumber(p.changes)}`:'تصفّح فقط'}</Tag></header>
+      <p className="ops-grant-line">آخر استخدام: <b>{formatDate(riyadhDay(p.lastAt))}، {riyadhTime(p.lastAt)}</b></p><p className="ops-grant-line">عدد الزيارات: {formatNumber(p.visits)} · أيام الاستخدام: {formatNumber(p.days)}</p></article>)}</section>}
+    {entries.length?<ShowMore key={`${who}-${days}`} className="ops-log usage-log" items={entries} limit={30}>{(e,i)=>{const day=riyadhDay(e.at),first=!i||riyadhDay(entries[i-1].at)!==day,from=riyadhTime(e.at),to=riyadhTime(e.until);return <React.Fragment key={`${e.key}-${e.at}-${i}`}>
+      {first&&<h3 className="ops-day">{formatDate(day)}</h3>}
+      <div className="ops-row usage-row"><time dateTime={e.at}>{from}</time><div className="ops-what"><span className="ops-who">{e.name}</span>{e.kind==='visit'?<> · {e.device}{e.signedIn&&' · سجّل الدخول'}{to!==from&&` · حتى ${to}`}</>:' · تعديلات محفوظة'}
+        {e.pages.length>0&&<small>الصفحات: {e.pages.map(pageName).join('، ')}</small>}
+        {e.changes.length>0?<ul>{e.changes.map((c,n)=><li key={n}><time dateTime={c.at}>{riyadhTime(c.at)}</time> {ACTION_WORD[c.action]||c.action} {c.typeLabel}{c.summary&&`: ${c.summary}`}</li>)}</ul>:<small>لم يُحفظ أي تعديل.</small>}</div></div></React.Fragment>;}}</ShowMore>
+      :<Empty title={who==='others'?'لم يستخدم المرصد أحد غيرك':'لا استخدام مسجل'} action={who==='others'&&mine?<Button onClick={()=>setWho('all')}>عرض استخدامي</Button>:null}>في المدة المختارة.</Empty>}
+    <p className="form-hint">{data.recordingSince?`الزيارات مسجلة منذ ${formatDate(riyadhDay(data.recordingSince))}؛ وما قبله تظهر منه التعديلات المحفوظة فقط.`:'لم تُسجل زيارة بعد.'} تُحذف الزيارة بعد {formatNumber(data.keepDays)} يومًا. لا يظهر هنا من لم يدخل أبدًا. هذه الصفحة لمدير لوحة قلبي فقط.</p>
   </>;
 }
 
